@@ -1,0 +1,142 @@
+<mxfile host="Electron" agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/29.6.6 Chrome/144.0.7559.236 Electron/40.8.4 Safari/537.36" version="29.6.6">
+  <diagram id="e4" name="Warehouse ERD (4 tables)">
+    <mxGraphModel dx="1107" dy="628" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1020" pageHeight="1380" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="e4c1" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontColor=#000000;fontSize=20;" value="&lt;b&gt;ERD: Warehouse service database&lt;/b&gt;" vertex="1">
+          <mxGeometry height="30" width="900" x="40" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c2" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontColor=#000000;fontSize=12;" value="&lt;font color=&quot;#555555&quot;&gt;Crow&#39;s foot notation · SQLite data types · owned only by the Warehouse microservice · see the legend below for keys, allowed values and formats&lt;/font&gt;" vertex="1">
+          <mxGeometry height="24" width="1000" x="40" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="inv" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;html=1;fillColor=#DCE6F2;strokeColor=#333333;fontSize=13;swimlaneFillColor=#FFFFFF;fontColor=#000000;" value="Inventory" vertex="1">
+          <mxGeometry height="222" width="330" x="60" y="240" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c3" parent="inv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;fontStyle=5;" value="PK  id INTEGER" vertex="1">
+          <mxGeometry height="24" width="330" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="YWEpdrJDNbsBGRKQf840-1" parent="inv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="UQ  sku_id TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="54" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c4" parent="inv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="product_name TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="78" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c5" parent="inv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="quantity_available INTEGER" vertex="1">
+          <mxGeometry height="24" width="330" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c6" parent="inv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="warehouse_location TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="126" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c7" parent="inv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="reorder_point INTEGER" vertex="1">
+          <mxGeometry height="24" width="330" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c8" parent="inv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="stock_ceiling INTEGER" vertex="1">
+          <mxGeometry height="24" width="330" y="174" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c9" parent="inv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="last_updated TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="198" as="geometry" />
+        </mxCell>
+        <mxCell id="mv" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;html=1;fillColor=#DCE6F2;strokeColor=#333333;fontSize=13;swimlaneFillColor=#FFFFFF;fontColor=#000000;" value="StockMovements" vertex="1">
+          <mxGeometry height="198" width="330" x="620" y="110" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c10" parent="mv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;fontStyle=5;" value="PK  movement_id TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c11" parent="mv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="FK  sku_id TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="54" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c12" parent="mv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="movement_type TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="78" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c13" parent="mv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="quantity_change INTEGER" vertex="1">
+          <mxGeometry height="24" width="330" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c14" parent="mv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="related_order_id TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="126" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c15" parent="mv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="timestamp TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c16" parent="mv" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="operator_id TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="174" as="geometry" />
+        </mxCell>
+        <mxCell id="ro" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;html=1;fillColor=#DCE6F2;strokeColor=#333333;fontSize=13;swimlaneFillColor=#FFFFFF;fontColor=#000000;" value="ReplenishmentOrders" vertex="1">
+          <mxGeometry height="198" width="330" x="620" y="400" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c17" parent="ro" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;fontStyle=5;" value="PK  replenishment_id TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c18" parent="ro" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="FK  sku_id TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="54" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c19" parent="ro" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="trigger_type TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="78" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c20" parent="ro" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="requested_quantity INTEGER" vertex="1">
+          <mxGeometry height="24" width="330" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c21" parent="ro" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="status TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="126" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c22" parent="ro" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="created_at TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c23" parent="ro" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="expected_delivery TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="174" as="geometry" />
+        </mxCell>
+        <mxCell id="al" parent="1" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;html=1;fillColor=#DCE6F2;strokeColor=#333333;fontSize=13;swimlaneFillColor=#FFFFFF;fontColor=#000000;" value="WarehouseAlerts" vertex="1">
+          <mxGeometry height="198" width="330" x="620" y="700" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c24" parent="al" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;fontStyle=5;" value="PK  alert_id TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c25" parent="al" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="FK  sku_id TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="54" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c26" parent="al" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="alert_type TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="78" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c27" parent="al" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="severity TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="102" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c28" parent="al" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="message TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="126" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c29" parent="al" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="is_resolved INTEGER" vertex="1">
+          <mxGeometry height="24" width="330" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="e4c30" parent="al" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;html=1;fontSize=12;whiteSpace=wrap;fontColor=#000000;" value="created_at TEXT" vertex="1">
+          <mxGeometry height="24" width="330" y="174" as="geometry" />
+        </mxCell>
+        <mxCell id="e4e31" edge="1" parent="1" source="inv" style="html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#333333;strokeWidth=1.4;fontSize=11;labelBackgroundColor=#FFFFFF;fontColor=#000000;startFill=0;endFill=0;startArrow=ERmandOne;endArrow=ERzeroToMany;exitX=1;exitY=0.25;entryX=0;entryY=0.5;" target="mv" value="records">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="450" y="310" />
+              <mxPoint x="450" y="216" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4e32" edge="1" parent="1" source="inv" style="html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#333333;strokeWidth=1.4;fontSize=11;labelBackgroundColor=#FFFFFF;fontColor=#000000;startFill=0;endFill=0;startArrow=ERmandOne;endArrow=ERzeroToMany;exitX=1;exitY=0.55;entryX=0;entryY=0.5;" target="ro" value="is replenished by">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="500" y="369" />
+              <mxPoint x="500" y="506" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4e33" edge="1" parent="1" source="inv" style="html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#333333;strokeWidth=1.4;fontSize=11;labelBackgroundColor=#FFFFFF;fontColor=#000000;startFill=0;endFill=0;startArrow=ERzeroToOne;endArrow=ERzeroToMany;exitX=1;exitY=0.85;entryX=0;entryY=0.5;" target="al" value="raises">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="550" y="428" />
+              <mxPoint x="550" y="806" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4c34" parent="1" style="shape=note;whiteSpace=wrap;html=1;size=14;fillColor=#FFF9DB;strokeColor=#999999;fontSize=11;align=left;verticalAlign=top;spacing=8;fontColor=#000000;" value="&lt;div style=&quot;font-size:14px;font-weight:bold;margin-bottom:6px;&quot;&gt;Legend&lt;/div&gt;&lt;table style=&quot;border-collapse:collapse;width:100%;&quot;&gt;&lt;tbody&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;width:50%;padding-right:16px;&quot;&gt;&lt;div style=&quot;font-size:12px;font-weight:bold;margin:2px 0 3px 0;&quot;&gt;Notation&lt;/div&gt;&lt;table style=&quot;border-collapse:collapse;font-size:11px;&quot;&gt;&lt;tbody&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;PK&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;Primary key&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;FK&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;Foreign key: references Inventory.sku_id&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;UQ&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;Unique: no two rows share the value&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;Lines&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;Crow&#39;s foot cardinality: Inventory 1 — 0..* StockMovements; Inventory 1 — 0..* ReplenishmentOrders; Inventory 0..1 — 0..* WarehouseAlerts&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;&lt;/table&gt;&lt;br&gt;&lt;div style=&quot;font-size:12px;font-weight:bold;margin:2px 0 3px 0;&quot;&gt;Column formats (not part of the notation)&lt;/div&gt;&lt;table style=&quot;border-collapse:collapse;font-size:11px;&quot;&gt;&lt;tbody&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;Inventory.id&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;Auto-increment integer&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;movement_id, replenishment_id, alert_id&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;UUID v4 stored as TEXT&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;last_updated, timestamp, created_at&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;ISO-8601 date-time text, e.g. 2026-11-22T10:42:15Z&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;expected_delivery&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;Date text YYYY-MM-DD&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;is_resolved&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;0 = open alert, 1 = resolved&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;NOT NULL&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;Inventory.sku_id, product_name, quantity_available; StockMovements.quantity_change; ReplenishmentOrders.requested_quantity&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;NULL allowed&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;WarehouseAlerts.sku_id (system-wide alert, no SKU)&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;&lt;/table&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;width:50%;&quot;&gt;&lt;div style=&quot;font-size:12px;font-weight:bold;margin:2px 0 3px 0;&quot;&gt;Allowed values (CHECK constraints)&lt;/div&gt;&lt;table style=&quot;border-collapse:collapse;font-size:11px;&quot;&gt;&lt;tbody&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;movement_type&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;RECEIPT, SHIPMENT, ADJUSTMENT, RETURN&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;trigger_type&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;AUTO_ROP, MANUAL_OVERRIDE&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;status&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;PENDING, SENT_TO_SUPPLIER, IN_TRANSIT, RECEIVED&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;alert_type&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;STOCKOUT, LOW_STOCK, QUANTITY_MISMATCH, QUALITY_ISSUE&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;severity&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;INFO, WARNING, CRITICAL&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;&lt;/table&gt;&lt;br&gt;&lt;div style=&quot;font-size:12px;font-weight:bold;margin:2px 0 3px 0;&quot;&gt;Rules&lt;/div&gt;&lt;table style=&quot;border-collapse:collapse;font-size:11px;&quot;&gt;&lt;tbody&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;No split orders&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;An order is accepted only if its quantity ≤ quantity_available; otherwise the whole order is rejected.&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;related_order_id&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;Control Tower or replenishment order ID: a plain reference, no foreign key across microservices.&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;&lt;b&gt;SQLite&lt;/b&gt;&lt;/td&gt;&lt;td style=&quot;vertical-align:top;padding:2px 14px 2px 0;&quot;&gt;For this project we have to use SQlite, so No ENUM, BOOLEAN, UUID or DATE types, hence TEXT / INTEGER above. Foreign keys need PRAGMA foreign_keys = ON.&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;&lt;/table&gt;" vertex="1">
+          <mxGeometry height="450" width="890" x="60" y="950" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
