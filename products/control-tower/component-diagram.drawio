@@ -1,0 +1,137 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" version="24.7.17">
+  <diagram id="whole-project" name="Future system components">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageScale="1" pageWidth="1920" pageHeight="1080">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="GIFTS-4-U whole project component diagram" style="text;html=0;align=left;verticalAlign=middle;fontColor=#000000;fontSize=26;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="20" width="1800" height="45" />
+        </mxCell>
+        <mxCell id="subtitle" value="Proposed future architecture for Team 2 · Draft for review · 22 November 2026" style="text;html=0;align=left;verticalAlign=middle;fontColor=#000000;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="65" width="1800" height="35" />
+        </mxCell>
+        <mxCell id="boundary" value="GIFTS-4-U platform" style="rounded=0;html=0;fillColor=none;strokeColor=#999999;verticalAlign=top;align=left;spacing=15;fontSize=17;fontStyle=1;connectable=0;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="120" width="1840" height="790" />
+        </mxCell>
+        <mxCell id="frontend" value="Web frontend&#10;Customer shop and partner interfaces&#10;Control Tower dashboards" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=12;fontSize=15;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="720" y="160" width="480" height="100" />
+        </mxCell>
+        <mxCell id="gateway" value="API gateway&#10;Routes requests and partner events" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=12;fontSize=15;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="720" y="320" width="480" height="90" />
+        </mxCell>
+        <mxCell id="frontend-gateway" value="HTTP API" source="frontend" target="gateway" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="tower" value="Control Tower service&#10;Order status aggregation&#10;Alerts and follow-up tasks&#10;KPIs and trends" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=12;fontSize=15;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="65" y="530" width="290" height="150" />
+        </mxCell>
+        <mxCell id="tower-db" value="Tower database&#10;Order projections, alerts,&#10;tasks and event history" style="shape=cylinder3;whiteSpace=wrap;html=0;boundedLbl=1;backgroundOutline=1;size=15;fontSize=14;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="100" y="770" width="220" height="100" />
+        </mxCell>
+        <mxCell id="gateway-tower" value="Tower API" source="gateway" target="tower" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="960" y="470" />
+              <mxPoint x="210" y="470" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tower-storage" value="Owns and accesses" source="tower" target="tower-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="webshop" value="Webshop service&#10;B2C and B2B order intake&#10;Customer order tracking&#10;Personalisation details" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=12;fontSize=15;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="365" y="530" width="290" height="150" />
+        </mxCell>
+        <mxCell id="webshop-db" value="Webshop database&#10;Orders and&#10;customer details" style="shape=cylinder3;whiteSpace=wrap;html=0;boundedLbl=1;backgroundOutline=1;size=15;fontSize=14;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="400" y="770" width="220" height="100" />
+        </mxCell>
+        <mxCell id="gateway-webshop" value="Orders API" source="gateway" target="webshop" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="960" y="470" />
+              <mxPoint x="510" y="470" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="webshop-storage" value="Owns and accesses" source="webshop" target="webshop-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="warehouse" value="Warehouse service&#10;Inventory and locations&#10;Availability and reservations&#10;Reorder points" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=12;fontSize=15;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="665" y="530" width="290" height="150" />
+        </mxCell>
+        <mxCell id="warehouse-db" value="Warehouse database&#10;Stock, reservations&#10;and reorder points" style="shape=cylinder3;whiteSpace=wrap;html=0;boundedLbl=1;backgroundOutline=1;size=15;fontSize=14;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="700" y="770" width="220" height="100" />
+        </mxCell>
+        <mxCell id="gateway-warehouse" value="Inventory API" source="gateway" target="warehouse" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="960" y="470" />
+              <mxPoint x="810" y="470" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="warehouse-storage" value="Owns and accesses" source="warehouse" target="warehouse-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="supplier" value="HK supplier service&#10;Purchase orders&#10;Dispatch and customs status&#10;Replenishment progress" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=12;fontSize=15;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="965" y="530" width="290" height="150" />
+        </mxCell>
+        <mxCell id="supplier-db" value="Supplier database&#10;Purchase orders&#10;and dispatch records" style="shape=cylinder3;whiteSpace=wrap;html=0;boundedLbl=1;backgroundOutline=1;size=15;fontSize=14;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1000" y="770" width="220" height="100" />
+        </mxCell>
+        <mxCell id="gateway-supplier" value="Supplier API" source="gateway" target="supplier" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="960" y="470" />
+              <mxPoint x="1110" y="470" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="supplier-storage" value="Owns and accesses" source="supplier" target="supplier-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="printer" value="PRINTZ service&#10;Print-job queue&#10;Printing progress&#10;Machine breakdowns" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=12;fontSize=15;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1265" y="530" width="290" height="150" />
+        </mxCell>
+        <mxCell id="printer-db" value="Printing database&#10;Print jobs and&#10;production status" style="shape=cylinder3;whiteSpace=wrap;html=0;boundedLbl=1;backgroundOutline=1;size=15;fontSize=14;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1300" y="770" width="220" height="100" />
+        </mxCell>
+        <mxCell id="gateway-printer" value="Printing API" source="gateway" target="printer" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="960" y="470" />
+              <mxPoint x="1410" y="470" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="printer-storage" value="Owns and accesses" source="printer" target="printer-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="lsp" value="LSP service&#10;Transport bookings&#10;Shipment progress and ETA&#10;Delivery exceptions" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=12;fontSize=15;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1565" y="530" width="290" height="150" />
+        </mxCell>
+        <mxCell id="lsp-db" value="LSP database&#10;Shipments and&#10;delivery events" style="shape=cylinder3;whiteSpace=wrap;html=0;boundedLbl=1;backgroundOutline=1;size=15;fontSize=14;fillColor=#ffffff;strokeColor=#333333;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1600" y="770" width="220" height="100" />
+        </mxCell>
+        <mxCell id="gateway-lsp" value="Transport API" source="gateway" target="lsp" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1">
+            <Array as="points">
+              <mxPoint x="960" y="470" />
+              <mxPoint x="1710" y="470" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lsp-storage" value="Owns and accesses" source="lsp" target="lsp-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=none;startArrow=none;strokeColor=#333333;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="integration-note" value="Integration proposal&#10;Partners push order and status events through the gateway to the Control Tower.&#10;The tower requests partner snapshots and availability through the gateway. Partner handovers use the relevant partner APIs." style="text;html=0;align=left;verticalAlign=middle;fontColor=#000000;fontSize=15;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="60" y="935" width="1280" height="105" />
+        </mxCell>
+        <mxCell id="scope-note" value="Each service owns its database.&#10;Connector lines show API connections.&#10;Message contracts and routing await team agreement." style="text;html=0;align=left;verticalAlign=middle;fontColor=#000000;fontSize=14;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1370" y="935" width="490" height="105" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
