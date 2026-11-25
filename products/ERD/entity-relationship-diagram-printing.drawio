@@ -1,94 +1,73 @@
 <mxfile host="app.diagrams.net">
-  <diagram name="Print part database" id="print-part-erd">
-    <mxGraphModel dx="1100" dy="600" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="500" math="0" shadow="0">
+  <diagram name="Print part database" id="print-part-erd-v2">
+    <mxGraphModel dx="1100" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1000" pageHeight="650" math="0" shadow="0">
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
 
-        <mxCell id="t_product" value="PRODUCT" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;" vertex="1" parent="1">
-          <mxGeometry x="40" y="80" width="200" height="134" as="geometry"/>
+        <mxCell id="t_jobs" value="print_jobs" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="320" height="524" as="geometry"/>
         </mxCell>
-        <mxCell id="p1" value="PK   sku" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;fontStyle=1;" vertex="1" parent="t_product">
-          <mxGeometry y="30" width="200" height="26" as="geometry"/>
+        <mxCell id="c1" value="PK   id : INTEGER" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;fontStyle=1;" vertex="1" parent="t_jobs">
+          <mxGeometry y="30" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="p2" value="product_type" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_product">
-          <mxGeometry y="56" width="200" height="26" as="geometry"/>
+        <mxCell id="c2" value="order_number : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="56" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="p3" value="size" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_product">
-          <mxGeometry y="82" width="200" height="26" as="geometry"/>
+        <mxCell id="c3" value="line_number : INTEGER" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="82" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="p4" value="colour" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_product">
-          <mxGeometry y="108" width="200" height="26" as="geometry"/>
+        <mxCell id="c4" value="sku : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="108" width="320" height="26" as="geometry"/>
         </mxCell>
-
-        <mxCell id="t_job" value="PRINT_JOB" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
-          <mxGeometry x="340" y="40" width="240" height="212" as="geometry"/>
+        <mxCell id="c5" value="product_type : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="134" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="j1" value="PK   print_job_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;fontStyle=1;" vertex="1" parent="t_job">
-          <mxGeometry y="30" width="240" height="26" as="geometry"/>
+        <mxCell id="c6" value="size : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="160" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="j2" value="order_number" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_job">
-          <mxGeometry y="56" width="240" height="26" as="geometry"/>
+        <mxCell id="c7" value="quantity : INTEGER" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="186" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="j3" value="FK   sku" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;fontStyle=2;" vertex="1" parent="t_job">
-          <mxGeometry y="82" width="240" height="26" as="geometry"/>
+        <mxCell id="c8" value="photo_url : TEXT, NULL" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="212" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="j4" value="photo_file" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_job">
-          <mxGeometry y="108" width="240" height="26" as="geometry"/>
+        <mxCell id="c9" value="text : TEXT, NULL" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="238" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="j5" value="text" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_job">
-          <mxGeometry y="134" width="240" height="26" as="geometry"/>
+        <mxCell id="c10" value="recipient_name : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="264" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="j6" value="current_status" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_job">
-          <mxGeometry y="160" width="240" height="26" as="geometry"/>
+        <mxCell id="c11" value="street : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="290" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="j7" value="created_at" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_job">
-          <mxGeometry y="186" width="240" height="26" as="geometry"/>
+        <mxCell id="c12" value="house_number : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="316" width="320" height="26" as="geometry"/>
         </mxCell>
-
-        <mxCell id="t_status" value="STATUS_UPDATE" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
-          <mxGeometry x="720" y="20" width="220" height="134" as="geometry"/>
+        <mxCell id="c13" value="postal_code : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="342" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="s1" value="PK   status_update_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;fontStyle=1;" vertex="1" parent="t_status">
-          <mxGeometry y="30" width="220" height="26" as="geometry"/>
+        <mxCell id="c14" value="city : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="368" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="s2" value="FK   print_job_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;fontStyle=2;" vertex="1" parent="t_status">
-          <mxGeometry y="56" width="220" height="26" as="geometry"/>
+        <mxCell id="c15" value="country : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="394" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="s3" value="status" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_status">
-          <mxGeometry y="82" width="220" height="26" as="geometry"/>
+        <mxCell id="c16" value="status : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="420" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="s4" value="updated_at" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_status">
-          <mxGeometry y="108" width="220" height="26" as="geometry"/>
+        <mxCell id="c17" value="expected_repair_at : TEXT, NULL" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="446" width="320" height="26" as="geometry"/>
         </mxCell>
-
-        <mxCell id="t_problem" value="PROBLEM_REPORT" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
-          <mxGeometry x="720" y="200" width="220" height="160" as="geometry"/>
+        <mxCell id="c18" value="created_at : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="472" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="r1" value="PK   problem_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;fontStyle=1;" vertex="1" parent="t_problem">
-          <mxGeometry y="30" width="220" height="26" as="geometry"/>
-        </mxCell>
-        <mxCell id="r2" value="FK   print_job_id" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;fontStyle=2;" vertex="1" parent="t_problem">
-          <mxGeometry y="56" width="220" height="26" as="geometry"/>
-        </mxCell>
-        <mxCell id="r3" value="problem_type" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_problem">
-          <mxGeometry y="82" width="220" height="26" as="geometry"/>
-        </mxCell>
-        <mxCell id="r4" value="reason" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_problem">
-          <mxGeometry y="108" width="220" height="26" as="geometry"/>
-        </mxCell>
-        <mxCell id="r5" value="reported_at" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_problem">
-          <mxGeometry y="134" width="220" height="26" as="geometry"/>
+        <mxCell id="c19" value="updated_at : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="498" width="320" height="26" as="geometry"/>
         </mxCell>
 
-        <mxCell id="e1" value="used for" style="edgeStyle=entityRelationEdgeStyle;fontSize=12;html=1;endArrow=ERmany;startArrow=ERmandOne;endFill=0;startFill=0;strokeWidth=1.5;" edge="1" parent="1" source="t_product" target="t_job">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="e2" value="has" style="edgeStyle=entityRelationEdgeStyle;fontSize=12;html=1;endArrow=ERmany;startArrow=ERmandOne;endFill=0;startFill=0;strokeWidth=1.5;" edge="1" parent="1" source="t_job" target="t_status">
-          <mxGeometry relative="1" as="geometry"/>
-        </mxCell>
-        <mxCell id="e3" value="has" style="edgeStyle=entityRelationEdgeStyle;fontSize=12;html=1;endArrow=ERmany;startArrow=ERmandOne;endFill=0;startFill=0;strokeWidth=1.5;" edge="1" parent="1" source="t_job" target="t_problem">
-          <mxGeometry relative="1" as="geometry"/>
+        <mxCell id="legend" value="&lt;b&gt;Notes&lt;/b&gt;&lt;br&gt;&lt;br&gt;UNIQUE (order_number, line_number): one print job per order line&lt;br&gt;&lt;br&gt;status: waiting_for_blanks | ready_to_print | started | printed | machine_breakdown&lt;br&gt;&lt;br&gt;machine_breakdown goes back to ready_to_print after repair&lt;br&gt;&lt;br&gt;NULL allowed: photo_url, text, expected_repair_at&lt;br&gt;&lt;br&gt;Dates are TEXT in ISO format, for example 2026-11-27T14:05:00Z" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="420" y="40" width="440" height="250" as="geometry"/>
         </mxCell>
       </root>
     </mxGraphModel>
