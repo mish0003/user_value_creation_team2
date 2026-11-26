@@ -7,7 +7,7 @@ flowchart LR
     OP(["DHL Operator"])
     PR(["Printing Service"])
 
-    subgraph DHL["<<system>> DHL Service"]
+    subgraph DHL["«system» DHL Service"]
         direction TB
         UC1(["Create Transport Booking"])
         UC2(["Validate Booking Fields"])
@@ -31,11 +31,11 @@ flowchart LR
     UC8 --- CT
     UC9 --- CT
 
-    UC1 -.->|"<<include>>"| UC2
-    UC4 -.->|"<<include>>"| UC9
-    UC5 -.->|"<<include>>"| UC9
-    UC6 -.->|"<<include>>"| UC9
-    UC7 -.->|"<<include>>"| UC9
+    UC1 -.->|"«include»"| UC2
+    UC4 -.->|"«include»"| UC9
+    UC5 -.->|"«include»"| UC9
+    UC6 -.->|"«include»"| UC9
+    UC7 -.->|"«include»"| UC9
 ```
 
 ## Use cases
