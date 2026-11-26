@@ -1,81 +1,19 @@
-# Use case specification: Mark printed / ready to ship
+# Use Case Specification: Mark Printed / Ready to Ship (Printing)
 
-Nov 25, 2026 · Zana
+How the PRINTZ operator marks a finished print job as printed, so the Printing service books the shipment at DHL and tells the Control Tower.
 
-## Overview
-
-The PRINTZ operator marks a print job as printed, so the order can be shipped to the customer.
-
-| Item | Description |
-| --- | --- |
-| Use case | Mark printed / ready to ship |
-| Primary actor | PRINTZ operator |
-| Secondary actors | DHL, Control Tower |
-| Goal | Mark a finished print job as printed, book the shipment at DHL and tell the Control Tower that the order is ready to ship. |
-| Includes | Book shipment at DHL, Send event to Control Tower |
-
-## Preconditions
-
-The operator can only mark a job as printed when printing has started.
-
-- The print job exists in the print job list.
-- The print job has the status `started`.
-- The print job has a delivery address, a product type and a size.
-
-## Main flow
-
-When the printed product is correct and the last print job of an order is printed, the shipment is booked and the Control Tower is told, in eight steps.
-
-1. The operator opens the print job list.
-2. The operator opens a print job with the status `started`.
-3. The system shows the details of the print job: order number, product type, size, quantity, photo and text.
-4. The operator checks that the printed product matches the print job: the right photo, the right text and the right quantity.
-5. The operator clicks "Printed / ready to ship".
-6. The system sets the status of the print job to `printed` and checks that all print jobs of the same `order_number` are `printed`.
-7. The system books a shipment at DHL (`POST /bookings`) with the order number, product type, size, weight and the delivery address. DHL answers with a `shipment_id`.
-8. The system sends the event `printed` to the Control Tower, with the `order_number` and the `print_job_ids` of the order.
-
-## Alternative flow 4a: the printed product is wrong
-
-If at step 4 the product does not match the print job (for example the wrong photo or a print error), the job is not marked as printed.
-
-1. The operator does not click "Printed / ready to ship".
-2. The print job keeps the status `started`.
-3. The operator prints the product again. The use case continues at step 4.
-
-## Alternative flow 6a: other jobs of the order are not printed yet
-
-If at step 6 the order still has jobs that are not printed, the shipment waits.
-
-1. The system shows that the print job is printed and that the order still has other jobs.
-2. The use case ends. The shipment is booked when the last job of the order is marked as printed.
-
-## Alternative flow 7a: the DHL booking fails
-
-If at step 7 DHL answers with an error or cannot be reached, the order is not sent to the Control Tower yet.
-
-1. The system shows that the DHL booking failed and why (for example a missing field).
-2. The print job keeps the status `printed`.
-3. The operator can try the booking again later. The use case continues at step 7.
-
-## Postconditions
-
-After the use case, the print job is printed, and the order is ready to ship when all its jobs are done.
-
-- Success: all print jobs of the order have the status `printed`, DHL has a booking with a `shipment_id`, and the Control Tower shows the order as `printed_ready`.
-- Product wrong (4a): the print job keeps the status `started` and is printed again.
-- Order not complete (6a): the print job has the status `printed`, but no booking is made yet.
-- Booking failed (7a): the print job has the status `printed`, no `printed` event is sent, and the operator sees the error.
-
-## Business rules
-
-Six rules decide when a job can be marked as printed and what is sent.
-
-| Rule | Description | Status |
-| --- | --- | --- |
-| BR1 | Only a print job with the status `started` can be marked as printed. | From contracts.md |
-| BR2 | One shipment is booked per order, when all print jobs of that order are printed. | To be confirmed with the team |
-| BR3 | The weight for DHL is a fixed value per product type (for example, mug = 0.8 kg). | Agreed in review of PR #17 |
-| BR4 | The `printed` event is only sent after the DHL booking succeeded, so "ready to ship" really means a shipment is booked. | To be confirmed with the team |
-| BR5 | Every message uses the `meta` / `data` format from contracts.md, with a new `message_id`. | From contracts.md |
-| BR6 | A print job is only marked as printed after the operator has checked the printed product against the print job, so no customer gets someone else's photo. | To be confirmed with the client |
+| Field | Details |
+| :--- | :--- |
+| **Use Case Name** | Mark Printed / Ready to Ship |
+| **Actor(s)** | PRINTZ operator (primary), DHL service (secondary: creates the booking), Control Tower (secondary: receives the `printed` event) |
+| **Summary Description** | The operator checks the printed product against the print job and clicks "Printed / ready to ship". Printing sets the print job to `printed`, books one shipment at DHL for this print job, and sends the `printed` event to the Control Tower. |
+| **Priority** | Must Have |
+| **Status** | Medium level of details |
+| **Pre-Condition** | 1. The print job is stored in the Printing database with status `started`. <br> 2. The print job has `order_number`, `line_number`, `sku`, `product_type`, `size`, `quantity` and the delivery address. (`product_type` and `size` are added to `POST /print-jobs` in contracts.md, as agreed in the review of PR #17.) <br> 3. The Printing service, the DHL service and the Control Tower are running. |
+| **Post-Condition(s)** | 1. The print job has status `printed` and a new `updated_at`. <br> 2. DHL has a shipment for this print job with a `shipment_id` and status `booked`. <br> 3. The Control Tower has received the `printed` event and shows the order as `printed_ready` (CT-05). <br> 4. On error: see the exception paths. No booking and no `printed` event are sent for a product that is wrong. |
+| **Basic Path** | 1. The operator opens the print job list. <br> 2. The operator opens a print job with status `started`. <br> 3. Printing shows the print job: `order_number`, `line_number`, product type, size, quantity, photo, text and delivery address. <br> 4. The operator checks that the printed product matches the print job: the right photo, the right text and the right quantity. <br> 5. The operator clicks "Printed / ready to ship". <br> 6. Printing sets the print job to `printed` and updates `updated_at`. <br> 7. Printing sends `POST /api/bookings` to DHL with `meta.message_type = "create_booking"` and `order_number`, `product_type`, `size`, `weight_kg`, `pickup_address` and `delivery_address` in `data` (PR-05, LSP-01). <br> 8. DHL returns HTTP `201` with `shipment_id` and `status: "booked"`. <br> 9. Printing sends the event `printed` to the Control Tower (`POST /api/events`) with `order_number` and `print_job_ids` (CT-05). <br> 10. Printing shows the print job as printed / ready to ship, with the `shipment_id`. |
+| **Alternative Path** | **A1. Order with more than one order line:** every order line has its own print job. The operator marks each print job separately, and every print job gets its own booking and its own `printed` event. (In the prototype, a demo order has one order line, so it has one print job.) |
+| **Exception Path** | **E1. The printed product is wrong:** at step 4, the product does not match the print job (for example the wrong photo or a print error). The operator does not click the button. The print job stays `started`, and the operator prints the product again. Continue at step 4. <br> **E2. The DHL booking fails:** at step 8, DHL returns `400 VALIDATION_ERROR` or cannot be reached. Printing shows the error and does not send the `printed` event. The print job stays `printed` without a `shipment_id`. The operator can try the booking again; continue at step 7. <br> **E3. The Control Tower cannot be reached:** at step 9, the event cannot be sent. The booking is already made. Printing shows a warning, and the operator can send the event again; continue at step 9. |
+| **Business Rules** | **BR1:** Only a print job with status `started` can be marked as printed. The status order is `waiting_for_blanks` → `ready_to_print` → `started` → `printed`. <br> **BR2:** One shipment is booked per print job. The booking request has one `product_type`, `size` and `weight_kg`, as in contracts.md. <br> **BR3:** `weight_kg` is a fixed value per product type (for example, mug = 0.8 kg), as agreed in the review of PR #17. <br> **BR4:** The `printed` event is only sent after the DHL booking succeeded, so "ready to ship" means a shipment is really booked. <br> **BR5:** A print job is only marked as printed after the operator has checked the printed product, so no customer gets someone else's photo. <br> **BR6:** All requests and events use the `meta` / `data` JSON format with `snake_case` field names and a new `meta.message_id` (CT-23). <br> **BR7:** `order_number` stays unchanged (`ORD-YYYY-NNNNNN`). |
+| **Non-Functional Requirements** | **NF1:** Printing runs as a separate microservice with a Svelte frontend (port `5174`), a Node.js backend (port `3004`) and its own SQLite database (SYS-01). <br> **NF2:** No authentication is used between services in the prototype. <br> **NF3:** The `printed` event is pushed right away, so the Control Tower dashboard shows the new status within 5 seconds (CT-25). <br> **NF4:** The URLs of DHL and the Control Tower are read from environment variables, not hard-coded. |
+| **Related Requirements** | PR-02, PR-03, PR-05, LSP-01, CT-05, CT-23, CT-25, SYS-01 |
