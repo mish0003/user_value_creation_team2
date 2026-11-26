@@ -6,7 +6,7 @@
         <mxCell id="1" parent="0"/>
 
         <mxCell id="t_jobs" value="print_jobs" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=0;marginBottom=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
-          <mxGeometry x="40" y="40" width="320" height="524" as="geometry"/>
+          <mxGeometry x="40" y="40" width="320" height="550" as="geometry"/>
         </mxCell>
         <mxCell id="c1" value="PK   id : INTEGER" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;fontStyle=1;" vertex="1" parent="t_jobs">
           <mxGeometry y="30" width="320" height="26" as="geometry"/>
@@ -59,15 +59,18 @@
         <mxCell id="c17" value="expected_repair_at : TEXT, NULL" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
           <mxGeometry y="446" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="c18" value="created_at : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+        <mxCell id="c20" value="shipment_id : TEXT, NULL" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
           <mxGeometry y="472" width="320" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="c19" value="updated_at : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+        <mxCell id="c18" value="created_at : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
           <mxGeometry y="498" width="320" height="26" as="geometry"/>
         </mxCell>
+        <mxCell id="c19" value="updated_at : TEXT" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=8;overflow=hidden;rotatable=0;" vertex="1" parent="t_jobs">
+          <mxGeometry y="524" width="320" height="26" as="geometry"/>
+        </mxCell>
 
-        <mxCell id="legend" value="&lt;b&gt;Notes&lt;/b&gt;&lt;br&gt;&lt;br&gt;UNIQUE (order_number, line_number): one print job per order line&lt;br&gt;&lt;br&gt;status: waiting_for_blanks | ready_to_print | started | printed | machine_breakdown&lt;br&gt;&lt;br&gt;machine_breakdown goes back to ready_to_print after repair&lt;br&gt;&lt;br&gt;NULL allowed: photo_url, text, expected_repair_at&lt;br&gt;&lt;br&gt;Dates are TEXT in ISO format, for example 2026-11-27T14:05:00Z" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
-          <mxGeometry x="420" y="40" width="440" height="250" as="geometry"/>
+        <mxCell id="legend" value="&lt;b&gt;Notes&lt;/b&gt;&lt;br&gt;&lt;br&gt;UNIQUE (order_number, line_number): one print job per order line&lt;br&gt;&lt;br&gt;status: waiting_for_blanks | ready_to_print | started | printed | machine_breakdown&lt;br&gt;&lt;br&gt;machine_breakdown goes back to ready_to_print after repair&lt;br&gt;&lt;br&gt;NULL allowed: photo_url, text, expected_repair_at, shipment_id&lt;br&gt;&lt;br&gt;shipment_id: from the DHL booking (e.g. SHP-000312); NULL until the booking succeeded&lt;br&gt;&lt;br&gt;Dates are TEXT in ISO format, for example 2026-11-27T14:05:00Z" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="420" y="40" width="440" height="290" as="geometry"/>
         </mxCell>
       </root>
     </mxGraphModel>
