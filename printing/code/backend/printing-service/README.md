@@ -110,6 +110,7 @@ npm run dev              # Start with hot reload
 npm run build            # Compile TypeScript to dist/
 npm start                # Run the compiled build
 npm run type-check       # Check the types without building
+npm test                 # Unit tests with Vitest (no running API or database needed)
 npm run test:api         # Smoke test (the API must be running)
 
 npm run prisma:migrate   # Create or update the database
@@ -117,6 +118,15 @@ npm run prisma:seed      # Replace all print jobs with the 3 demo jobs
 npm run prisma:generate  # Regenerate the Prisma client
 npm run prisma:studio    # Look at the database in the browser
 ```
+
+## Unit tests
+
+`npm test` runs the Vitest tests in `tests/`:
+
+- `orderNumber.test.ts` – business rule: an order number looks like `ORD-2026-000123`
+- `printJobs.test.ts` – `GET /api/print-jobs`: the `meta` / `data` format, the `order_number` filter and the `400 VALIDATION_ERROR`
+
+The endpoint tests replace the database with a fake service, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
 ## Environment variables
 
