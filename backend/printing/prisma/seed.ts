@@ -7,23 +7,65 @@ const adapter = new PrismaBetterSqlite3({
 });
 const prisma = new PrismaClient({ adapter });
 
+// One demo address, so every print job has a complete delivery address for the DHL booking
+const demoAddress = {
+  recipientName: 'Fiona de Vries',
+  street: 'Edisonweg',
+  houseNumber: '4',
+  postalCode: '4382 NW',
+  city: 'Vlissingen',
+  country: 'NL',
+};
+
 async function main() {
   console.log('Starting database seed...');
 
-  await prisma.car.deleteMany();
+  // Start from an empty table, so the demo data is the same on every run
+  await prisma.printJob.deleteMany();
 
-  await prisma.car.createMany({
+  await prisma.printJob.createMany({
     data: [
-      { make: 'Volkswagen', model: 'Golf', year: 2019, color: 'Blue', mileage: 42000, price: 16500 },
-      { make: 'Toyota', model: 'Corolla', year: 2021, color: 'White', mileage: 18000, price: 21000 },
-      { make: 'BMW', model: '3 Series', year: 2018, color: 'Black', mileage: 65000, price: 19500 },
-      { make: 'Ford', model: 'Focus', year: 2020, color: 'Red', mileage: 30000, price: 15000 },
-      { make: 'Tesla', model: 'Model 3', year: 2022, color: 'Grey', mileage: 12000, price: 34000 },
+      {
+        orderNumber: 'ORD-2026-000101',
+        lineNumber: 1,
+        sku: 'SKU02LW',
+        productType: 'Mug',
+        size: 'L',
+        quantity: 2,
+        photoUrl: 'http://webshop:3001/api/uploads/ORD-2026-000101-1.jpg',
+        text: 'Happy birthday Mia!',
+        status: 'waiting_for_blanks',
+        ...demoAddress,
+      },
+      {
+        orderNumber: 'ORD-2026-000102',
+        lineNumber: 1,
+        sku: 'SKU02LW',
+        productType: 'Mug',
+        size: 'L',
+        quantity: 5,
+        photoUrl: null,
+        text: 'Team GIFTS-4-U',
+        status: 'ready_to_print',
+        ...demoAddress,
+      },
+      {
+        orderNumber: 'ORD-2026-000102',
+        lineNumber: 2,
+        sku: 'SKU02LW',
+        productType: 'Mug',
+        size: 'L',
+        quantity: 1,
+        photoUrl: null,
+        text: null,
+        status: 'started',
+        ...demoAddress,
+      },
     ],
   });
 
   console.log('Database seeded successfully.');
-  console.log('Created 5 cars.');
+  console.log('Created 3 print jobs.');
 }
 
 main()

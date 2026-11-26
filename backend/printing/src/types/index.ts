@@ -1,10 +1,20 @@
-export interface Car {
-  id: string;
-  make: string;
-  model: string;
-  year: number;
-  color: string;
-  mileage: number;
-  price: number;
-  createdAt: Date;
+// The print job statuses from contracts.md (section 5.2), in their normal order.
+// machine_breakdown can happen at any time; after repair the job goes back to ready_to_print.
+export const PRINT_JOB_STATUSES = [
+  'waiting_for_blanks',
+  'ready_to_print',
+  'started',
+  'printed',
+  'machine_breakdown',
+] as const;
+
+export type PrintJobStatus = (typeof PRINT_JOB_STATUSES)[number];
+
+// One print job as other services see it in GET /api/print-jobs (contracts.md, section 5.2)
+export interface PrintJobSummary {
+  print_job_id: number;
+  order_number: string;
+  line_number: number;
+  status: string;
+  updated_at: string; // ISO 8601 timestamp in UTC
 }

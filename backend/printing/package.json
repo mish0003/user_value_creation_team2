@@ -1,7 +1,7 @@
 {
-  "name": "printing",
+  "name": "printing-service",
   "version": "1.0.0",
-  "description": "printing service (GIFTS-4-U control tower) \u2013 based on the template car-service",
+  "description": "Printing service REST API (PRINTZ)",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
@@ -21,7 +21,7 @@
     "auction",
     "express"
   ],
-  "author": "Team 2",
+  "author": "Frans Blauw, Valeria Stamenova",
   "license": "MIT",
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.4.2",
@@ -40,5 +40,11 @@
     "prisma": "^7.0.0",
     "tsx": "^4.23.0",
     "typescript": "^5.3.3"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true,
+    "esbuild@0.28.2": true,
+    "prisma@7.10.0": true,
+    "@prisma/engines@7.10.0": true
   }
 }

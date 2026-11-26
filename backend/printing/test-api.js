@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 
 /**
- * CAR-SERVICE API SMOKE TEST
+ * PRINTING-SERVICE API SMOKE TEST
  *
  * Run the server first: npm run dev
  * Then run: npm run test:api
  *
- * Targets http://localhost:$PORT (default 4000), or BASE_URL if set.
+ * Targets http://localhost:$PORT (default 3004), or BASE_URL if set.
  */
 
 import 'dotenv/config';
 
-const BASE = process.env.BASE_URL || `http://localhost:${process.env.PORT || 4000}`;
+const BASE = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3004}`;
 
 async function request(method, path, { body } = {}) {
   const res = await fetch(`${BASE}${path}`, {
@@ -26,14 +26,24 @@ async function request(method, path, { body } = {}) {
 const tests = [
   { name: 'Health check', expect: 200, fn: () => request('GET', '/health') },
   {
-    name: 'List cars', expect: 200,
-    fn: () => request('GET', '/cars'),
-    check: (res) => Array.isArray(res.data?.data) && res.data.meta?.count === res.data.data.length,
+    name: 'List print jobs', expect: 200,
+    fn: () => request('GET', '/api/print-jobs'),
+    check: (res) => Array.isArray(res.data?.data?.print_jobs) && res.data.meta?.source === 'printing',
+  },
+  {
+    name: 'Print jobs of one order', expect: 200,
+    fn: () => request('GET', '/api/print-jobs?order_number=ORD-2026-000102'),
+    check: (res) => res.data.data.print_jobs.every((job) => job.order_number === 'ORD-2026-000102'),
+  },
+  {
+    name: 'Wrong order_number format', expect: 400,
+    fn: () => request('GET', '/api/print-jobs?order_number=hello'),
+    check: (res) => res.data?.error?.code === 'VALIDATION_ERROR',
   },
 ];
 
 async function runTests() {
-  console.log('\nCAR-SERVICE API SMOKE TEST\n');
+  console.log('\nPRINTING-SERVICE API SMOKE TEST\n');
   console.log(`Target: ${BASE}\n`);
 
   let failed = 0;
