@@ -33,5 +33,5 @@ COPY --from=build /app/src/generated ./src/generated
 COPY entrypoint.sh ./
 RUN chmod +x entrypoint.sh && mkdir -p /data
 
-EXPOSE 4000
+EXPOSE 3004
 ENTRYPOINT ["./entrypoint.sh"]
