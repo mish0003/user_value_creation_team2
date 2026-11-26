@@ -1,0 +1,24 @@
+// The customer types from contracts.md (section 6, order_created)
+export const CUSTOMER_TYPES = ['B2C', 'B2B'] as const;
+export type CustomerType = (typeof CUSTOMER_TYPES)[number];
+
+// One order line as other services see it (the Order line object from contracts.md, section 2, plus the price)
+export interface OrderLineSummary {
+  line_number: number;
+  sku: string;
+  quantity: number;
+  unit_price_cents: number;
+}
+
+// One order as it is returned by GET /api/orders.
+// There is no status: the status is owned by the control tower (WS-07).
+export interface OrderSummary {
+  order_number: string;
+  customer_type: string;
+  recipient_name: string;
+  city: string;
+  required_delivery_date: string; // YYYY-MM-DD
+  promised_delivery_date: string; // YYYY-MM-DD
+  created_at: string; // ISO 8601 timestamp in UTC
+  lines: OrderLineSummary[];
+}
