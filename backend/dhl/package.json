@@ -1,7 +1,7 @@
 {
   "name": "dhl",
   "version": "1.0.0",
-  "description": "dhl service (GIFTS-4-U control tower) \u2013 based on the template car-service",
+  "description": "dhl service (GIFTS-4-U control tower) – based on the template car-service",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
@@ -40,5 +40,8 @@
     "prisma": "^7.0.0",
     "tsx": "^4.23.0",
     "typescript": "^5.3.3"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true
   }
 }
