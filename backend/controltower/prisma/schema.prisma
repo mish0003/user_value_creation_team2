@@ -1,7 +1,6 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
-  // Explicit so the output is identical on every platform (no .ts import extensions / CJS surprises)
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
   moduleFormat        = "esm"
   importFileExtension = "js"
 }
@@ -10,15 +9,14 @@ datasource db {
   provider = "sqlite"
 }
 
-model Car {
-  id        String   @id @default(uuid())
-  make      String
-  model     String
-  year      Int
-  color     String
-  mileage   Int
-  price     Float
-  createdAt DateTime @default(now()) @map("created_at")
+model Order {
+  orderNumber          String   @id @map("order_number")
+  customerType         String   @map("customer_type")
+  status               String   @default("received_reserved")
+  openExceptions       String     @default("[]") @map("open_exceptions")
+  promisedDeliveryDate String   @map("promised_delivery_date")
+  lastUpdateAt         DateTime @map("last_update_at")
+  responsiblePartner   String?  @map("responsible_partner")
 
-  @@map("cars")
+  @@map("orders")
 }
