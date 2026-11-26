@@ -1,7 +1,7 @@
 {
   "name": "webshop",
   "version": "1.0.0",
-  "description": "webshop service (GIFTS-4-U control tower) \u2013 based on the template car-service",
+  "description": "Web shop service REST API for the GIFTS-4-U supply chain control tower",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
@@ -17,11 +17,11 @@
     "test:api": "node test-api.js"
   },
   "keywords": [
-    "cars",
-    "auction",
+    "webshop",
+    "supply-chain",
     "express"
   ],
-  "author": "Team 2",
+  "author": "UVC Team 2",
   "license": "MIT",
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.4.2",
@@ -40,5 +40,11 @@
     "prisma": "^7.0.0",
     "tsx": "^4.23.0",
     "typescript": "^5.3.3"
+  },
+  "allowScripts": {
+    "better-sqlite3": true,
+    "esbuild": true,
+    "prisma": true,
+    "@prisma/engines": true
   }
 }
