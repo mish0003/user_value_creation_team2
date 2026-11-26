@@ -70,6 +70,7 @@ One table, `print_jobs`, as in the printing ERD (`products/ERD/entity-relationsh
 
 - one print job per order line: `UNIQUE (order_number, line_number)`
 - the delivery address is stored on the print job, because the DHL booking needs it
+- `shipment_id` stores the id from the DHL booking; it is `NULL` until the booking succeeded
 - `status` is one of `waiting_for_blanks`, `ready_to_print`, `started`, `printed`, `machine_breakdown`
 
 The Prisma client is generated into `src/generated/prisma` and is not committed. Run `npm run prisma:generate` after changing `prisma/schema.prisma`.

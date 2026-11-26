@@ -34,6 +34,7 @@ model PrintJob {
   // waiting_for_blanks | ready_to_print | started | printed | machine_breakdown
   status           String    @default("waiting_for_blanks")
   expectedRepairAt DateTime? @map("expected_repair_at") // only filled during a machine breakdown
+  shipmentId       String?   @map("shipment_id") // from the DHL booking (e.g. SHP-000312); null until the booking succeeded
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
