@@ -1,7 +1,6 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
-  // Explicit so the output is identical on every platform (no .ts import extensions / CJS surprises)
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
   moduleFormat        = "esm"
   importFileExtension = "js"
 }
@@ -10,15 +9,48 @@ datasource db {
   provider = "sqlite"
 }
 
-model Car {
-  id        String   @id @default(uuid())
-  make      String
-  model     String
-  year      Int
-  color     String
-  mileage   Int
-  price     Float
-  createdAt DateTime @default(now()) @map("created_at")
+model DailyCapacity {
+  capacityDate String     @id @map("capacity_date")
+  maxSlots     Int        @map("max_slots")
+  usedSlots    Int        @default(0) @map("used_slots")
+  shipments    Shipment[]
 
-  @@map("cars")
+  @@map("daily_capacity")
+}
+
+model Shipment {
+  id              Int            @id @default(autoincrement())
+  shipmentId      String         @unique @map("shipment_id")
+  orderNumber     String         @map("order_number")
+  leg             String         @default("print_to_customer")
+  productType     String         @map("product_type")
+  size            String
+  weightKg        Float          @map("weight_kg")
+  status          String         @default("booked")
+  pickupAddress   String         @map("pickup_address")
+  deliveryAddress String         @map("delivery_address")
+  eta             DateTime?
+  deliveredAt     DateTime?      @map("delivered_at")
+  capacityDate    String?        @map("capacity_date")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  capacity DailyCapacity? @relation(fields: [capacityDate], references: [capacityDate])
+  logs     ShipmentLog[]
+
+  @@map("shipments")
+}
+
+model ShipmentLog {
+  id              Int      @id @default(autoincrement())
+  shipmentId      Int      @map("shipment_id")
+  messageId       String   @unique @map("message_id")
+  eventType       String   @map("event_type")
+  reason          String?
+  nextAttemptDate String?  @map("next_attempt_date")
+  resolved        Boolean  @default(true)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@map("shipment_logs")
 }
