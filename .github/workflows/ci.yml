@@ -87,3 +87,21 @@ jobs:
             success|skipped) echo "OK" ;;
             *) echo "One or more services failed"; exit 1 ;;
           esac
+  # LO3 Pipeline 2.1: tell the team when a build fails.
+  notify-failure:
+    name: Notify on failure
+    needs: [discover, service]
+    if: failure() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Build failed on $GITHUB_REF_NAME" \
+            --body "**Branch:** $GITHUB_REF_NAME
+          **Commit:** $GITHUB_SHA
+          **Author:** @$GITHUB_ACTOR
+          **Run:** $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
