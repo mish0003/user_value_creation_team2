@@ -1,7 +1,7 @@
 {
   "name": "printing-service",
   "version": "1.0.0",
-  "description": "Printing service REST API (PRINTZ)",
+  "description": "Printing service REST API for the GIFTS-4-U supply chain control tower",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
@@ -18,11 +18,11 @@
     "test": "vitest run"
   },
   "keywords": [
-    "cars",
-    "auction",
+    "printing",
+    "supply-chain",
     "express"
   ],
-  "author": "Frans Blauw, Valeria Stamenova",
+  "author": "UVC Team 2",
   "license": "MIT",
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.4.2",
@@ -44,9 +44,9 @@
     "vitest": "^5.1.2"
   },
   "allowScripts": {
-    "better-sqlite3@12.11.1": true,
-    "esbuild@0.28.2": true,
-    "prisma@7.10.0": true,
-    "@prisma/engines@7.10.0": true
+    "better-sqlite3": true,
+    "esbuild": true,
+    "prisma": true,
+    "@prisma/engines": true
   }
 }
