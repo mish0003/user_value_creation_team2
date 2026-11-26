@@ -2,12 +2,6 @@
 
 This repository is a starting point for a project. Fill in your own case, produce the analysis/design products, and build the implementation — all tracked through GitHub issues and pull requests.
 
-## Getting started
-
-1. Create your own repository from this template.
-2. Describe your case in [assignment/assignment.md](assignment/assignment.md) and add your stakeholder interviews to [assignment/interviews.md](assignment/interviews.md). Both files contain placeholders (`[...]`) to replace.
-3. Read [ISSUES_CREATION.md](ISSUES_CREATION.md) and open your first issues.
-
 ## Folders
 
 1. [assignment/](assignment/) — the case brief and interview material (templates to fill in)
