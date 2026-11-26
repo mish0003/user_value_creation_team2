@@ -13,4 +13,3 @@ CREATE TABLE "orders" (
     "last_update_at" DATETIME NOT NULL,
     "responsible_partner" TEXT
 );
-
