@@ -3,15 +3,16 @@ import { z } from 'zod';
 import { printJobService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
+import { isValidOrderNumber } from '../lib/orderNumber.js';
 import type { PrintJobSummary } from '../types/index.js';
 
 export const printJobsRouter = Router();
 
-// order_number is optional. When it is given, it must look like ORD-2026-000123 (contracts.md, section 1).
+// order_number is optional. When it is given, it must follow the order number rule.
 const printJobQuerySchema = z.object({
   order_number: z
     .string()
-    .regex(/^ORD-\d{4}-\d{6}$/, 'order_number must look like ORD-2026-000123')
+    .refine(isValidOrderNumber, 'order_number must look like ORD-2026-000123')
     .optional(),
 });
 
