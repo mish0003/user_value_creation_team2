@@ -1,15 +1,18 @@
-# dhl service
+# DHL Service
 
-Backend service for the **dhl** partner. Port `3005`. Reached through the gateway at `/dhl/...` (the gateway strips the prefix).
+REST API for the DHL (LSP) microservice. Runs on port `3005` with its own SQLite database.
 
-This is still the template car-service (Express + Prisma 7 + SQLite): `GET /cars` is placeholder code. Replace the `Car` model, routes and service with this partner's own logic (see `contracts.md`).
-
-## Run locally
+## Setup & run
 
 ```bash
+npm ci
 cp .env.example .env
-npm install            # also generates the Prisma client
-npm run prisma:migrate
+npx prisma migrate deploy
 npm run prisma:seed
-npm run dev            # http://localhost:3005
+npm run dev
 ```
+
+## Endpoints
+
+- `GET /health` - health check
+- `GET /api/shipments` - list shipments (optional `?order_number=ORD-2026-000123`)

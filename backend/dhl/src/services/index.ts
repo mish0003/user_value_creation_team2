@@ -1,1 +1,4 @@
-export { carService } from './CarService.js';
+import { ShipmentService } from './ShipmentService.js';
+
+export const shipmentService = new ShipmentService();
+export { ShipmentService };
