@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # create the GitHub Release
+  packages: write   # push images to GHCR
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.find.outputs.services }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        # Same discovery as ci.yml, but only folders with a Dockerfile.
+        run: |
+          services=$( { find backend -mindepth 2 -maxdepth 2 -name Dockerfile; ls frontend/Dockerfile 2>/dev/null; } \
+            | xargs -r -n1 dirname | sort \
+            | jq -R '{dir: ., name: gsub("/"; "-")}' | jq -cs .)
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+          echo "Found: $services"
+
+  publish:
+    name: publish ${{ matrix.name }}
+    needs: discover
+    if: needs.discover.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include: ${{ fromJson(needs.discover.outputs.services) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        working-directory: ${{ matrix.dir }}
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE=ghcr.io/$OWNER/uvc-${{ matrix.name }}
+          docker build \
+            --label org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }} \
+            -t $IMAGE:${{ github.ref_name }} -t $IMAGE:latest .
+          docker push --all-tags $IMAGE
+
+  release:
+    needs: publish
+    if: always() && needs.publish.result != 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Notes list every merged PR since the last tag; PRs with "Closes #<issue>" link the release to the stories.
+        run: gh release create ${{ github.ref_name }} --generate-notes --title "${{ github.ref_name }}"

@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop, 'feature/**', 'release/**', 'hotfix/**']
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.find.outputs.services }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        # Every backend/<service>/ and frontend/ with a package.json becomes one job.
+        # Adding, removing or renaming a service needs no change to this file.
+        run: |
+          services=$( { find backend -mindepth 2 -maxdepth 2 -name package.json; ls frontend/package.json 2>/dev/null; } \
+            | xargs -r -n1 dirname | sort \
+            | jq -R '{dir: ., name: gsub("/"; "-")}' | jq -cs .)
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+          echo "Found: $services"
+
+  service:
+    name: ${{ matrix.name }}
+    needs: discover
+    if: needs.discover.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.discover.outputs.services) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    env:
+      # Needed by Prisma's postinstall if a service uses Prisma; harmless otherwise.
+      DATABASE_URL: file:/tmp/build.sqlite
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ matrix.dir }}/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build --if-present
+
+      - name: Unit tests
+        # Skipped until the service has a "test" script; runs automatically once one is added.
+        run: npm run test --if-present -- --passWithNoTests --reporter=default --reporter=junit --outputFile.junit=test-results.xml
+
+      - name: Docker build
+        run: |
+          if [ -f Dockerfile ]; then
+            docker build -t ${{ matrix.name }}:${{ github.sha }} .
+          else
+            echo "No Dockerfile, skipping"
+          fi
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.name }}
+          path: ${{ matrix.dir }}/test-results.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The only required status check for branch protection.
+  ci-passed:
+    name: CI passed
+    needs: [discover, service]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          if [ "${{ needs.discover.result }}" != "success" ]; then exit 1; fi
+          case "${{ needs.service.result }}" in
+            success|skipped) echo "OK" ;;
+            *) echo "One or more services failed"; exit 1 ;;
+          esac
+  # LO3 Pipeline 2.1: tell the team when a build fails.
+  notify-failure:
+    name: Notify on failure
+    needs: [discover, service]
+    if: failure() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Build failed on $GITHUB_REF_NAME" \
+            --body "**Branch:** $GITHUB_REF_NAME
+          **Commit:** $GITHUB_SHA
+          **Author:** @$GITHUB_ACTOR
+          **Run:** $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

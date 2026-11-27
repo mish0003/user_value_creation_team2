@@ -1,0 +1,44 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  // Explicit so the output is identical on every platform (no .ts import extensions / CJS surprises)
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// One print job per order line, as in the printing ERD (products/ERD/entity-relationship-diagram-printing).
+// Field names are camelCase in the code; @map keeps the snake_case column names from the ERD and contracts.md.
+model PrintJob {
+  id               Int       @id @default(autoincrement())
+  orderNumber      String    @map("order_number") // e.g. ORD-2026-000123
+  lineNumber       Int       @map("line_number")
+  sku              String
+  productType      String    @map("product_type") // e.g. Mug
+  size             String
+  quantity         Int
+  photoUrl         String?   @map("photo_url") // null when the customer added no photo
+  text             String? // null when the customer added no text
+
+  // Delivery address, needed for the DHL booking
+  recipientName    String    @map("recipient_name")
+  street           String
+  houseNumber      String    @map("house_number") // text, because of numbers like "4a"
+  postalCode       String    @map("postal_code")
+  city             String
+  country          String
+
+  // waiting_for_blanks | ready_to_print | started | printed | machine_breakdown
+  status           String    @default("waiting_for_blanks")
+  expectedRepairAt DateTime? @map("expected_repair_at") // only filled during a machine breakdown
+  shipmentId       String?   @map("shipment_id") // from the DHL booking (e.g. SHP-000312); null until the booking succeeded
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  // One print job per order line
+  @@unique([orderNumber, lineNumber])
+  @@map("print_jobs")
+}
