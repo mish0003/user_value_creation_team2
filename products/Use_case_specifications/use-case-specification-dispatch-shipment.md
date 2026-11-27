@@ -1,0 +1,19 @@
+# Use Case Specification: Dispatch Shipment (Hong Kong Supplier)
+
+How the supplier employee dispatches a replenishment order, so the Control Tower knows when new blanks are on the way.
+
+| Field | Details |
+| :--- | :--- |
+| **Use Case Name** | Dispatch Shipment (ASN) |
+| **Actor(s)** | Supplier employee (primary), Control Tower (secondary: receives the dispatch notice) |
+| **Summary Description** | The supplier employee clicks "Dispatch" on a replenishment order. Hong Kong saves a shipment with an ASN number, the quantity and the ETA, updates the order status and sends a dispatch notice to the Control Tower. |
+| **Priority** | Must Have |
+| **Status** | Medium level of details |
+| **Pre-Condition** | 1. The replenishment order is saved with status `received` or `partially_dispatched`. <br> 2. The Hong Kong service and the Control Tower are running. |
+| **Post-Condition(s)** | 1. A shipment is saved in `shipments` with a unique `asn_number` (e.g. `ASN-000045`), the quantity, the `eta` and status `in_transit`. <br> 2. The replenishment order has status `dispatched`. <br> 3. The Control Tower has received the dispatch notice and shows it in its message feed (CT-13). |
+| **Basic Path** | 1. The supplier employee opens the replenishment order list. <br> 2. Hong Kong shows every order with `replenishment_id`, SKU, quantity, planned dispatch date and status (HK-03). <br> 3. The supplier employee clicks "Dispatch" on an order. <br> 4. Hong Kong shows the dispatch form with the open quantity filled in and an empty ETA field. <br> 5. The supplier employee fills in the ETA at the warehouse and clicks "Confirm". <br> 6. Hong Kong checks the quantity and the ETA. <br> 7. Hong Kong saves the shipment with a new `asn_number` and status `in_transit`, and sets the order to `dispatched`. <br> 8. Hong Kong sends `POST /api/events` to the Control Tower with `meta.message_type = "dispatch_notice"` and `replenishment_id`, `asn_number`, `sku`, `quantity` and `eta` in `data` (HK-03). <br> 9. The Control Tower returns HTTP `201`. <br> 10. Hong Kong shows the order as dispatched, with the `asn_number` and the ETA. |
+| **Alternative Path** | **A1. Partial dispatch (HK-06):** at step 5 not all goods are ready, so the supplier employee lowers the quantity. At step 7 the order gets status `partially_dispatched`, and the rest stays open in the list. The rest is dispatched later as a new shipment. The dispatch notice has the lower quantity, so the Control Tower can show the shortage (demo problem). |
+| **Exception Path** | **E1. Wrong quantity or ETA:** at step 6 the quantity is 0 or more than the open quantity, or the ETA is before today. Hong Kong saves nothing and shows which field is wrong. Continue at step 5. <br> **E2. The Control Tower cannot be reached:** at step 9 the notice cannot be sent. The shipment is already saved. Hong Kong shows a warning, and the supplier employee can send the notice again; continue at step 8. |
+| **Business Rules** | **BR1:** Only an order with status `received` or `partially_dispatched` can be dispatched. <br> **BR2:** The quantities of all shipments of an order together are never more than `requested_quantity`. <br> **BR3:** The ETA is not before today. <br> **BR4:** The dispatch notice is pushed right away, because the Control Tower must know at once when new stock is on the way (CT-24). <br> **BR5:** All requests and events use the `meta` / `data` JSON format with `snake_case` field names and a new `meta.message_id` (CT-23). <br> **BR6:** `replenishment_id` stays unchanged. |
+| **Non-Functional Requirements** | **NF1:** The dispatch notice shows on the Control Tower dashboard within 5 seconds (CT-25). <br> **NF2:** No authentication is used between services in the prototype. <br> **NF3:** The URL of the Control Tower is read from an environment variable, not hard-coded. |
+| **Related Requirements** | HK-03, HK-06, CT-13, CT-23, CT-24, CT-25, SYS-01 |
