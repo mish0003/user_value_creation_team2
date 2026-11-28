@@ -1,30 +1,32 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, GATEWAY_URL } from '#lib/api.js';
-
-	// One print job as the printing API returns it (contracts.md, section 5.2)
-	type PrintJob = {
-		print_job_id: number;
-		order_number: string;
-		line_number: number;
-		status: string;
-		updated_at: string;
-	};
+	import { GATEWAY_URL } from '#lib/api.js';
+	import {
+		loadPrintJobs,
+		markPrinted,
+		canMarkPrinted,
+		type PrintJob,
+		type MarkPrintedOutcome
+	} from '#lib/printing/printJobs.js';
 
 	let printJobs = $state<PrintJob[]>([]);
 	let isLoading = $state(true);
 	let errorMessage = $state('');
+
+	// The result of the last button click, shown above the table
+	let outcome = $state<MarkPrintedOutcome | null>(null);
+	// The job whose button is being processed, so it cannot be clicked twice
+	let busyPrintJobId = $state<number | null>(null);
 
 	// Shows a timestamp like 26-11-2026 09:15 instead of the long ISO text
 	function formatDate(isoText: string): string {
 		return new Date(isoText).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' });
 	}
 
-	async function loadPrintJobs() {
+	async function refreshPrintJobs() {
 		try {
-			// Goes through the API gateway: /printing/... is forwarded to the printing service
-			const body = await api('/printing/api/print-jobs');
-			printJobs = body.data.print_jobs;
+			printJobs = await loadPrintJobs();
+			errorMessage = '';
 		} catch (error) {
 			// Show a clear message instead of an empty page when the API is not running
 			errorMessage = error instanceof Error ? error.message : 'Could not load the print jobs';
@@ -33,17 +35,29 @@
 		}
 	}
 
-	// Load the list when the page opens in the browser
-	onMount(loadPrintJobs);
+	// "Printed / ready to ship": books DHL and tells the control tower, then reloads the queue
+	async function handleMarkPrinted(printJob: PrintJob) {
+		busyPrintJobId = printJob.print_job_id;
+		outcome = await markPrinted(printJob);
+		busyPrintJobId = null;
+		await refreshPrintJobs();
+	}
+
+	// Load the queue when the page opens in the browser
+	onMount(refreshPrintJobs);
 </script>
 
 <svelte:head>
-	<title>Printing – print jobs</title>
+	<title>Printing – print queue</title>
 </svelte:head>
 
 <main>
-	<h1>Printing (PRINTZ)</h1>
-	<p>All print jobs that the printing service has received.</p>
+	<h1>Printing (PRINTZ) – print queue</h1>
+	<p>All print jobs, oldest first. Mark a job as printed when the product is checked and ready.</p>
+
+	{#if outcome}
+		<p class="outcome {outcome.kind}">{outcome.message}</p>
+	{/if}
 
 	{#if isLoading}
 		<p>Loading print jobs…</p>
@@ -58,8 +72,11 @@
 					<th>Print job</th>
 					<th>Order number</th>
 					<th>Line</th>
+					<th>SKU</th>
 					<th>Status</th>
+					<th>DHL shipment</th>
 					<th>Last update</th>
+					<th></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -68,8 +85,20 @@
 						<td>{printJob.print_job_id}</td>
 						<td>{printJob.order_number}</td>
 						<td>{printJob.line_number}</td>
+						<td>{printJob.sku}</td>
 						<td>{printJob.status}</td>
+						<td>{printJob.shipment_id ?? '-'}</td>
 						<td>{formatDate(printJob.updated_at)}</td>
+						<td>
+							{#if canMarkPrinted(printJob)}
+								<button
+									onclick={() => handleMarkPrinted(printJob)}
+									disabled={busyPrintJobId === printJob.print_job_id}
+								>
+									{printJob.status === 'printed' ? 'Retry DHL booking' : 'Printed / ready to ship'}
+								</button>
+							{/if}
+						</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -80,7 +109,7 @@
 <style>
 	main {
 		font-family: system-ui, sans-serif;
-		max-width: 900px;
+		max-width: 1100px;
 		margin: 2rem auto;
 		padding: 0 1rem;
 	}
@@ -97,7 +126,26 @@
 		border-bottom: 1px solid #ddd;
 	}
 
+	.outcome {
+		padding: 0.75rem 1rem;
+		border-radius: 4px;
+	}
+
+	.success {
+		background: #e6f4ea;
+		color: #1e6b34;
+	}
+
+	.warning {
+		background: #fff4e5;
+		color: #8a5300;
+	}
+
 	.error {
 		color: #b00020;
+	}
+
+	.outcome.error {
+		background: #fdecea;
 	}
 </style>
