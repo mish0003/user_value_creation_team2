@@ -16,19 +16,28 @@ const printJobQuerySchema = z.object({
     .optional(),
 });
 
+// The print job id in the path must be a positive whole number
+const printJobIdSchema = z.object({
+  id: z.coerce.number().int().positive(),
+});
+
 // Turns a database row into the JSON fields from contracts.md (snake_case, ISO dates)
 function toPrintJobSummary(job: {
   id: number;
   orderNumber: string;
   lineNumber: number;
+  sku: string;
   status: string;
+  shipmentId: string | null;
   updatedAt: Date;
 }): PrintJobSummary {
   return {
     print_job_id: job.id,
     order_number: job.orderNumber,
     line_number: job.lineNumber,
+    sku: job.sku,
     status: job.status,
+    shipment_id: job.shipmentId,
     updated_at: job.updatedAt.toISOString(),
   };
 }
@@ -43,5 +52,25 @@ printJobsRouter.get('/', asyncHandler(async (req, res) => {
   res.json({
     meta: createMeta('print_job_list'),
     data: { print_jobs: printJobs.map(toPrintJobSummary) },
+  });
+}));
+
+// POST /api/print-jobs/{id}/printed – the "Printed / ready to ship" button (T18, US-PR-06).
+// Our own endpoint for our own page (contracts.md, section 5: services add their own frontend endpoints).
+printJobsRouter.post('/:id/printed', asyncHandler(async (req, res) => {
+  const { id } = printJobIdSchema.parse(req.params);
+
+  const result = await printJobService.markPrinted(id);
+
+  res.json({
+    meta: createMeta('print_job_printed'),
+    data: {
+      print_job: toPrintJobSummary(result.printJob),
+      control_tower_notified: result.controlTowerNotified,
+      // Only filled when the control tower could not be reached (E3)
+      warning: result.controlTowerNotified
+        ? null
+        : `Shipment booked, but the control tower was not told: ${result.controlTowerError}`,
+    },
   });
 }));

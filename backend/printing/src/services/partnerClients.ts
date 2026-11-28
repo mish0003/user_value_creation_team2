@@ -1,0 +1,78 @@
+import { createMeta } from '../lib/messages.js';
+import { getControlTowerUrl, getDhlUrl, PRINT_SHOP_ADDRESS } from '../lib/partners.js';
+import { getWeightKg } from '../lib/weights.js';
+
+// Wait at most 5 seconds for a partner, so the print operator never waits forever
+const PARTNER_TIMEOUT_MS = 5000;
+
+// The print job fields that the DHL booking and the event need
+export interface PrintJobForShipping {
+  id: number;
+  orderNumber: string;
+  productType: string;
+  size: string;
+  recipientName: string;
+  street: string;
+  houseNumber: string;
+  postalCode: string;
+  city: string;
+  country: string;
+}
+
+// The parts of a partner's answer that we read (contracts.md, section 2: "data" on success, "error" on failure)
+interface PartnerAnswer {
+  data?: { shipment_id?: unknown };
+  error?: { message?: string };
+}
+
+// Sends one JSON message in the meta/data format and returns the parsed answer.
+// Throws an Error with a readable message when the partner cannot be reached or answers with an error.
+async function postMessage(url: string, messageType: string, data: object): Promise<PartnerAnswer | null> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ meta: createMeta(messageType), data }),
+    signal: AbortSignal.timeout(PARTNER_TIMEOUT_MS),
+  });
+
+  // Some errors have no JSON body; then we only use the HTTP status
+  const body = (await response.json().catch(() => null)) as PartnerAnswer | null;
+  if (!response.ok) {
+    const reason = body?.error?.message ?? response.statusText;
+    throw new Error(`${response.status} ${reason}`);
+  }
+  return body;
+}
+
+// POST /bookings at DHL (contracts.md, section 5.3). Returns the shipment_id, e.g. SHP-000312.
+export async function bookShipment(job: PrintJobForShipping): Promise<string> {
+  const body = await postMessage(`${getDhlUrl()}/bookings`, 'create_booking', {
+    order_number: job.orderNumber,
+    product_type: job.productType,
+    size: job.size,
+    weight_kg: getWeightKg(job.productType),
+    pickup_address: PRINT_SHOP_ADDRESS,
+    delivery_address: {
+      recipient_name: job.recipientName,
+      street: job.street,
+      house_number: job.houseNumber,
+      postal_code: job.postalCode,
+      city: job.city,
+      country: job.country,
+    },
+  });
+
+  const shipmentId = body?.data?.shipment_id;
+  if (typeof shipmentId !== 'string') {
+    throw new Error('DHL did not return a shipment_id');
+  }
+  return shipmentId;
+}
+
+// Event "printed" to the control tower (contracts.md, section 6): sets the order to printed_ready
+export async function sendPrintedEvent(job: PrintJobForShipping): Promise<void> {
+  await postMessage(`${getControlTowerUrl()}/events`, 'printed', {
+    order_number: job.orderNumber,
+    print_job_ids: [job.id],
+  });
+}

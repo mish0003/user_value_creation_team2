@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction, RequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { createMeta } from '../lib/messages.js';
+import { AppError } from '../lib/errors.js';
 
 export const asyncHandler = (fn: RequestHandler): RequestHandler =>
   (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -16,6 +17,15 @@ export const errorHandler = (err: unknown, _req: Request, res: Response, _next: 
         message: 'One or more fields are missing or have the wrong format',
         details: err.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })),
       },
+    });
+    return;
+  }
+
+  // Expected errors (e.g. 404 NOT_FOUND, 409 INVALID_STATUS) keep their own status and code
+  if (err instanceof AppError) {
+    res.status(err.status).json({
+      meta: createMeta('error'),
+      error: { code: err.code, message: err.message },
     });
     return;
   }
