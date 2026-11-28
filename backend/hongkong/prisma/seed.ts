@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 
@@ -7,23 +8,77 @@ const adapter = new PrismaBetterSqlite3({
 });
 const prisma = new PrismaClient({ adapter });
 
+// Default lead time: 3 weeks (HK-05). 2 or 3 weeks is still to be confirmed with Mike.
+const LEAD_TIME_DAYS = 21;
+
+function addDays(isoDate: string, days: number): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 async function main() {
-  console.log('Starting database seed...');
+  console.log('Seeding Hong Kong supplier database...');
 
-  await prisma.car.deleteMany();
+  // Delete children before parents (foreign keys use RESTRICT)
+  await prisma.shipmentLine.deleteMany();
+  await prisma.shipment.deleteMany();
+  await prisma.purchaseOrderLine.deleteMany();
+  await prisma.purchaseOrder.deleteMany();
+  await prisma.processedMessage.deleteMany();
+  await prisma.setting.deleteMany();
 
-  await prisma.car.createMany({
-    data: [
-      { make: 'Volkswagen', model: 'Golf', year: 2019, color: 'Blue', mileage: 42000, price: 16500 },
-      { make: 'Toyota', model: 'Corolla', year: 2021, color: 'White', mileage: 18000, price: 21000 },
-      { make: 'BMW', model: '3 Series', year: 2018, color: 'Black', mileage: 65000, price: 19500 },
-      { make: 'Ford', model: 'Focus', year: 2020, color: 'Red', mileage: 30000, price: 15000 },
-      { make: 'Tesla', model: 'Model 3', year: 2022, color: 'Grey', mileage: 12000, price: 34000 },
-    ],
+  await prisma.setting.create({ data: { id: 1, leadTimeDays: LEAD_TIME_DAYS } });
+
+  // Demo purchase orders (contracts.md, section 5.4: they may be seeded directly)
+  await prisma.purchaseOrder.create({
+    data: {
+      poNumber: 'PO-2026-000045',
+      receivedAt: new Date('2026-11-27T02:00:00Z'),
+      plannedDispatchDate: addDays('2026-11-27', LEAD_TIME_DAYS),
+      lines: {
+        create: [
+          { lineNumber: 1, sku: 'SKU02LW', quantity: 200 },
+          { lineNumber: 2, sku: 'SKU01SB', quantity: 100 },
+        ],
+      },
+    },
   });
 
-  console.log('Database seeded successfully.');
-  console.log('Created 5 cars.');
+  await prisma.purchaseOrder.create({
+    data: {
+      poNumber: 'PO-2026-000046',
+      receivedAt: new Date('2026-11-28T02:00:00Z'),
+      plannedDispatchDate: addDays('2026-11-28', LEAD_TIME_DAYS),
+      lines: { create: [{ lineNumber: 1, sku: 'SKU03MP', quantity: 150 }] },
+    },
+  });
+
+  // One purchase order that is already dispatched, so the list shows both statuses
+  const dispatched = await prisma.purchaseOrder.create({
+    data: {
+      poNumber: 'PO-2026-000044',
+      status: 'dispatched',
+      receivedAt: new Date('2026-11-02T02:00:00Z'),
+      plannedDispatchDate: addDays('2026-11-02', LEAD_TIME_DAYS),
+      lines: { create: [{ lineNumber: 1, sku: 'SKU02LW', quantity: 300 }] },
+    },
+    include: { lines: true },
+  });
+
+  await prisma.shipment.create({
+    data: {
+      asnNumber: 'ASN-000044',
+      purchaseOrderId: dispatched.id,
+      eta: '2026-12-08',
+      dispatchedAt: new Date('2026-11-23T09:00:00Z'),
+      poDispatchedMessageId: randomUUID(),
+      poDispatchedSentAt: new Date('2026-11-23T09:00:01Z'),
+      lines: { create: [{ purchaseOrderLineId: dispatched.lines[0].id, quantity: 300 }] },
+    },
+  });
+
+  console.log('Seeded 3 purchase orders and 1 shipment.');
 }
 
 main()
