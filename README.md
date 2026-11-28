@@ -38,3 +38,19 @@ See [products/products.md](products/products.md) for the list of analysis/design
 
 - [code/backend/](code/backend/) — an **example** microservice backend (auth service, catalog service and API gateway). It shows the expected setup and conventions; adapt, rename or replace the services to fit your own case. See [code/backend/README.md](code/backend/README.md) for how to run it.
 - [code/frontend/](code/frontend/) — empty; add your frontend here.
+
+## Running with Docker
+
+Make sure Docker Desktop is running, then from the root folder run:
+
+```bash
+docker compose up --build
+```
+
+This starts all 6 partner services (`3001`-`3006`), the API gateway (`http://localhost:3000`), and the Svelte frontend (`http://localhost:5173`).
+
+Useful commands:
+- Run in the background: `docker compose up --build -d`
+- Stop everything: `docker compose down`
+- Reset the SQLite databases: `docker compose down -v`
+- Start only one service with the frontend (e.g. DHL): `docker compose up --build dhl api-gateway frontend`
