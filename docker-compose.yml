@@ -24,7 +24,7 @@ services:
   hongkong:
     <<: *partner
     build: ./backend/hongkong
-    environment: { <<: *partner-env, PORT: 3003 }
+    environment: { <<: *partner-env, PORT: 3003, CONTROLTOWER_URL: http://controltower:3006/api, TRANSIT_DAYS: 15 }
     volumes: [hongkong-data:/data]
     ports: ["3003:3003"]
 
