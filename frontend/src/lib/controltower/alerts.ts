@@ -1,0 +1,86 @@
+import { api } from '#lib/api.js';
+import type { OrderOverview } from './orders';
+
+export interface ControlTowerEvent {
+  meta: {
+    message_type: string;
+    source: string;
+    sent_at: string;
+  };
+  data: Record<string, unknown>;
+}
+
+export interface FailedDeliveryAlert {
+  order_number: string;
+  customer_type: 'B2C' | 'B2B';
+  shipment_id: string | null;
+  reason: string;
+  next_attempt_date: string | null;
+  responsible_partner: string;
+  next_action: string;
+}
+
+type ApiRequester = (path: string, options?: RequestInit) => Promise<unknown>;
+
+export function formatReason(reason: string): string {
+  if (reason === 'incorrect_address') return 'Incorrect address';
+  if (reason === 'customer_not_home') return 'Customer not home';
+  return reason.replaceAll('_', ' ');
+}
+
+function getNextAction(reason: string, nextAttemptDate: string | null): string {
+  if (reason === 'incorrect_address') {
+    return nextAttemptDate
+      ? `Contact customer to fix address before ${nextAttemptDate}`
+      : 'Contact customer to fix delivery address';
+  }
+  return nextAttemptDate
+    ? `Next delivery attempt planned for ${nextAttemptDate}`
+    : 'Wait for DHL to schedule next attempt';
+}
+
+export function buildFailedDeliveryAlerts(
+  orders: OrderOverview[],
+  events: ControlTowerEvent[],
+): FailedDeliveryAlert[] {
+  const alerts: FailedDeliveryAlert[] = [];
+
+  for (const order of orders) {
+    if (!order.open_exceptions.includes('failed_delivery')) continue;
+
+    const latestEvent = events.find(
+      (ev) => ev.meta?.message_type === 'delivery_failed' && ev.data?.order_number === order.order_number,
+    );
+
+    const reason = typeof latestEvent?.data?.reason === 'string' ? latestEvent.data.reason : 'unknown';
+    const nextAttemptDate =
+      typeof latestEvent?.data?.next_attempt_date === 'string' ? latestEvent.data.next_attempt_date : null;
+    const shipmentId =
+      typeof latestEvent?.data?.shipment_id === 'string' ? latestEvent.data.shipment_id : null;
+
+    alerts.push({
+      order_number: order.order_number,
+      customer_type: order.customer_type,
+      shipment_id: shipmentId,
+      reason,
+      next_attempt_date: nextAttemptDate,
+      responsible_partner: 'DHL',
+      next_action: getNextAction(reason, nextAttemptDate),
+    });
+  }
+
+  // B2B alerts first
+  return alerts.sort((a, b) => (a.customer_type === b.customer_type ? 0 : a.customer_type === 'B2B' ? -1 : 1));
+}
+
+export async function loadFailedDeliveryEvents(requester: ApiRequester = api): Promise<ControlTowerEvent[]> {
+  try {
+    const payload = await requester('/controltower/api/events?source=dhl', {
+      signal: AbortSignal.timeout(5000),
+    });
+    const body = payload as { data?: { events?: unknown } } | null;
+    return Array.isArray(body?.data?.events) ? (body.data.events as ControlTowerEvent[]) : [];
+  } catch {
+    return [];
+  }
+}
