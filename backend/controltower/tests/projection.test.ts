@@ -33,6 +33,7 @@ describe('applyEvent', () => {
   it.each([
     ['sent_to_print', 'sent_to_print', 'printing'],
     ['printed', 'printed_ready', 'dhl'],
+    ['picked_up', 'picked_up', 'dhl'],
     ['in_transit', 'in_transit', 'dhl'],
     ['delivered', 'delivered', null],
   ])('%s sets status %s and responsible partner %s', (type, status, partner) => {
@@ -79,12 +80,12 @@ describe('applyEvent', () => {
   });
 
   it('feed-only events only update last_update_at', () => {
-    const next = applyEvent(order(), event('picked_up', '2026-11-28T12:00:00Z'), ORDER)!;
+    const next = applyEvent(order(), event('print_started', '2026-11-28T12:00:00Z'), ORDER)!;
     expect(next).toEqual(order({ lastUpdateAt: new Date('2026-11-28T12:00:00Z') }));
   });
 
   it('does not move last_update_at back for a late event', () => {
-    const next = applyEvent(order({ lastUpdateAt: new Date('2026-11-28T15:00:00Z') }), event('picked_up', '2026-11-28T12:00:00Z'), ORDER)!;
+    const next = applyEvent(order({ lastUpdateAt: new Date('2026-11-28T15:00:00Z') }), event('print_started', '2026-11-28T12:00:00Z'), ORDER)!;
     expect(next.lastUpdateAt).toEqual(new Date('2026-11-28T15:00:00Z'));
   });
 
