@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 const { getOrders } = vi.hoisted(() => ({ getOrders: vi.fn() }));
-vi.mock('../src/services/index.js', () => ({ orderService: { getOrders } }));
+vi.mock('../src/services/index.js', () => ({ orderService: { getOrders }, eventService: {} }));
 import { app } from '../src/app.js';
 
 const order = {
