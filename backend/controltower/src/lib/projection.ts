@@ -1,0 +1,102 @@
+import type { EventType, ValidEvent } from './eventSchemas.js';
+
+// The order lifecycle from contracts.md, section 3, in order. The status only moves forward:
+// an event that arrives late (e.g. sent_to_print after in_transit) is stored in the feed but does not move the status back.
+export const STATUSES = ['received_reserved', 'sent_to_print', 'printed_ready', 'in_transit', 'delivered'] as const;
+export type Status = (typeof STATUSES)[number];
+
+// Which event sets which status
+const STATUS_BY_EVENT: Partial<Record<EventType, Status>> = {
+  order_created: 'received_reserved',
+  sent_to_print: 'sent_to_print',
+  printed: 'printed_ready',
+  in_transit: 'in_transit',
+  delivered: 'delivered',
+};
+
+// The partner that has to act next at each status; null when nothing is left to do
+export const RESPONSIBLE_PARTNER: Record<Status, string | null> = {
+  received_reserved: 'warehouse',
+  sent_to_print: 'printing',
+  printed_ready: 'dhl',
+  in_transit: 'dhl',
+  delivered: null,
+};
+
+// Which exceptions an event opens or closes (contracts.md, section 3)
+const OPENS: Partial<Record<EventType, string>> = {
+  print_breakdown: 'print_breakdown',
+  delivery_failed: 'failed_delivery',
+};
+const CLOSES: Partial<Record<EventType, string>> = {
+  print_repaired: 'print_breakdown',
+  in_transit: 'failed_delivery',
+  delivered: 'failed_delivery',
+};
+
+// Events that only go to the feed and never touch an order
+const FEED_ONLY: EventType[] = ['rejected_demand', 'po_dispatched'];
+
+// The order fields the projection keeps, as in the Prisma Order model
+export interface OrderState {
+  orderNumber: string;
+  customerType: string;
+  status: string;
+  openExceptions: string; // JSON array of exception types
+  promisedDeliveryDate: string;
+  lastUpdateAt: Date;
+  responsiblePartner: string | null;
+}
+
+function statusRank(status: string): number {
+  return STATUSES.indexOf(status as Status);
+}
+
+// Returns the new state of one order after an event, or null when the event does not change that order.
+// `current` is null when the control tower does not know the order yet.
+export function applyEvent(current: OrderState | null, event: ValidEvent, orderNumber: string): OrderState | null {
+  const type = event.meta.message_type;
+  if (FEED_ONLY.includes(type)) return null;
+
+  const sentAt = new Date(event.meta.sent_at);
+
+  if (current === null) {
+    // Only order_created creates an order. Other events for an unknown order are kept in the feed only (contracts.md, section 6).
+    if (type !== 'order_created') return null;
+    return {
+      orderNumber,
+      customerType: event.data.customer_type as string,
+      status: 'received_reserved',
+      openExceptions: '[]',
+      promisedDeliveryDate: event.data.promised_delivery_date as string,
+      lastUpdateAt: sentAt,
+      responsiblePartner: RESPONSIBLE_PARTNER.received_reserved,
+    };
+  }
+
+  const next: OrderState = { ...current };
+
+  if (type === 'order_created') {
+    // A resent order_created with a new message_id: refresh the order details, but never reset the status
+    next.customerType = event.data.customer_type as string;
+    next.promisedDeliveryDate = event.data.promised_delivery_date as string;
+  }
+
+  const newStatus = STATUS_BY_EVENT[type];
+  if (newStatus && statusRank(newStatus) > statusRank(current.status)) {
+    next.status = newStatus;
+    next.responsiblePartner = RESPONSIBLE_PARTNER[newStatus];
+  }
+
+  const exceptions = new Set<string>(JSON.parse(current.openExceptions) as string[]);
+  const opened = OPENS[type];
+  const closed = CLOSES[type];
+  if (opened) exceptions.add(opened);
+  if (closed) exceptions.delete(closed);
+  next.openExceptions = JSON.stringify([...exceptions]);
+
+  // last_update_at is the time of the newest event for the order; an older, late event does not move it back
+  if (sentAt > current.lastUpdateAt) next.lastUpdateAt = sentAt;
+
+  return next;
+}
