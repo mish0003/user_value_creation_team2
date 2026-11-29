@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 
 /**
- * CAR-SERVICE API SMOKE TEST
+ * HONG KONG SUPPLIER API SMOKE TEST
  *
  * Run the server first: npm run dev
  * Then run: npm run test:api
  *
- * Targets http://localhost:$PORT (default 4000), or BASE_URL if set.
+ * Targets http://localhost:$PORT (default 3003), or BASE_URL if set.
  */
 
 import 'dotenv/config';
 
-const BASE = process.env.BASE_URL || `http://localhost:${process.env.PORT || 4000}`;
+const BASE = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3003}`;
 
 async function request(method, path, { body } = {}) {
   const res = await fetch(`${BASE}${path}`, {
@@ -26,14 +26,24 @@ async function request(method, path, { body } = {}) {
 const tests = [
   { name: 'Health check', expect: 200, fn: () => request('GET', '/health') },
   {
-    name: 'List cars', expect: 200,
-    fn: () => request('GET', '/cars'),
-    check: (res) => Array.isArray(res.data?.data) && res.data.meta?.count === res.data.data.length,
+    name: 'List purchase orders', expect: 200,
+    fn: () => request('GET', '/api/purchase-orders'),
+    check: (res) => res.data?.meta?.source === 'hongkong' && Array.isArray(res.data?.data?.purchase_orders),
+  },
+  {
+    name: 'Purchase order status (HK-08)', expect: 200,
+    fn: () => request('GET', '/api/purchase-orders/PO-2026-000045'),
+    check: (res) => res.data?.data?.po_number === 'PO-2026-000045',
+  },
+  {
+    name: 'Unknown purchase order', expect: 404,
+    fn: () => request('GET', '/api/purchase-orders/PO-2026-999999'),
+    check: (res) => res.data?.error?.code === 'NOT_FOUND',
   },
 ];
 
 async function runTests() {
-  console.log('\nCAR-SERVICE API SMOKE TEST\n');
+  console.log('\nHONG KONG SUPPLIER API SMOKE TEST\n');
   console.log(`Target: ${BASE}\n`);
 
   let failed = 0;

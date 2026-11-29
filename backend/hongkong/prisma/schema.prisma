@@ -1,7 +1,8 @@
+// Hong Kong supplier database. Follows the ERD in products/ERD/entity-relationship-diagram-hongkong.md
+// and the names in contracts.md (po_number, line_number, sku, quantity, eta).
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
-  // Explicit so the output is identical on every platform (no .ts import extensions / CJS surprises)
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
   moduleFormat        = "esm"
   importFileExtension = "js"
 }
@@ -10,15 +11,85 @@ datasource db {
   provider = "sqlite"
 }
 
-model Car {
-  id        String   @id @default(uuid())
-  make      String
-  model     String
-  year      Int
-  color     String
-  mileage   Int
-  price     Float
-  createdAt DateTime @default(now()) @map("created_at")
+// A purchase order from the warehouse (HK-01). po_number is the warehouse's number, stored unchanged.
+model PurchaseOrder {
+  id                  Int      @id @default(autoincrement())
+  poNumber            String   @unique @map("po_number")
+  plannedDispatchDate String   @map("planned_dispatch_date") // YYYY-MM-DD (HK-02)
+  status              String   @default("received") // received, dispatched
+  receivedAt          DateTime @default(now()) @map("received_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
 
-  @@map("cars")
+  lines     PurchaseOrderLine[]
+  shipments Shipment[]
+
+  @@map("purchase_orders")
+}
+
+// One line of a purchase order: one SKU and its quantity
+model PurchaseOrderLine {
+  id              Int    @id @default(autoincrement())
+  purchaseOrderId Int    @map("purchase_order_id")
+  lineNumber      Int    @map("line_number")
+  sku             String
+  quantity        Int
+
+  purchaseOrder PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  shipmentLines ShipmentLine[]
+
+  @@unique([purchaseOrderId, lineNumber])
+  @@map("purchase_order_lines")
+}
+
+// A dispatched shipment (ASN). One purchase order can be sent in parts (HK-06).
+model Shipment {
+  id                    Int       @id @default(autoincrement())
+  asnNumber             String    @unique @map("asn_number")
+  purchaseOrderId       Int       @map("purchase_order_id")
+  eta                   String // YYYY-MM-DD, arrival at the warehouse
+  status                String    @default("in_transit") // in_transit, in_customs
+  customsLocation       String?   @map("customs_location")
+  customsReleaseDate    String?   @map("customs_release_date")
+  dispatchedAt          DateTime  @default(now()) @map("dispatched_at")
+  poDispatchedMessageId String    @unique @map("po_dispatched_message_id")
+  poDispatchedSentAt    DateTime? @map("po_dispatched_sent_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  purchaseOrder PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  lines         ShipmentLine[]
+
+  @@map("shipments")
+}
+
+// How many units of one purchase order line are in one shipment
+model ShipmentLine {
+  id                  Int @id @default(autoincrement())
+  shipmentId          Int @map("shipment_id")
+  purchaseOrderLineId Int @map("purchase_order_line_id")
+  quantity            Int
+
+  shipment          Shipment          @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  purchaseOrderLine PurchaseOrderLine @relation(fields: [purchaseOrderLineId], references: [id], onDelete: Restrict)
+
+  @@unique([shipmentId, purchaseOrderLineId])
+  @@map("shipment_lines")
+}
+
+// Every incoming meta.message_id that was processed, so a repeat gets 409 DUPLICATE (contracts.md, section 2)
+model ProcessedMessage {
+  messageId   String   @id @map("message_id")
+  messageType String   @map("message_type")
+  source      String
+  processedAt DateTime @default(now()) @map("processed_at")
+
+  @@map("processed_messages")
+}
+
+// One row with the configurable lead time (HK-05, default 3 weeks)
+model Setting {
+  id           Int      @id @default(1)
+  leadTimeDays Int      @default(21) @map("lead_time_days")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
 }
