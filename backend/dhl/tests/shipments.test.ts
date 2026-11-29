@@ -2,8 +2,20 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-const { getShipments } = vi.hoisted(() => ({ getShipments: vi.fn() }));
-vi.mock('../src/services/index.js', () => ({ shipmentService: { getShipments } }));
+const { getShipments, updateStatus } = vi.hoisted(() => ({
+  getShipments: vi.fn(),
+  updateStatus: vi.fn(),
+}));
+const { sendControlTowerEvent } = vi.hoisted(() => ({
+  sendControlTowerEvent: vi.fn(),
+}));
+
+vi.mock('../src/services/index.js', () => ({
+  shipmentService: { getShipments, updateStatus },
+}));
+vi.mock('../src/lib/controlTower.js', () => ({
+  sendControlTowerEvent,
+}));
 
 import { app } from '../src/app.js';
 
@@ -13,6 +25,7 @@ const sampleShipment = {
   orderNumber: 'ORD-2026-000123',
   status: 'in_transit',
   eta: new Date('2026-12-01T16:00:00Z'),
+  deliveredAt: null,
   updatedAt: new Date('2026-11-28T09:12:00Z'),
 };
 
@@ -31,6 +44,8 @@ afterAll(() => {
 
 beforeEach(() => {
   getShipments.mockReset();
+  updateStatus.mockReset();
+  sendControlTowerEvent.mockReset();
 });
 
 describe('GET /api/shipments', () => {
@@ -72,5 +87,79 @@ describe('GET /api/shipments', () => {
     expect(body.error.code).toBe('VALIDATION_ERROR');
     expect(body.error.details[0].field).toBe('order_number');
     expect(getShipments).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/shipments/:shipmentId/status', () => {
+  it('updates status to picked_up and notifies control tower', async () => {
+    updateStatus.mockResolvedValue({ ...sampleShipment, status: 'picked_up' });
+    sendControlTowerEvent.mockResolvedValue({ sent: true });
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'picked_up' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.shipment.status).toBe('picked_up');
+    expect(body.data.control_tower_notified).toBe(true);
+    expect(sendControlTowerEvent).toHaveBeenCalledWith('picked_up', {
+      order_number: 'ORD-2026-000123',
+      shipment_id: 'SHP-000312',
+    });
+  });
+
+  it('sends delivery_failed event with reason and next_attempt_date', async () => {
+    updateStatus.mockResolvedValue({ ...sampleShipment, status: 'failed_delivery' });
+    sendControlTowerEvent.mockResolvedValue({ sent: true });
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        status: 'failed_delivery',
+        reason: 'incorrect_address',
+        next_attempt_date: '2026-12-02',
+      }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.shipment.status).toBe('failed_delivery');
+    expect(sendControlTowerEvent).toHaveBeenCalledWith('delivery_failed', {
+      order_number: 'ORD-2026-000123',
+      shipment_id: 'SHP-000312',
+      reason: 'incorrect_address',
+      next_attempt_date: '2026-12-02',
+    });
+  });
+
+  it('returns 400 when failed_delivery has no reason', async () => {
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'failed_delivery' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+    expect(updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when shipment does not exist', async () => {
+    updateStatus.mockResolvedValue(null);
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-999999/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'delivered' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(404);
+    expect(body.error.code).toBe('NOT_FOUND');
   });
 });
