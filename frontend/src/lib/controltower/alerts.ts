@@ -3,6 +3,7 @@ import type { OrderOverview } from './orders';
 
 export interface ControlTowerEvent {
   meta: {
+    message_id?: string;
     message_type: string;
     source: string;
     sent_at: string;
@@ -26,6 +27,21 @@ export function formatReason(reason: string): string {
   if (reason === 'incorrect_address') return 'Incorrect address';
   if (reason === 'customer_not_home') return 'Customer not home';
   return reason.replaceAll('_', ' ');
+}
+
+export function getEventReference(ev: ControlTowerEvent): string {
+  if (typeof ev.data?.order_number === 'string') return ev.data.order_number;
+  if (typeof ev.data?.po_number === 'string') return ev.data.po_number;
+  return '-';
+}
+
+export function formatEventDetails(ev: ControlTowerEvent): string {
+  const parts: string[] = [];
+  if (typeof ev.data?.shipment_id === 'string') parts.push(ev.data.shipment_id);
+  if (typeof ev.data?.reason === 'string') parts.push(formatReason(ev.data.reason));
+  if (typeof ev.data?.next_attempt_date === 'string') parts.push(`next: ${ev.data.next_attempt_date}`);
+  if (typeof ev.data?.eta === 'string') parts.push(`eta: ${ev.data.eta.slice(0, 10)}`);
+  return parts.join(', ') || '-';
 }
 
 function getNextAction(reason: string, nextAttemptDate: string | null): string {
@@ -73,9 +89,9 @@ export function buildFailedDeliveryAlerts(
   return alerts.sort((a, b) => (a.customer_type === b.customer_type ? 0 : a.customer_type === 'B2B' ? -1 : 1));
 }
 
-export async function loadFailedDeliveryEvents(requester: ApiRequester = api): Promise<ControlTowerEvent[]> {
+export async function loadEvents(requester: ApiRequester = api): Promise<ControlTowerEvent[]> {
   try {
-    const payload = await requester('/controltower/api/events?source=dhl', {
+    const payload = await requester('/controltower/api/events', {
       signal: AbortSignal.timeout(5000),
     });
     const body = payload as { data?: { events?: unknown } } | null;
@@ -83,4 +99,8 @@ export async function loadFailedDeliveryEvents(requester: ApiRequester = api): P
   } catch {
     return [];
   }
+}
+
+export async function loadFailedDeliveryEvents(requester: ApiRequester = api): Promise<ControlTowerEvent[]> {
+  return loadEvents(requester);
 }

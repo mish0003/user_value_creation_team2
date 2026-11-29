@@ -2,7 +2,7 @@ import type { EventType, ValidEvent } from './eventSchemas.js';
 
 // The order lifecycle from contracts.md, section 3, in order. The status only moves forward:
 // an event that arrives late (e.g. sent_to_print after in_transit) is stored in the feed but does not move the status back.
-export const STATUSES = ['received_reserved', 'sent_to_print', 'printed_ready', 'in_transit', 'delivered'] as const;
+export const STATUSES = ['received_reserved', 'sent_to_print', 'printed_ready', 'picked_up', 'in_transit', 'delivered'] as const;
 export type Status = (typeof STATUSES)[number];
 
 // Which event sets which status
@@ -10,6 +10,7 @@ const STATUS_BY_EVENT: Partial<Record<EventType, Status>> = {
   order_created: 'received_reserved',
   sent_to_print: 'sent_to_print',
   printed: 'printed_ready',
+  picked_up: 'picked_up',
   in_transit: 'in_transit',
   delivered: 'delivered',
 };
@@ -19,6 +20,7 @@ export const RESPONSIBLE_PARTNER: Record<Status, string | null> = {
   received_reserved: 'warehouse',
   sent_to_print: 'printing',
   printed_ready: 'dhl',
+  picked_up: 'dhl',
   in_transit: 'dhl',
   delivered: null,
 };

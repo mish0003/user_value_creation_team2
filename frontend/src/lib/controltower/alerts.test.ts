@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildFailedDeliveryAlerts, loadFailedDeliveryEvents } from './alerts';
+import {
+  buildFailedDeliveryAlerts,
+  formatEventDetails,
+  getEventReference,
+  loadEvents,
+} from './alerts';
 import type { OrderOverview } from './orders';
 
 const baseOrder: OrderOverview = {
@@ -22,7 +27,7 @@ const failedEvent = {
   },
 };
 
-describe('failed delivery alerts', () => {
+describe('failed delivery alerts and activity log', () => {
   it('builds an alert from an order with failed_delivery and the DHL event', () => {
     const alerts = buildFailedDeliveryAlerts([baseOrder], [failedEvent]);
 
@@ -53,8 +58,13 @@ describe('failed delivery alerts', () => {
     expect(alerts.map((a) => a.order_number)).toEqual(['ORD-2026-000102', 'ORD-2026-000101']);
   });
 
-  it('returns an empty list if loading DHL events fails', async () => {
+  it('formats event reference and details for the activity log', () => {
+    expect(getEventReference(failedEvent)).toBe('ORD-2026-000101');
+    expect(formatEventDetails(failedEvent)).toBe('SHP-000301, Incorrect address, next: 2026-12-01');
+  });
+
+  it('returns an empty list if loading events fails', async () => {
     const requester = vi.fn().mockRejectedValue(new Error('502 Bad Gateway'));
-    expect(await loadFailedDeliveryEvents(requester)).toEqual([]);
+    expect(await loadEvents(requester)).toEqual([]);
   });
 });
