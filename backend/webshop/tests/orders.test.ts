@@ -4,8 +4,9 @@ import type { AddressInfo } from 'node:net';
 
 // Replace the real service with a fake one, so the test does not need the SQLite database.
 // vi.hoisted makes the fake function exist before vi.mock runs.
-const { getOrders } = vi.hoisted(() => ({ getOrders: vi.fn() }));
-vi.mock('../src/services/index.js', () => ({ orderService: { getOrders } }));
+const { getOrders, placeOrder } = vi.hoisted(() => ({ getOrders: vi.fn(), placeOrder: vi.fn() }));
+vi.mock('../src/services/index.js', () => ({ orderService: { getOrders, placeOrder } }));
+import { AppError } from '../src/lib/errors.js';
 
 import { app } from '../src/app.js';
 
@@ -37,6 +38,7 @@ afterAll(() => {
 
 beforeEach(() => {
   getOrders.mockReset();
+  placeOrder.mockReset();
 });
 
 describe('GET /api/orders', () => {
@@ -83,5 +85,63 @@ describe('GET /api/orders', () => {
     expect(body.error.details[0].field).toBe('order_number');
     // The database must not be asked for a wrong order number
     expect(getOrders).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/orders', () => {
+  const address = {
+    recipient_name: 'Fiona de Vries', street: 'Edisonweg', house_number: '4',
+    postal_code: '4382 NW', city: 'Vlissingen', country: 'nl',
+  };
+
+  function post(body: unknown) {
+    return fetch(`${baseUrl}/api/orders`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+  }
+
+  it('places the order and returns 201 with the order and the message status', async () => {
+    const deliveries = [
+      { target: 'printing', message_type: 'create_print_job', delivered: false, error: 'HTTP 404' },
+      { target: 'controltower', message_type: 'order_created', delivered: true, error: null },
+    ];
+    placeOrder.mockResolvedValue({ order: { ...fakeOrder, orderNumber: 'ORD-2026-000104' }, deliveries });
+
+    const response = await post({ sku: 'SKU02LW', quantity: 2, delivery_address: address });
+    const body = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(body.meta.message_type).toBe('order_placed');
+    expect(body.data.order.order_number).toBe('ORD-2026-000104');
+    expect(body.data.messages).toEqual(deliveries);
+    // The country code is cleaned up before it reaches the service
+    expect(placeOrder).toHaveBeenCalledWith({ sku: 'SKU02LW', quantity: 2, delivery_address: { ...address, country: 'NL' } });
+  });
+
+  it('returns 400 VALIDATION_ERROR listing the wrong fields', async () => {
+    const response = await post({ sku: '', quantity: 0, delivery_address: { ...address, city: ' ' } });
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.error.details.map((d: { field: string }) => d.field).sort()).toEqual(['delivery_address.city', 'quantity', 'sku']);
+    expect(placeOrder).not.toHaveBeenCalled();
+  });
+
+  it('passes 409 INSUFFICIENT_STOCK on with the available quantity', async () => {
+    const details = [{ sku: 'SKU02LW', requested: 5, available: 3 }];
+    placeOrder.mockRejectedValue(new AppError(409, 'INSUFFICIENT_STOCK', 'Not enough stock for SKU02LW', details));
+
+    const response = await post({ sku: 'SKU02LW', quantity: 5, delivery_address: address });
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.error).toEqual({ code: 'INSUFFICIENT_STOCK', message: 'Not enough stock for SKU02LW', details });
+  });
+
+  it('returns 502 when the warehouse is down', async () => {
+    placeOrder.mockRejectedValue(new AppError(502, 'WAREHOUSE_UNAVAILABLE', 'The warehouse could not be reached'));
+    const response = await post({ sku: 'SKU02LW', quantity: 1, delivery_address: address });
+    expect(response.status).toBe(502);
+    expect((await response.json()).error.code).toBe('WAREHOUSE_UNAVAILABLE');
   });
 });
