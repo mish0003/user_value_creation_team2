@@ -20,3 +20,19 @@ model Order {
 
   @@map("orders")
 }
+
+// Every event a partner sent to POST /api/events (contracts.md, sections 5.5 and 6), stored once per message_id.
+// The full JSON envelope is kept as text, so GET /api/events can return it unchanged.
+model Event {
+  id           Int      @id @default(autoincrement()) // returned as data.event_id
+  messageId    String   @unique @map("message_id") // meta.message_id; a resent message is recognised by it
+  messageType  String   @map("message_type") // meta.message_type, e.g. order_created
+  source       String // meta.source, e.g. webshop
+  orderNumbers String   @default("[]") @map("order_numbers") // JSON array of the order numbers the event is about (empty for po_dispatched and rejected_demand)
+  sentAt       DateTime @map("sent_at") // meta.sent_at
+  receivedAt   DateTime @default(now()) @map("received_at")
+  envelope     String // the full original message (meta + data) as JSON text
+
+  @@index([receivedAt])
+  @@map("events")
+}
