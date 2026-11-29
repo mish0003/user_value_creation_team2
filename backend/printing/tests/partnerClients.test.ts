@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { bookShipment, sendPrintedEvent } from '../src/services/partnerClients.js';
+import { bookShipment, sendPrintedEvent, sendPrintStartedEvent, NO_SIZE } from '../src/services/partnerClients.js';
 
 // A complete print job with a delivery address
 const job = {
@@ -51,10 +51,30 @@ describe('bookShipment', () => {
     });
   });
 
+  it('books a product without a size as "one size", because DHL requires a size', async () => {
+    const fetchMock = fakeFetch(201, { data: { shipment_id: 'SHP-000313', status: 'booked' } });
+
+    await bookShipment({ ...job, size: null });
+
+    expect(sentBody(fetchMock).data.size).toBe(NO_SIZE);
+  });
+
   it('throws a readable error when DHL answers with an error', async () => {
     fakeFetch(400, { error: { code: 'VALIDATION_ERROR', message: 'size is missing' } });
 
     await expect(bookShipment(job)).rejects.toThrow('400 size is missing');
+  });
+});
+
+describe('sendPrintStartedEvent', () => {
+  it('sends print_started with the order number and the print job id', async () => {
+    const fetchMock = fakeFetch(202, { data: { event_id: 1 } });
+
+    await sendPrintStartedEvent(job);
+
+    const body = sentBody(fetchMock);
+    expect(body.meta.message_type).toBe('print_started');
+    expect(body.data).toEqual({ order_number: 'ORD-2026-000102', print_job_id: 3 });
   });
 });
 

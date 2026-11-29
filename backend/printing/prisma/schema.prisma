@@ -18,7 +18,7 @@ model PrintJob {
   lineNumber       Int       @map("line_number")
   sku              String
   productType      String    @map("product_type") // e.g. Mug
-  size             String
+  size             String? // null for a product without a size; the DHL booking then sends "one size"
   quantity         Int
   photoUrl         String?   @map("photo_url") // null when the customer added no photo
   text             String? // null when the customer added no text

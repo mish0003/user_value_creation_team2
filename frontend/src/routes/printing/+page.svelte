@@ -5,6 +5,8 @@
 		loadPrintJobs,
 		markPrinted,
 		canMarkPrinted,
+		startPrinting,
+		canStartPrinting,
 		type PrintJob,
 		type MarkPrintedOutcome
 	} from '#lib/printing/printJobs.js';
@@ -35,10 +37,10 @@
 		}
 	}
 
-	// "Printed / ready to ship": books DHL and tells the control tower, then reloads the queue
-	async function handleMarkPrinted(printJob: PrintJob) {
+	// Runs one button action (start or printed), shows its result and reloads the queue
+	async function runAction(printJob: PrintJob, action: (job: PrintJob) => Promise<MarkPrintedOutcome>) {
 		busyPrintJobId = printJob.print_job_id;
-		outcome = await markPrinted(printJob);
+		outcome = await action(printJob);
 		busyPrintJobId = null;
 		await refreshPrintJobs();
 	}
@@ -53,7 +55,10 @@
 
 <main>
 	<h1>Printing (PRINTZ) – print queue</h1>
-	<p>All print jobs, oldest first. Mark a job as printed when the product is checked and ready.</p>
+	<p>
+		All print jobs, oldest first. Start printing when the blanks are ready, and mark a job as printed when the
+		product is checked.
+	</p>
 
 	{#if outcome}
 		<p class="outcome {outcome.kind}">{outcome.message}</p>
@@ -90,9 +95,16 @@
 						<td>{printJob.shipment_id ?? '-'}</td>
 						<td>{formatDate(printJob.updated_at)}</td>
 						<td>
-							{#if canMarkPrinted(printJob)}
+							{#if canStartPrinting(printJob)}
 								<button
-									onclick={() => handleMarkPrinted(printJob)}
+									onclick={() => runAction(printJob, startPrinting)}
+									disabled={busyPrintJobId === printJob.print_job_id}
+								>
+									Start printing
+								</button>
+							{:else if canMarkPrinted(printJob)}
+								<button
+									onclick={() => runAction(printJob, markPrinted)}
 									disabled={busyPrintJobId === printJob.print_job_id}
 								>
 									{printJob.status === 'printed' ? 'Retry DHL booking' : 'Printed / ready to ship'}

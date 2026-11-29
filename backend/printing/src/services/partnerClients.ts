@@ -5,12 +5,15 @@ import { getWeightKg } from '../lib/weights.js';
 // Wait at most 5 seconds for a partner, so the print operator never waits forever
 const PARTNER_TIMEOUT_MS = 5000;
 
+// DHL requires a size, so a product without a size is booked as "one size"
+export const NO_SIZE = 'one size';
+
 // The print job fields that the DHL booking and the event need
 export interface PrintJobForShipping {
   id: number;
   orderNumber: string;
   productType: string;
-  size: string;
+  size: string | null;
   recipientName: string;
   street: string;
   houseNumber: string;
@@ -49,7 +52,7 @@ export async function bookShipment(job: PrintJobForShipping): Promise<string> {
   const body = await postMessage(`${getDhlUrl()}/bookings`, 'create_booking', {
     order_number: job.orderNumber,
     product_type: job.productType,
-    size: job.size,
+    size: job.size ?? NO_SIZE,
     weight_kg: getWeightKg(job.productType),
     pickup_address: PRINT_SHOP_ADDRESS,
     delivery_address: {
@@ -67,6 +70,14 @@ export async function bookShipment(job: PrintJobForShipping): Promise<string> {
     throw new Error('DHL did not return a shipment_id');
   }
   return shipmentId;
+}
+
+// Event "print_started" to the control tower (contracts.md, section 6): shown in the message feed
+export async function sendPrintStartedEvent(job: { id: number; orderNumber: string }): Promise<void> {
+  await postMessage(`${getControlTowerUrl()}/events`, 'print_started', {
+    order_number: job.orderNumber,
+    print_job_id: job.id,
+  });
 }
 
 // Event "printed" to the control tower (contracts.md, section 6): sets the order to printed_ready
