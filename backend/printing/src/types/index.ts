@@ -15,6 +15,8 @@ export interface PrintJobSummary {
   print_job_id: number;
   order_number: string;
   line_number: number;
+  sku: string; // shown in the print queue (US-PR-03)
   status: string;
+  shipment_id: string | null; // from the DHL booking; null until the booking succeeded
   updated_at: string; // ISO 8601 timestamp in UTC
 }

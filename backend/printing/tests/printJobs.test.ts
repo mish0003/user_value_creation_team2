@@ -14,7 +14,9 @@ const fakePrintJob = {
   id: 2,
   orderNumber: 'ORD-2026-000102',
   lineNumber: 1,
+  sku: 'SKU02LW',
   status: 'ready_to_print',
+  shipmentId: null,
   updatedAt: new Date('2026-11-27T14:05:00Z'),
 };
 
@@ -52,7 +54,9 @@ describe('GET /api/print-jobs', () => {
         print_job_id: 2,
         order_number: 'ORD-2026-000102',
         line_number: 1,
+        sku: 'SKU02LW',
         status: 'ready_to_print',
+        shipment_id: null,
         updated_at: '2026-11-27T14:05:00.000Z',
       },
     ]);

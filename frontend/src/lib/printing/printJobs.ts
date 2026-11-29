@@ -1,0 +1,54 @@
+import { api, GATEWAY_URL } from '#lib/api.js';
+
+// One print job as the printing API returns it (contracts.md, section 5.2, plus sku and shipment_id)
+export type PrintJob = {
+	print_job_id: number;
+	order_number: string;
+	line_number: number;
+	sku: string;
+	status: string;
+	shipment_id: string | null;
+	updated_at: string;
+};
+
+// What the page shows after the "Printed / ready to ship" button
+export type MarkPrintedOutcome = {
+	kind: 'success' | 'warning' | 'error';
+	message: string;
+};
+
+// All print jobs, oldest first (US-PR-03). Goes through the API gateway: /printing/... -> printing service.
+export async function loadPrintJobs(): Promise<PrintJob[]> {
+	const body = await api('/printing/api/print-jobs');
+	return body.data.print_jobs;
+}
+
+// The "Printed / ready to ship" button (T18): books DHL and tells the control tower.
+// We use fetch here instead of api(), because we need the error message from the answer body.
+export async function markPrinted(printJob: PrintJob): Promise<MarkPrintedOutcome> {
+	const response = await fetch(`${GATEWAY_URL}/printing/api/print-jobs/${printJob.print_job_id}/printed`, {
+		method: 'POST',
+	});
+	const body = await response.json().catch(() => null);
+
+	if (!response.ok) {
+		// e.g. 502 BOOKING_FAILED (DHL not reachable) or 409 INVALID_STATUS
+		const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
+		return { kind: 'error', message };
+	}
+
+	const shipmentId = body.data.print_job.shipment_id;
+	if (!body.data.control_tower_notified) {
+		// E3: the booking worked, but the control tower was not reachable
+		return { kind: 'warning', message: body.data.warning };
+	}
+	return {
+		kind: 'success',
+		message: `Order ${printJob.order_number} line ${printJob.line_number} is ready to ship (DHL shipment ${shipmentId}).`,
+	};
+}
+
+// The button is only useful for a job that is being printed, or a printed job whose DHL booking failed (E2 retry)
+export function canMarkPrinted(printJob: PrintJob): boolean {
+	return printJob.status === 'started' || (printJob.status === 'printed' && printJob.shipment_id === null);
+}

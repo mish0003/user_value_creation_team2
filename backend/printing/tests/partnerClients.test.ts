@@ -1,0 +1,72 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { bookShipment, sendPrintedEvent } from '../src/services/partnerClients.js';
+
+// A complete print job with a delivery address
+const job = {
+  id: 3,
+  orderNumber: 'ORD-2026-000102',
+  productType: 'Mug',
+  size: 'L',
+  recipientName: 'Fiona de Vries',
+  street: 'Edisonweg',
+  houseNumber: '4',
+  postalCode: '4382 NW',
+  city: 'Vlissingen',
+  country: 'NL',
+};
+
+// Replace fetch with a fake that answers like a partner service and remembers what we sent
+function fakeFetch(status: number, answer: object) {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(answer), { status }));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+// What our code sent in the last fetch call, as an object
+function sentBody(fetchMock: ReturnType<typeof vi.fn>) {
+  return JSON.parse(fetchMock.mock.calls[0][1].body);
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('bookShipment', () => {
+  it('sends a create_booking message in the contract format and returns the shipment_id', async () => {
+    const fetchMock = fakeFetch(201, { data: { shipment_id: 'SHP-000312', status: 'booked' } });
+
+    const shipmentId = await bookShipment(job);
+
+    expect(shipmentId).toBe('SHP-000312');
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3005/api/bookings');
+    const body = sentBody(fetchMock);
+    expect(body.meta.message_type).toBe('create_booking');
+    expect(body.meta.source).toBe('printing');
+    expect(body.data).toMatchObject({
+      order_number: 'ORD-2026-000102',
+      product_type: 'Mug',
+      size: 'L',
+      weight_kg: 0.8,
+      delivery_address: { recipient_name: 'Fiona de Vries', postal_code: '4382 NW' },
+    });
+  });
+
+  it('throws a readable error when DHL answers with an error', async () => {
+    fakeFetch(400, { error: { code: 'VALIDATION_ERROR', message: 'size is missing' } });
+
+    await expect(bookShipment(job)).rejects.toThrow('400 size is missing');
+  });
+});
+
+describe('sendPrintedEvent', () => {
+  it('sends the printed event with the order number and the print job id', async () => {
+    const fetchMock = fakeFetch(202, { data: { event_id: 1 } });
+
+    await sendPrintedEvent(job);
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3006/api/events');
+    const body = sentBody(fetchMock);
+    expect(body.meta.message_type).toBe('printed');
+    expect(body.data).toEqual({ order_number: 'ORD-2026-000102', print_job_ids: [3] });
+  });
+});
