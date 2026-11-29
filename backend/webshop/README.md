@@ -33,6 +33,7 @@ All paths start with `/api`. Answers use the `meta` / `data` format from `contra
 | --- | --- | --- |
 | GET | `/api/orders` | All orders with their lines, newest first |
 | GET | `/api/orders?order_number=ORD-2026-000101` | One order |
+| POST | `/api/orders` | Place an order (T16), see *Placing an order* below |
 | GET | `/health` | Health check |
 
 **Example answer of `GET /api/orders?order_number=ORD-2026-000101`:**
@@ -74,11 +75,53 @@ Errors use `meta` + `error` instead of `data`:
 | 400 | `VALIDATION_ERROR` | `order_number` does not look like `ORD-2026-000123`; `details` lists the field |
 | 500 | `INTERNAL_ERROR` | Anything unexpected |
 
+## Placing an order
+
+`POST /api/orders` is the web shop's own endpoint for its order form. It follows the demo flow in contracts.md, section 4.
+
+Request (plain JSON, from the order form):
+
+```json
+{
+  "sku": "SKU02LW",
+  "quantity": 2,
+  "delivery_address": {
+    "recipient_name": "Fiona de Vries", "street": "Edisonweg", "house_number": "4",
+    "postal_code": "4382 NW", "city": "Vlissingen", "country": "NL"
+  },
+  "required_delivery_date": ""
+}
+```
+
+`required_delivery_date` is optional; empty means the promised date. Login is not built yet, so every order is placed by the demo customer Fiona de Vries (B2C).
+
+What happens:
+
+1. The product and its price are read from the warehouse (`GET /products`). The price is copied into the order.
+2. The order gets the next order number (e.g. `ORD-2026-000104`) and the promised delivery date (order date + 5 working days).
+3. The stock is reserved at the warehouse (`POST /reservations`). If the warehouse answers `409 INSUFFICIENT_STOCK`, the customer sees the available quantity, `rejected_demand` goes to the control tower, and **no order is stored**. If the warehouse cannot be reached, nothing is stored and the answer is `502`.
+4. The order and two outgoing messages are stored in one transaction: one print job per order line for printing (`create_print_job`, `POST /print-jobs`) and `order_created` for the control tower (`POST /events`). If storing fails, the reservation is released again (`DELETE /reservations/{reservation_ref}`).
+5. Both messages are sent right away. Answer `201` with `data.order` and `data.messages[]`, which says per message whether it was delivered.
+
+### Outbox and automatic retry
+
+Every outgoing message is stored in `outbox_messages` with its full JSON envelope before it is sent. A message that cannot be delivered (partner down, endpoint not built yet) stays there with `sent_at = null` and the reason in `last_error`. Every 10 seconds the web shop sends all such messages again, with the same `meta.message_id`, so the receiver can recognise a repeat (contracts.md, section 2). A `409` answer counts as delivered.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 201 | – | Order stored; see `data.messages` for printing and the control tower |
+| 400 | `VALIDATION_ERROR` | A form field is missing or wrong, the product does not exist, or the required date is before the promised date |
+| 409 | `INSUFFICIENT_STOCK` | Not enough stock; `details` lists `sku`, `requested` and `available` |
+| 502 | `WAREHOUSE_UNAVAILABLE` | The warehouse could not be reached or answered with an error |
+
+Known limit of the prototype: two orders placed at exactly the same moment could get the same order number; the second one then fails and can be placed again.
+
 ## Business rules
 
 Both rules live in `src/lib/` and have unit tests:
 
 - **Order number** (`orderNumber.ts`): `ORD-` + 4-digit year + `-` + 6-digit sequence, e.g. `ORD-2026-000123`. `formatOrderNumber(2026, 123)` builds one.
+- **Next order number** (`orderNumber.ts`): `nextOrderNumber('ORD-2026-000103', 2026)` gives `ORD-2026-000104`; the first order of a year gets `000001`.
 - **Delivery date** (`deliveryDate.ts`): the promised delivery date is the order date + 5 working days (Monday to Friday; public holidays are not excluded). The customer's required delivery date may not be earlier.
 
 ## Database
@@ -104,15 +147,19 @@ src/
 ├── lib/
 │   ├── prisma.ts            # Shared Prisma client (SQLite)
 │   ├── messages.ts          # Builds the "meta" section of every message
+│   ├── partners.ts          # Partner URLs and the demo customer
+│   ├── errors.ts            # AppError: expected errors with their own status and code
 │   ├── orderNumber.ts       # Business rule: order number format
 │   └── deliveryDate.ts      # Business rule: promised delivery date
 ├── middleware/
 │   ├── errorHandling.ts     # Turns errors into the contract error format
 │   └── requestLogger.ts     # Logs every request
 ├── routes/
-│   └── orders.ts            # GET /api/orders
+│   └── orders.ts            # GET /api/orders, POST /api/orders
 ├── services/
-│   ├── OrderService.ts      # Reads orders from the database
+│   ├── OrderService.ts      # Reads orders, places an order
+│   ├── OutboxService.ts     # Sends stored messages and retries them every 10 seconds
+│   ├── partnerClients.ts    # Calls to the warehouse, sending stored messages
 │   └── index.ts
 └── types/
     └── index.ts             # The API shape of an order
@@ -149,7 +196,10 @@ npm run prisma:studio    # Look at the database in the browser
 
 - `orderNumber.test.ts`: checking and building order numbers
 - `deliveryDate.test.ts`: promised delivery date (weekends, end of year) and the required-date rule
-- `orders.test.ts`: `GET /api/orders`, covering the `meta` / `data` format, the `order_number` filter and the `400 VALIDATION_ERROR`
+- `orders.test.ts`: `GET /api/orders` and `POST /api/orders`, covering the `meta` / `data` format, the filters, the form validation and the `409` / `502` answers
+- `OrderService.test.ts`: placing an order: reservation, stored order, print job and `order_created`, `rejected_demand` on too little stock, releasing the reservation when storing fails
+- `partnerClients.test.ts`: the calls to the warehouse and sending stored messages
+- `OutboxService.test.ts`: marking messages as sent, keeping failed ones, and the automatic retry
 
 The endpoint tests replace the database with a fake service, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
@@ -161,6 +211,11 @@ Copy `.env.example` to `.env`. `.env` is not committed.
 DATABASE_URL="file:./data/database.sqlite"
 PORT=3001
 NODE_ENV=development
+
+# Partner services, including /api. In Docker Compose these are http://warehouse:3002/api etc.
+WAREHOUSE_URL=http://localhost:3002/api
+PRINTING_URL=http://localhost:3004/api
+CONTROLTOWER_URL=http://localhost:3006/api
 ```
 
 ## Docker
