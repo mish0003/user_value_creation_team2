@@ -1,0 +1,64 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { sendBlanksReady, sendSentToPrintEvent } from '../src/services/partnerClients.js';
+
+// Replace fetch with a fake that answers like a partner service and remembers what we sent
+function fakeFetch(status: number, answer: object | null) {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(answer ? JSON.stringify(answer) : null, { status }));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+// What our code sent in the last fetch call, as an object
+function sentBody(fetchMock: ReturnType<typeof vi.fn>) {
+  return JSON.parse(fetchMock.mock.calls[0][1].body);
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('sendBlanksReady', () => {
+  it('sends blanks_ready for the order to printing in the contract format (contracts.md 5.2)', async () => {
+    const fetchMock = fakeFetch(200, { data: {} });
+
+    await sendBlanksReady('ORD-2026-000101');
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3004/api/print-jobs/blanks-ready');
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+    const body = sentBody(fetchMock);
+    expect(body.meta.message_type).toBe('blanks_ready');
+    expect(body.meta.source).toBe('warehouse');
+    expect(body.data).toEqual({ order_number: 'ORD-2026-000101' });
+  });
+
+  it('throws with the status and the partner message when printing answers with an error', async () => {
+    fakeFetch(404, { error: { code: 'NOT_FOUND', message: 'No print jobs for ORD-2026-000101' } });
+
+    await expect(sendBlanksReady('ORD-2026-000101')).rejects.toThrow('404 No print jobs for ORD-2026-000101');
+  });
+
+  it('throws when printing cannot be reached', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
+
+    await expect(sendBlanksReady('ORD-2026-000101')).rejects.toThrow('fetch failed');
+  });
+});
+
+describe('sendSentToPrintEvent', () => {
+  it('sends the sent_to_print event to the control tower (contracts.md 6)', async () => {
+    const fetchMock = fakeFetch(202, { data: { event_id: 1 } });
+
+    await sendSentToPrintEvent('ORD-2026-000101');
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3006/api/events');
+    const body = sentBody(fetchMock);
+    expect(body.meta.message_type).toBe('sent_to_print');
+    expect(body.data).toEqual({ order_number: 'ORD-2026-000101' });
+  });
+
+  it('throws on an error answer without a JSON body', async () => {
+    fakeFetch(500, null);
+
+    await expect(sendSentToPrintEvent('ORD-2026-000101')).rejects.toThrow('500');
+  });
+});

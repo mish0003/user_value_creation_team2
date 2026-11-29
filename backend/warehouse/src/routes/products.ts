@@ -8,7 +8,7 @@ import type { ProductSummary } from '../types/index.js';
 export const productsRouter = Router();
 
 // Turns a database row into the JSON fields from contracts.md (snake_case)
-function toProductSummary(product: {
+export function toProductSummary(product: {
   sku: string;
   productName: string;
   size: string | null;

@@ -10,10 +10,11 @@ datasource db {
   provider = "sqlite"
 }
 
-// One row per SKU, as in the warehouse ERD (products/ERD/entity-relationship-diagram-warehouse).
+// Tables from the warehouse ERD (products/ERD/entity-relationship-diagram-warehouse).
 // Field names are camelCase in the code; @map keeps the snake_case column names from the ERD and contracts.md.
-// The other ERD tables (Reservations, StockMovements, ReplenishmentOrders, ReplenishmentOrderLines,
-// WarehouseAlerts) are added together with the endpoints that use them.
+// ReplenishmentOrders, ReplenishmentOrderLines and WarehouseAlerts are added with the features that use them.
+
+// One row per SKU
 model Inventory {
   id                Int      @id @default(autoincrement())
   sku               String   @unique // e.g. SKU02LW = 02 Mug, L large, W white
@@ -32,5 +33,41 @@ model Inventory {
   reorderQuantity   Int      @map("reorder_quantity") // how many to order from Hong Kong
   updatedAt         DateTime @updatedAt @map("updated_at")
 
+  reservations      Reservation[]
+  stockMovements    StockMovement[]
+
   @@map("inventory")
+}
+
+// One row per order line that has stock set aside (WH-04).
+// Status: reserved -> picked (blanks sent to print), or reserved -> released (stock given back).
+model Reservation {
+  id             Int       @id @default(autoincrement()) @map("reservation_id")
+  reservationRef String    @unique @map("reservation_ref") // e.g. RES-000881, returned to the web shop
+  orderNumber    String    @map("order_number") // e.g. ORD-2026-000123, from the web shop (no foreign key across services)
+  lineNumber     Int       @map("line_number") // position of the product in the order, starting at 1
+  stockId        Int       @map("stock_id")
+  stock          Inventory @relation(fields: [stockId], references: [id])
+  quantity       Int
+  status         String    @default("reserved") // reserved, picked or released (contracts.md)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@unique([orderNumber, lineNumber]) // one reservation per order line
+  @@map("reservations")
+}
+
+// Every change to quantity_on_hand, so the stock on hand can always be explained.
+// replenishment_id from the ERD is added together with the ReplenishmentOrders table.
+model StockMovement {
+  id             Int       @id @default(autoincrement()) @map("movement_id")
+  stockId        Int       @map("stock_id")
+  stock          Inventory @relation(fields: [stockId], references: [id])
+  movementType   String    @map("movement_type") // RECEIPT, SHIPMENT, ADJUSTMENT or RETURN
+  quantityChange Int       @map("quantity_change") // negative when stock leaves, e.g. -2
+  orderNumber    String?   @map("order_number") // set when the movement belongs to an order
+  timestamp      DateTime  @default(now())
+  operatorId     String?   @map("operator_id") // free-text name of the warehouse user; the warehouse has no login
+
+  @@map("stock_movements")
 }

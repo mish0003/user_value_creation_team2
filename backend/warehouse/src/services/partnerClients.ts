@@ -1,0 +1,39 @@
+import { createMeta } from '../lib/messages.js';
+import { getControlTowerUrl, getPrintingUrl } from '../lib/partners.js';
+
+// Wait at most 5 seconds for a partner, so the warehouse user never waits forever
+const PARTNER_TIMEOUT_MS = 5000;
+
+// The part of a partner's answer that we read on failure (contracts.md, section 2)
+interface PartnerAnswer {
+  error?: { message?: string };
+}
+
+// Sends one JSON message in the meta/data format.
+// Throws an Error with a readable message when the partner cannot be reached or answers with an error.
+async function postMessage(url: string, messageType: string, data: object): Promise<void> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ meta: createMeta(messageType), data }),
+    signal: AbortSignal.timeout(PARTNER_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    // Some errors have no JSON body; then we only use the HTTP status
+    const body = (await response.json().catch(() => null)) as PartnerAnswer | null;
+    const reason = body?.error?.message ?? response.statusText;
+    throw new Error(`${response.status} ${reason}`);
+  }
+}
+
+// POST /print-jobs/blanks-ready at printing (contracts.md, section 5.2):
+// all print jobs of the order change to ready_to_print
+export async function sendBlanksReady(orderNumber: string): Promise<void> {
+  await postMessage(`${getPrintingUrl()}/print-jobs/blanks-ready`, 'blanks_ready', { order_number: orderNumber });
+}
+
+// Event "sent_to_print" to the control tower (contracts.md, section 6): sets the order to sent_to_print
+export async function sendSentToPrintEvent(orderNumber: string): Promise<void> {
+  await postMessage(`${getControlTowerUrl()}/events`, 'sent_to_print', { order_number: orderNumber });
+}

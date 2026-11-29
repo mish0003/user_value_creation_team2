@@ -10,7 +10,10 @@ const prisma = new PrismaClient({ adapter });
 async function main() {
   console.log('Starting database seed...');
 
-  // Start from an empty table, so the demo data is the same on every run
+  // Start from empty tables, so the demo data is the same on every run.
+  // Movements and reservations first, because they point to inventory.
+  await prisma.stockMovement.deleteMany();
+  await prisma.reservation.deleteMany();
   await prisma.inventory.deleteMany();
 
   // SKU code: 2-digit product + size letter + colour letter (client brief), e.g. SKU02LW = Mug, large, white.
@@ -38,12 +41,14 @@ async function main() {
         reorderQuantity: 100,
       },
       {
+        // 2 of the 40 mugs are reserved for ORD-2026-000101, so 38 are available
         sku: 'SKU02LW',
         productName: 'Mug',
         size: 'L',
         colour: 'White',
         unitPriceCents: 1295,
         quantityOnHand: 40,
+        quantityReserved: 2,
         quantityHongKong: 200,
         reorderPoint: 20,
         reorderQuantity: 200,
@@ -63,8 +68,34 @@ async function main() {
     ],
   });
 
+  const mug = await prisma.inventory.findUniqueOrThrow({ where: { sku: 'SKU02LW' } });
+  const stuffedAnimal = await prisma.inventory.findUniqueOrThrow({ where: { sku: 'SKU01MW' } });
+
+  // Reservations for the orders in the web shop, printing and DHL seeds:
+  // - ORD-2026-000101: printing waits for the blanks -> still reserved, ready for the 'Sent to print' button
+  // - ORD-2026-000102: printing already has the blanks -> picked
+  // - ORD-2026-000103: already delivered by DHL -> picked
+  await prisma.reservation.createMany({
+    data: [
+      { reservationRef: 'RES-000001', orderNumber: 'ORD-2026-000101', lineNumber: 1, stockId: mug.id, quantity: 2, status: 'reserved' },
+      { reservationRef: 'RES-000002', orderNumber: 'ORD-2026-000102', lineNumber: 1, stockId: mug.id, quantity: 5, status: 'picked' },
+      { reservationRef: 'RES-000003', orderNumber: 'ORD-2026-000102', lineNumber: 2, stockId: mug.id, quantity: 1, status: 'picked' },
+      { reservationRef: 'RES-000004', orderNumber: 'ORD-2026-000103', lineNumber: 1, stockId: stuffedAnimal.id, quantity: 1, status: 'picked' },
+    ],
+  });
+
+  // Picked blanks left the warehouse: one SHIPMENT movement per picked line.
+  // The quantities on hand above are already after these movements.
+  await prisma.stockMovement.createMany({
+    data: [
+      { stockId: mug.id, movementType: 'SHIPMENT', quantityChange: -5, orderNumber: 'ORD-2026-000102', operatorId: 'Seed' },
+      { stockId: mug.id, movementType: 'SHIPMENT', quantityChange: -1, orderNumber: 'ORD-2026-000102', operatorId: 'Seed' },
+      { stockId: stuffedAnimal.id, movementType: 'SHIPMENT', quantityChange: -1, orderNumber: 'ORD-2026-000103', operatorId: 'Seed' },
+    ],
+  });
+
   console.log('Database seeded successfully.');
-  console.log('Created 4 products.');
+  console.log('Created 4 products, 4 reservations and 3 stock movements.');
 }
 
 main()

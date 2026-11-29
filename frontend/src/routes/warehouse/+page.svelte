@@ -1,89 +1,166 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, GATEWAY_URL } from '#lib/api.js';
+	import { GATEWAY_URL } from '#lib/api.js';
+	import {
+		loadStock,
+		loadOrders,
+		sendToPrint,
+		canSendToPrint,
+		orderStatus,
+		formatPrice,
+		type StockRow,
+		type OrderReservations,
+		type SentToPrintOutcome
+	} from '#lib/warehouse/stock.js';
 
-	// One product as the warehouse API returns it (contracts.md, section 5.1)
-	type Product = {
-		sku: string;
-		name: string;
-		size: string | null;
-		colour: string | null;
-		unit_price_cents: number;
-		available_quantity: number;
-	};
-
-	let products = $state<Product[]>([]);
+	let stock = $state<StockRow[]>([]);
+	let orders = $state<OrderReservations[]>([]);
 	let isLoading = $state(true);
 	let errorMessage = $state('');
 
-	// Prices are whole euro cents (contracts.md, section 2): 1295 -> € 12,95
-	function formatPrice(cents: number): string {
-		return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(cents / 100);
-	}
+	// The warehouse has no login: the name is saved with the stock movement (operator_id)
+	let operatorName = $state('');
+	// The result of the last button click, shown above the tables
+	let outcome = $state<SentToPrintOutcome | null>(null);
+	// The order whose button is being processed, so it cannot be clicked twice
+	let busyOrderNumber = $state<string | null>(null);
 
-	async function loadProducts() {
+	async function refresh() {
 		try {
-			// Goes through the API gateway: /warehouse/... is forwarded to the warehouse service
-			const body = await api('/warehouse/api/products');
-			products = body.data.products;
+			[stock, orders] = await Promise.all([loadStock(), loadOrders()]);
+			errorMessage = '';
 		} catch (error) {
 			// Show a clear message instead of an empty page when the API is not running
-			errorMessage = error instanceof Error ? error.message : 'Could not load the stock';
+			errorMessage = error instanceof Error ? error.message : 'Could not load the warehouse';
 		} finally {
 			isLoading = false;
 		}
 	}
 
-	// Load the list when the page opens in the browser
-	onMount(loadProducts);
+	// "Sent to print": picks the blanks, tells printing and the control tower, then reloads both tables
+	async function handleSendToPrint(orderNumber: string) {
+		busyOrderNumber = orderNumber;
+		outcome = await sendToPrint(orderNumber, operatorName);
+		busyOrderNumber = null;
+		await refresh();
+	}
+
+	// Load when the page opens, and every 5 seconds, so new web shop orders appear by themselves
+	onMount(() => {
+		refresh();
+		const timer = setInterval(refresh, 5000);
+		return () => clearInterval(timer);
+	});
 </script>
 
 <svelte:head>
-	<title>Warehouse – stock</title>
+	<title>Warehouse – stock and reservations</title>
 </svelte:head>
 
 <main>
 	<h1>Warehouse (Middelburg)</h1>
-	<p>All products in the warehouse with the quantity that is available to promise.</p>
+	<p>Stock per SKU and the orders that have stock reserved. Available = on hand − reserved.</p>
+
+	{#if outcome}
+		<p class="outcome {outcome.kind}">{outcome.message}</p>
+	{/if}
 
 	{#if isLoading}
 		<p>Loading stock…</p>
 	{:else if errorMessage}
-		<p class="error">Could not load the stock: {errorMessage}. Is the API gateway running on {GATEWAY_URL}?</p>
-	{:else if products.length === 0}
-		<p>There are no products yet.</p>
+		<p class="error">Could not load the warehouse: {errorMessage}. Is the API gateway running on {GATEWAY_URL}?</p>
 	{:else}
-		<table>
-			<thead>
-				<tr>
-					<th>SKU</th>
-					<th>Product</th>
-					<th>Size</th>
-					<th>Colour</th>
-					<th>Price</th>
-					<th>Available</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each products as product (product.sku)}
+		<h2>Stock</h2>
+		{#if stock.length === 0}
+			<p>There are no products yet.</p>
+		{:else}
+			<table>
+				<thead>
 					<tr>
-						<td>{product.sku}</td>
-						<td>{product.name}</td>
-						<td>{product.size ?? '-'}</td>
-						<td>{product.colour ?? '-'}</td>
-						<td>{formatPrice(product.unit_price_cents)}</td>
-						<td>{product.available_quantity}</td>
+						<th>SKU</th>
+						<th>Product</th>
+						<th>Size</th>
+						<th>Colour</th>
+						<th>Price</th>
+						<th class="number">On hand</th>
+						<th class="number">Reserved</th>
+						<th class="number">Available</th>
+						<th class="number">In transit</th>
+						<th class="number">In Hong Kong</th>
+						<th class="number">Re-order point</th>
 					</tr>
-				{/each}
-			</tbody>
-		</table>
+				</thead>
+				<tbody>
+					{#each stock as row (row.sku)}
+						<tr class:low={row.below_reorder_point}>
+							<td>{row.sku}</td>
+							<td>{row.name}</td>
+							<td>{row.size ?? '-'}</td>
+							<td>{row.colour ?? '-'}</td>
+							<td>{formatPrice(row.unit_price_cents)}</td>
+							<td class="number">{row.quantity_on_hand}</td>
+							<td class="number">{row.quantity_reserved}</td>
+							<td class="number"><strong>{row.available_quantity}</strong></td>
+							<td class="number">{row.quantity_in_transit}</td>
+							<td class="number">{row.quantity_hong_kong}</td>
+							<td class="number">{row.reorder_point}{row.below_reorder_point ? ' (below)' : ''}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+			<p class="hint">Rows in red are below their re-order point.</p>
+		{/if}
+
+		<h2>Orders with reserved stock</h2>
+		<label class="operator">
+			Your name (saved with the stock movement)
+			<input bind:value={operatorName} maxlength="100" placeholder="e.g. Jan de Vries" />
+		</label>
+
+		{#if orders.length === 0}
+			<p>There are no reservations yet.</p>
+		{:else}
+			<table>
+				<thead>
+					<tr>
+						<th>Order number</th>
+						<th>Lines</th>
+						<th>Status</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each orders as order (order.order_number)}
+						<tr>
+							<td>{order.order_number}</td>
+							<td>
+								{#each order.lines as line (line.reservation_ref)}
+									<div>{line.line_number}. {line.sku} × {line.quantity} <small>({line.reservation_ref}, {line.status})</small></div>
+								{/each}
+							</td>
+							<td>{orderStatus(order)}</td>
+							<td>
+								{#if canSendToPrint(order)}
+									<button
+										onclick={() => handleSendToPrint(order.order_number)}
+										disabled={busyOrderNumber === order.order_number}
+									>
+										Sent to print
+									</button>
+								{/if}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
 	{/if}
 </main>
 
 <style>
 	main {
 		font-family: system-ui, sans-serif;
-		max-width: 900px;
+		max-width: 1100px;
 		margin: 2rem auto;
 		padding: 0 1rem;
 	}
@@ -98,9 +175,56 @@
 		text-align: left;
 		padding: 0.5rem;
 		border-bottom: 1px solid #ddd;
+		vertical-align: top;
+	}
+
+	.number {
+		text-align: right;
+	}
+
+	.low {
+		color: #b00020;
+		font-weight: 600;
+	}
+
+	.hint {
+		color: #555;
+		font-size: 0.9rem;
+	}
+
+	.operator {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		max-width: 20rem;
+		margin-bottom: 1rem;
+	}
+
+	input {
+		padding: 0.4rem;
+		font: inherit;
+	}
+
+	.outcome {
+		padding: 0.75rem 1rem;
+		border-radius: 4px;
+	}
+
+	.success {
+		background: #e6f4ea;
+		color: #1e6b34;
+	}
+
+	.warning {
+		background: #fff4e5;
+		color: #8a5300;
 	}
 
 	.error {
 		color: #b00020;
+	}
+
+	.outcome.error {
+		background: #fdecea;
 	}
 </style>

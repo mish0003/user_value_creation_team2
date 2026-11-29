@@ -7,3 +7,30 @@ export interface ProductSummary {
   unit_price_cents: number; // whole euro cents, e.g. 1295 = €12.95
   available_quantity: number; // quantity on hand − quantity reserved
 }
+
+// One row of the stock overview on the warehouse page (GET /api/stock, our own endpoint)
+export interface StockRow extends ProductSummary {
+  quantity_on_hand: number;
+  quantity_reserved: number;
+  quantity_in_transit: number;
+  quantity_hong_kong: number;
+  reorder_point: number;
+  reorder_quantity: number;
+  below_reorder_point: boolean;
+  updated_at: string;
+}
+
+export const RESERVATION_STATUSES = ['reserved', 'picked', 'released'] as const;
+
+export type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
+
+// One reserved order line (GET /api/reservations, contracts.md section 5.1)
+export interface ReservationSummary {
+  reservation_ref: string;
+  order_number: string;
+  line_number: number;
+  sku: string;
+  quantity: number;
+  status: string;
+  updated_at: string;
+}
