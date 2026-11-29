@@ -1,0 +1,110 @@
+import { api, GATEWAY_URL } from '#lib/api.js';
+
+// One row of the stock overview as the warehouse API returns it (GET /api/stock)
+export type StockRow = {
+	sku: string;
+	name: string;
+	size: string | null;
+	colour: string | null;
+	unit_price_cents: number;
+	quantity_on_hand: number;
+	quantity_reserved: number;
+	available_quantity: number; // on hand − reserved
+	quantity_in_transit: number;
+	quantity_hong_kong: number;
+	reorder_point: number;
+	reorder_quantity: number;
+	below_reorder_point: boolean;
+	updated_at: string;
+};
+
+// One reserved order line as the warehouse API returns it (GET /api/reservations, contracts.md section 5.1)
+export type Reservation = {
+	reservation_ref: string;
+	order_number: string;
+	line_number: number;
+	sku: string;
+	quantity: number;
+	status: string; // reserved, picked or released
+	updated_at: string;
+};
+
+// All reserved lines of one order: one row in the "Orders with reserved stock" table
+export type OrderReservations = {
+	order_number: string;
+	lines: Reservation[];
+};
+
+// What the page shows after the "Sent to print" button
+export type SentToPrintOutcome = {
+	kind: 'success' | 'warning' | 'error';
+	message: string;
+};
+
+// The full stock picture. Goes through the API gateway: /warehouse/... -> warehouse service.
+export async function loadStock(): Promise<StockRow[]> {
+	const body = await api('/warehouse/api/stock');
+	return body.data.stock;
+}
+
+// All reservations, grouped per order (newest order first)
+export async function loadOrders(): Promise<OrderReservations[]> {
+	const body = await api('/warehouse/api/reservations');
+	return groupByOrder(body.data.reservations);
+}
+
+// Puts the lines of the same order together, keeping the order of the API
+export function groupByOrder(reservations: Reservation[]): OrderReservations[] {
+	const orders = new Map<string, Reservation[]>();
+	for (const line of reservations) {
+		orders.set(line.order_number, [...(orders.get(line.order_number) ?? []), line]);
+	}
+	return [...orders].map(([order_number, lines]) => ({
+		order_number,
+		lines: [...lines].sort((a, b) => a.line_number - b.line_number),
+	}));
+}
+
+// The button is only useful while at least one line of the order is still reserved
+export function canSendToPrint(order: OrderReservations): boolean {
+	return order.lines.some((line) => line.status === 'reserved');
+}
+
+// Status of the whole order: reserved while a line still waits, otherwise picked or released
+export function orderStatus(order: OrderReservations): string {
+	if (canSendToPrint(order)) return 'reserved';
+	return order.lines.some((line) => line.status === 'picked') ? 'picked' : 'released';
+}
+
+// Prices are whole euro cents (contracts.md, section 2): 1295 -> € 12,95
+export function formatPrice(cents: number): string {
+	return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(cents / 100);
+}
+
+// The "Sent to print" button (T17): picks the blanks, tells printing and the control tower.
+// We use fetch here instead of api(), because we need the error message from the answer body.
+// operatorName is optional: the warehouse has no login, so the user types a name for the stock movement.
+export async function sendToPrint(orderNumber: string, operatorName: string): Promise<SentToPrintOutcome> {
+	const name = operatorName.trim();
+	const response = await fetch(`${GATEWAY_URL}/warehouse/api/orders/${orderNumber}/sent-to-print`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ data: name ? { operator_id: name } : {} }),
+	});
+	const body = await response.json().catch(() => null);
+
+	if (!response.ok) {
+		// e.g. 409 DUPLICATE (already sent to print) or 404 NOT_FOUND
+		const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
+		return { kind: 'error', message };
+	}
+
+	if (body.data.warning) {
+		// The blanks are picked, but printing or the control tower was not reachable
+		return { kind: 'warning', message: body.data.warning };
+	}
+	return {
+		kind: 'success',
+		message: `Order ${orderNumber} sent to print: printing and the control tower are told.`,
+	};
+}

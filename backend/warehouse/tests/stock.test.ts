@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateAvailableQuantity } from '../src/lib/stock.js';
+import { calculateAvailableQuantity, findShortages, isBelowReorderPoint } from '../src/lib/stock.js';
 
 // Business rule: available to promise = quantity on hand − quantity reserved (warehouse ERD)
 describe('calculateAvailableQuantity', () => {
@@ -17,5 +17,44 @@ describe('calculateAvailableQuantity', () => {
 
   it('never returns less than 0', () => {
     expect(calculateAvailableQuantity(3, 5)).toBe(0);
+  });
+});
+
+// Business rule: re-order when the available stock is below the re-order point (WH-06)
+describe('isBelowReorderPoint', () => {
+  it('is true below the re-order point', () => {
+    expect(isBelowReorderPoint(8, 15)).toBe(true);
+  });
+
+  it('is false exactly at the re-order point', () => {
+    expect(isBelowReorderPoint(15, 15)).toBe(false);
+  });
+});
+
+// Business rule: no split orders – every SKU in the order needs enough available stock
+describe('findShortages', () => {
+  const available = new Map([['SKU02LW', 6], ['SKU01MW', 25]]);
+
+  it('returns no shortages when every line fits', () => {
+    expect(findShortages([{ sku: 'SKU02LW', quantity: 6 }, { sku: 'SKU01MW', quantity: 1 }], available)).toEqual([]);
+  });
+
+  it('reports the SKU that is short, with requested and available', () => {
+    expect(findShortages([{ sku: 'SKU02LW', quantity: 7 }, { sku: 'SKU01MW', quantity: 1 }], available)).toEqual([
+      { sku: 'SKU02LW', requested: 7, available: 6 },
+    ]);
+  });
+
+  it('adds lines with the same SKU together before comparing', () => {
+    // 5 + 2 = 7 mugs, but only 6 are available, even though each line alone would fit
+    expect(findShortages([{ sku: 'SKU02LW', quantity: 5 }, { sku: 'SKU02LW', quantity: 2 }], available)).toEqual([
+      { sku: 'SKU02LW', requested: 7, available: 6 },
+    ]);
+  });
+
+  it('treats an unknown SKU as 0 available', () => {
+    expect(findShortages([{ sku: 'SKU99XX', quantity: 1 }], available)).toEqual([
+      { sku: 'SKU99XX', requested: 1, available: 0 },
+    ]);
   });
 });

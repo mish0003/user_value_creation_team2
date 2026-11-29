@@ -1,6 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import { productsRouter } from './routes/products.js';
+import { stockRouter } from './routes/stock.js';
+import { reservationsRouter } from './routes/reservations.js';
+import { ordersRouter } from './routes/orders.js';
 import { errorHandler } from './middleware/errorHandling.js';
 import { requestLogger } from './middleware/requestLogger.js';
 
@@ -19,6 +22,9 @@ app.get('/health', (_req, res) => {
 });
 
 // All paths start with /api (contracts.md, section 1)
-app.use('/api/products', productsRouter);
+app.use('/api/products', productsRouter); // web shop: product list
+app.use('/api/stock', stockRouter); // stock overview and availability check
+app.use('/api/reservations', reservationsRouter); // web shop: reserve, status and release
+app.use('/api/orders', ordersRouter); // the "Sent to print" button
 
 app.use(errorHandler);

@@ -7,6 +7,13 @@ export class InventoryService {
       orderBy: { sku: 'asc' },
     });
   }
+
+  // Returns one product, or null when the SKU does not exist
+  async getProductBySku(sku: string) {
+    return prisma.inventory.findUnique({
+      where: { sku },
+    });
+  }
 }
 
 export const inventoryService = new InventoryService();

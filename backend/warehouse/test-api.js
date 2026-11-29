@@ -23,6 +23,19 @@ async function request(method, path, { body } = {}) {
   return { status: res.status, data: text ? JSON.parse(text) : null };
 }
 
+// New order numbers on every run (ORD-2026-9xxxxx), so the smoke test can be repeated without a new seed
+const run = String(Date.now() % 100000).padStart(5, '0');
+const ORDER_A = `ORD-2026-9${run}`;
+const ORDER_B = `ORD-2026-8${run}`;
+const ORDER_C = `ORD-2026-7${run}`;
+let reservationRef;
+
+// A POST /api/reservations body for one mug (contracts.md, section 5.1)
+const reservationBody = (orderNumber, quantity) => ({
+  meta: { message_type: 'create_reservation', source: 'smoke-test', version: 1 },
+  data: { order_number: orderNumber, lines: [{ line_number: 1, sku: 'SKU02LW', quantity }] },
+});
+
 const tests = [
   { name: 'Health check', expect: 200, fn: () => request('GET', '/health') },
   {
@@ -41,6 +54,66 @@ const tests = [
     name: 'Mug SKU02LW is in the list', expect: 200,
     fn: () => request('GET', '/api/products'),
     check: (res) => res.data.data.products.some((p) => p.sku === 'SKU02LW'),
+  },
+  {
+    name: 'Stock list with on hand, reserved and re-order flag', expect: 200,
+    fn: () => request('GET', '/api/stock'),
+    check: (res) => res.data.data.stock.every((row) =>
+      row.available_quantity === Math.max(row.quantity_on_hand - row.quantity_reserved, 0)
+      && typeof row.below_reorder_point === 'boolean'),
+  },
+  {
+    name: 'Availability check for 1 mug', expect: 200,
+    fn: () => request('GET', '/api/stock/availability?sku=SKU02LW&quantity=1'),
+    check: (res) => res.data.data.sku === 'SKU02LW' && res.data.data.requested === 1,
+  },
+  {
+    name: 'Availability check for an unknown SKU', expect: 404,
+    fn: () => request('GET', '/api/stock/availability?sku=SKU99XX&quantity=1'),
+  },
+  {
+    name: 'Reserve stock for a new order', expect: 201,
+    fn: () => request('POST', '/api/reservations', { body: reservationBody(ORDER_A, 1) }),
+    check: (res) => {
+      reservationRef = res.data.data.reservations[0]?.reservation_ref;
+      return /^RES-\d{6}$/.test(reservationRef ?? '');
+    },
+  },
+  {
+    name: 'Reservation status of that order', expect: 200,
+    fn: () => request('GET', `/api/reservations?order_number=${ORDER_A}`),
+    check: (res) => res.data.data.reservations[0]?.status === 'reserved',
+  },
+  {
+    name: 'Reserving the same order again', expect: 409,
+    fn: () => request('POST', '/api/reservations', { body: reservationBody(ORDER_A, 1) }),
+    check: (res) => res.data.error.code === 'DUPLICATE',
+  },
+  {
+    name: 'Order for more than the stock is rejected', expect: 409,
+    fn: () => request('POST', '/api/reservations', { body: reservationBody(ORDER_B, 100000) }),
+    check: (res) => res.data.error.code === 'INSUFFICIENT_STOCK' && res.data.error.details[0]?.sku === 'SKU02LW',
+  },
+  {
+    name: 'Release the reservation', expect: 204,
+    fn: () => request('DELETE', `/api/reservations/${reservationRef}`),
+  },
+  {
+    name: 'Reserve stock for an order to send to print', expect: 201,
+    fn: () => request('POST', '/api/reservations', { body: reservationBody(ORDER_C, 1) }),
+  },
+  {
+    // 200 also when printing or the control tower is not running; "warning" then says who was not told
+    name: 'Sent to print', expect: 200,
+    fn: () => request('POST', `/api/orders/${ORDER_C}/sent-to-print`, { body: { data: { operator_id: 'Smoke test' } } }),
+    check: (res) => res.data.data.reservations.every((line) => line.status === 'picked')
+      && typeof res.data.data.printing_notified === 'boolean'
+      && typeof res.data.data.control_tower_notified === 'boolean',
+  },
+  {
+    name: 'Sent to print twice', expect: 409,
+    fn: () => request('POST', `/api/orders/${ORDER_C}/sent-to-print`),
+    check: (res) => res.data.error.code === 'DUPLICATE',
   },
 ];
 
