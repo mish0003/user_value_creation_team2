@@ -8,6 +8,13 @@ export const SHIPMENT_STATUSES = [
 
 export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];
 
+export const FAILED_DELIVERY_REASONS = [
+  'incorrect_address',
+  'customer_not_home',
+] as const;
+
+export type FailedDeliveryReason = (typeof FAILED_DELIVERY_REASONS)[number];
+
 export interface ShipmentSummary {
   shipment_id: string;
   order_number: string;

@@ -38,7 +38,7 @@ services:
   dhl:
     <<: *partner
     build: ./backend/dhl
-    environment: { <<: *partner-env, PORT: 3005 }
+    environment: { <<: *partner-env, PORT: 3005, CONTROLTOWER_URL: http://controltower:3006 }
     volumes: [dhl-data:/data]
     ports: ["3005:3005"]
 
