@@ -17,3 +17,15 @@ export function formatOrderNumber(year: number, sequence: number): string {
   }
   return `ORD-${year}-${String(sequence).padStart(6, '0')}`;
 }
+
+// The next order number after the highest one of that year, e.g. ORD-2026-000103 -> ORD-2026-000104.
+// Starts at 000001 when the year has no orders yet.
+export function nextOrderNumber(lastOrderNumber: string | null, year: number): string {
+  if (lastOrderNumber === null) {
+    return formatOrderNumber(year, 1);
+  }
+  if (!isValidOrderNumber(lastOrderNumber) || !lastOrderNumber.startsWith(`ORD-${year}-`)) {
+    throw new RangeError(`${lastOrderNumber} is not an order number of ${year}`);
+  }
+  return formatOrderNumber(year, Number(lastOrderNumber.slice(-6)) + 1);
+}
