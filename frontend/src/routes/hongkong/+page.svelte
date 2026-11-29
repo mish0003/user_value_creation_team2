@@ -1,7 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { GATEWAY_URL } from '#lib/api.js';
-	import { loadPurchaseOrders, totalQuantity, type PurchaseOrder } from '#lib/hongkong/purchaseOrders.js';
+	import {
+		loadPurchaseOrders,
+		totalQuantity,
+		dispatchPurchaseOrder,
+		resendDispatchNotice,
+		type PurchaseOrder,
+		type DispatchOutcome
+	} from '#lib/hongkong/purchaseOrders.js';
 
 	let purchaseOrders = $state<PurchaseOrder[]>([]);
 	let isLoading = $state(true);
@@ -19,6 +26,19 @@
 		}
 	}
 
+	// The result of the last button click, shown above the table
+	let outcome = $state<DispatchOutcome | null>(null);
+	// The purchase order whose button is being processed, so it cannot be clicked twice
+	let busyPoNumber = $state<string | null>(null);
+
+	// Dispatch or Resend, then reload the list
+	async function handle(purchaseOrder: PurchaseOrder, action: typeof dispatchPurchaseOrder) {
+		busyPoNumber = purchaseOrder.po_number;
+		outcome = await action(purchaseOrder);
+		busyPoNumber = null;
+		await refreshPurchaseOrders();
+	}
+
 	// Load the list when the page opens in the browser
 	onMount(refreshPurchaseOrders);
 </script>
@@ -30,6 +50,10 @@
 <main>
 	<h1>Hong Kong supplier – purchase orders</h1>
 	<p>Purchase orders from the Gifts-4-U warehouse, newest first.</p>
+
+	{#if outcome}
+		<p class="outcome {outcome.kind}" role="status">{outcome.message}</p>
+	{/if}
 
 	{#if isLoading}
 		<p>Loading purchase orders…</p>
@@ -47,6 +71,7 @@
 					<th>Planned dispatch</th>
 					<th>Status</th>
 					<th>ETA warehouse</th>
+					<th></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -62,6 +87,24 @@
 						<td>{purchaseOrder.planned_dispatch_date}</td>
 						<td><span class="status {purchaseOrder.status}">{purchaseOrder.status}</span></td>
 						<td>{purchaseOrder.eta ?? '-'}</td>
+						<td>
+							{#if purchaseOrder.status === 'received'}
+								<button
+									onclick={() => handle(purchaseOrder, dispatchPurchaseOrder)}
+									disabled={busyPoNumber !== null}
+								>
+									{busyPoNumber === purchaseOrder.po_number ? 'Dispatching…' : 'Dispatch'}
+								</button>
+							{:else if purchaseOrder.dispatch_notice_sent === false}
+								<button
+									onclick={() => handle(purchaseOrder, resendDispatchNotice)}
+									disabled={busyPoNumber !== null}
+									title="The control tower did not get the dispatch notice yet"
+								>
+									{busyPoNumber === purchaseOrder.po_number ? 'Sending…' : 'Resend'}
+								</button>
+							{/if}
+						</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -102,6 +145,24 @@
 	}
 
 	.error {
+		color: #b00020;
+	}
+
+	.outcome {
+		padding: 0.5rem 0.75rem;
+		border-radius: 4px;
+	}
+
+	.outcome.success {
+		background: #e6f4ea;
+	}
+
+	.outcome.warning {
+		background: #fff4e5;
+	}
+
+	.outcome.error {
+		background: #fdecea;
 		color: #b00020;
 	}
 </style>
