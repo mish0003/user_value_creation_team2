@@ -1,10 +1,26 @@
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
+import { AppError } from '../lib/errors.js';
+import { calculateEta, formatAsnNumber, getTransitDays } from '../lib/dispatch.js';
+import { sendPoDispatched } from './partnerClients.js';
 
 // Lines in line order and shipments newest first, so the latest ETA is shipments[0]
 const purchaseOrderInclude = {
   lines: { orderBy: { lineNumber: 'asc' as const } },
-  shipments: { orderBy: { dispatchedAt: 'desc' as const } },
+  shipments: {
+    orderBy: { dispatchedAt: 'desc' as const },
+    include: { lines: { include: { purchaseOrderLine: true }, orderBy: { purchaseOrderLine: { lineNumber: 'asc' as const } } } },
+  },
 };
+
+type PurchaseOrderWithShipments = NonNullable<Awaited<ReturnType<PurchaseOrderService['getPurchaseOrder']>>>;
+
+// The result of Dispatch or Resend, so the page can show what happened
+export interface DispatchResult {
+  purchaseOrder: PurchaseOrderWithShipments;
+  controlTowerNotified: boolean;
+  controlTowerError?: string;
+}
 
 export class PurchaseOrderService {
   // All purchase orders for the supplier's list (HK-03), newest first
@@ -21,5 +37,73 @@ export class PurchaseOrderService {
       where: { poNumber },
       include: purchaseOrderInclude,
     });
+  }
+
+  // The Dispatch button (HK-03, T20). In one transaction: one shipment with every line in full,
+  // ETA = today + transit days, and the purchase order becomes dispatched.
+  // Then the dispatch notice goes to the control tower. If that fails, the dispatch stays and the page offers Resend.
+  async dispatch(poNumber: string, now = new Date()): Promise<DispatchResult> {
+    await prisma.$transaction(async (tx) => {
+      const purchaseOrder = await tx.purchaseOrder.findUnique({ where: { poNumber }, include: { lines: true } });
+      if (!purchaseOrder) {
+        throw new AppError(404, 'NOT_FOUND', `Purchase order ${poNumber} does not exist`);
+      }
+      if (purchaseOrder.status === 'dispatched') {
+        throw new AppError(409, 'DUPLICATE', `Purchase order ${poNumber} was already dispatched`);
+      }
+
+      await tx.shipment.create({
+        data: {
+          asnNumber: formatAsnNumber(poNumber),
+          purchaseOrderId: purchaseOrder.id,
+          eta: calculateEta(now, getTransitDays()),
+          dispatchedAt: now,
+          poDispatchedMessageId: randomUUID(),
+          // Full dispatch only: every line is shipped with its ordered quantity
+          lines: { create: purchaseOrder.lines.map((line) => ({ purchaseOrderLineId: line.id, quantity: line.quantity })) },
+        },
+      });
+      await tx.purchaseOrder.update({ where: { id: purchaseOrder.id }, data: { status: 'dispatched' } });
+    });
+
+    return this.notifyControlTower(poNumber);
+  }
+
+  // The Resend button: sends the dispatch notice again, with the same message_id, after the control tower was down
+  async resendDispatchNotice(poNumber: string): Promise<DispatchResult> {
+    const purchaseOrder = await this.getPurchaseOrder(poNumber);
+    if (!purchaseOrder) {
+      throw new AppError(404, 'NOT_FOUND', `Purchase order ${poNumber} does not exist`);
+    }
+    if (purchaseOrder.shipments.length === 0) {
+      throw new AppError(409, 'INVALID_STATUS', `Purchase order ${poNumber} has not been dispatched yet`);
+    }
+    return this.notifyControlTower(poNumber);
+  }
+
+  // Sends po_dispatched for the newest shipment and records when it was delivered
+  private async notifyControlTower(poNumber: string): Promise<DispatchResult> {
+    const purchaseOrder = (await this.getPurchaseOrder(poNumber))!;
+    const shipment = purchaseOrder.shipments[0];
+
+    try {
+      await sendPoDispatched({
+        messageId: shipment.poDispatchedMessageId,
+        poNumber,
+        dispatchedAt: shipment.dispatchedAt,
+        eta: shipment.eta,
+        lines: shipment.lines.map((line) => ({
+          line_number: line.purchaseOrderLine.lineNumber,
+          sku: line.purchaseOrderLine.sku,
+          quantity: line.quantity,
+        })),
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'unknown error';
+      return { purchaseOrder, controlTowerNotified: false, controlTowerError: reason };
+    }
+
+    await prisma.shipment.update({ where: { id: shipment.id }, data: { poDispatchedSentAt: new Date() } });
+    return { purchaseOrder: (await this.getPurchaseOrder(poNumber))!, controlTowerNotified: true };
   }
 }
