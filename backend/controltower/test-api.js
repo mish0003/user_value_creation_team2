@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 
 /**
- * CAR-SERVICE API SMOKE TEST
+ * CONTROL TOWER API SMOKE TEST
  *
  * Run the server first: npm run dev
  * Then run: npm run test:api
  *
- * Targets http://localhost:$PORT (default 4000), or BASE_URL if set.
+ * Targets http://localhost:$PORT (default 3006), or BASE_URL if set.
  */
 
 import 'dotenv/config';
 
-const BASE = process.env.BASE_URL || `http://localhost:${process.env.PORT || 4000}`;
+const BASE = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3006}`;
 
 async function request(method, path, { body } = {}) {
   const res = await fetch(`${BASE}${path}`, {
@@ -26,14 +26,14 @@ async function request(method, path, { body } = {}) {
 const tests = [
   { name: 'Health check', expect: 200, fn: () => request('GET', '/health') },
   {
-    name: 'List cars', expect: 200,
-    fn: () => request('GET', '/cars'),
-    check: (res) => Array.isArray(res.data?.data) && res.data.meta?.count === res.data.data.length,
+    name: 'List orders', expect: 200,
+    fn: () => request('GET', '/api/orders'),
+    check: (res) => Array.isArray(res.data?.data?.orders) && res.data.meta?.source === 'controltower',
   },
 ];
 
 async function runTests() {
-  console.log('\nCAR-SERVICE API SMOKE TEST\n');
+  console.log('\nCONTROL TOWER API SMOKE TEST\n');
   console.log(`Target: ${BASE}\n`);
 
   let failed = 0;
