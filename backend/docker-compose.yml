@@ -53,14 +53,13 @@ services:
     build: ./api-gateway
     environment:
       PORT: 3000
-      AUTH_SERVICE_URL: http://auth-service:3007
       WEBSHOP_URL: http://webshop:3001
       WAREHOUSE_URL: http://warehouse:3002
       HONGKONG_URL: http://hongkong:3003
       PRINTING_URL: http://printing:3004
       DHL_URL: http://dhl:3005
       CONTROLTOWER_URL: http://controltower:3006
-    depends_on: [auth-service, webshop, warehouse, hongkong, printing, dhl, controltower]
+    depends_on: [webshop, warehouse, hongkong, printing, dhl, controltower]
     ports: ["3000:3000"]
 
 volumes:

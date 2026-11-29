@@ -1,7 +1,6 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
-  // Explicit so the output is identical on every platform (no .ts import extensions / CJS surprises)
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
   moduleFormat        = "esm"
   importFileExtension = "js"
 }
@@ -10,15 +9,30 @@ datasource db {
   provider = "sqlite"
 }
 
-model Car {
-  id        String   @id @default(uuid())
-  make      String
-  model     String
-  year      Int
-  color     String
-  mileage   Int
-  price     Float
-  createdAt DateTime @default(now()) @map("created_at")
+model Order {
+  orderNumber          String   @id @map("order_number")
+  customerType         String   @map("customer_type")
+  status               String   @default("received_reserved")
+  openExceptions       String     @default("[]") @map("open_exceptions")
+  promisedDeliveryDate String   @map("promised_delivery_date")
+  lastUpdateAt         DateTime @map("last_update_at")
+  responsiblePartner   String?  @map("responsible_partner")
 
-  @@map("cars")
+  @@map("orders")
+}
+
+// Every event a partner sent to POST /api/events (contracts.md, sections 5.5 and 6), stored once per message_id.
+// The full JSON envelope is kept as text, so GET /api/events can return it unchanged.
+model Event {
+  id           Int      @id @default(autoincrement()) // returned as data.event_id
+  messageId    String   @unique @map("message_id") // meta.message_id; a resent message is recognised by it
+  messageType  String   @map("message_type") // meta.message_type, e.g. order_created
+  source       String // meta.source, e.g. webshop
+  orderNumbers String   @default("[]") @map("order_numbers") // JSON array of the order numbers the event is about (empty for po_dispatched and rejected_demand)
+  sentAt       DateTime @map("sent_at") // meta.sent_at
+  receivedAt   DateTime @default(now()) @map("received_at")
+  envelope     String // the full original message (meta + data) as JSON text
+
+  @@index([receivedAt])
+  @@map("events")
 }

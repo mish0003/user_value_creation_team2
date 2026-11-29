@@ -1,0 +1,22 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+const { findMany } = vi.hoisted(() => ({ findMany: vi.fn() }));
+vi.mock('../src/lib/prisma.js', () => ({ prisma: { order: { findMany } } }));
+import { OrderService } from '../src/services/OrderService.js';
+
+beforeEach(() => { findMany.mockReset(); });
+
+describe('OrderService', () => {
+  it('queries Prisma with stable newest-first ordering', async () => {
+    const rows = [{ orderNumber: 'ORD-2026-000123' }];
+    findMany.mockResolvedValue(rows);
+    expect(await new OrderService().getOrders()).toBe(rows);
+    expect(findMany).toHaveBeenCalledWith({
+      orderBy: [{ lastUpdateAt: 'desc' }, { orderNumber: 'asc' }],
+    });
+  });
+
+  it('propagates storage failures to the route error handler', async () => {
+    findMany.mockRejectedValue(new Error('Storage unavailable'));
+    await expect(new OrderService().getOrders()).rejects.toThrow('Storage unavailable');
+  });
+});

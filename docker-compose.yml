@@ -1,0 +1,79 @@
+# Starts all services + API gateway + frontend:
+#   docker compose up --build
+
+x-partner: &partner
+  environment: &partner-env
+    DATABASE_URL: file:/data/database.sqlite
+    SEED_DATABASE: "true"
+
+services:
+  webshop:
+    <<: *partner
+    build: ./backend/webshop
+    environment: { <<: *partner-env, PORT: 3001 }
+    volumes: [webshop-data:/data]
+    ports: ["3001:3001"]
+
+  warehouse:
+    <<: *partner
+    build: ./backend/warehouse
+    environment: { <<: *partner-env, PORT: 3002 }
+    volumes: [warehouse-data:/data]
+    ports: ["3002:3002"]
+
+  hongkong:
+    <<: *partner
+    build: ./backend/hongkong
+    environment: { <<: *partner-env, PORT: 3003 }
+    volumes: [hongkong-data:/data]
+    ports: ["3003:3003"]
+
+  printing:
+    <<: *partner
+    build: ./backend/printing
+    environment: { <<: *partner-env, PORT: 3004 }
+    volumes: [printing-data:/data]
+    ports: ["3004:3004"]
+
+  dhl:
+    <<: *partner
+    build: ./backend/dhl
+    environment: { <<: *partner-env, PORT: 3005 }
+    volumes: [dhl-data:/data]
+    ports: ["3005:3005"]
+
+  controltower:
+    <<: *partner
+    build: ./backend/controltower
+    environment: { <<: *partner-env, PORT: 3006 }
+    volumes: [controltower-data:/data]
+    ports: ["3006:3006"]
+
+  api-gateway:
+    build: ./backend/api-gateway
+    environment:
+      PORT: 3000
+      WEBSHOP_URL: http://webshop:3001
+      WAREHOUSE_URL: http://warehouse:3002
+      HONGKONG_URL: http://hongkong:3003
+      PRINTING_URL: http://printing:3004
+      DHL_URL: http://dhl:3005
+      CONTROLTOWER_URL: http://controltower:3006
+    depends_on: [webshop, warehouse, hongkong, printing, dhl, controltower]
+    ports: ["3000:3000"]
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5173:5173"]
+
+volumes:
+  webshop-data:
+  warehouse-data:
+  hongkong-data:
+  printing-data:
+  dhl-data:
+  controltower-data:

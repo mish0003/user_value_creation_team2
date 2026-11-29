@@ -1,15 +1,80 @@
-# controltower service
+# Control Tower service
 
-Backend service for the **controltower** partner. Port `3006`. Reached through the gateway at `/controltower/...` (the gateway strips the prefix).
-
-This is still the template car-service (Express + Prisma 7 + SQLite): `GET /cars` is placeholder code. Replace the `Car` model, routes and service with this partner's own logic (see `contracts.md`).
+Sprint 1 tasks T15, T6f and T21. This service follows the shared Express, Prisma 7 and SQLite backend template in `backend/controltower/`, including its route/service separation, generated Prisma client, migrations, request logger and error middleware.
 
 ## Run locally
 
-```bash
+Use Node.js 24. From `backend/controltower/`:
+
+```sh
 cp .env.example .env
-npm install            # also generates the Prisma client
-npm run prisma:migrate
+npm ci
+npm run prisma:deploy
 npm run prisma:seed
-npm run dev            # http://localhost:3006
+npm run dev
 ```
+
+The migration scripts initialize a fresh SQLite file through the same Prisma adapter before applying migrations. The API listens on port `3006`. `DATABASE_URL` chooses this service's SQLite file. The optional seed creates one demo order while preserving an existing order's state. The template's initial migration is retained for developers who already created the placeholder database. The new migration replaces the car table with the order projection.
+
+From `backend/api-gateway/`, copy its `.env.example`, install dependencies and run `npm run dev`. Its default port is `3000`. From `frontend/`, copy its `.env.example`, install dependencies and run `npm run dev`. Open `http://localhost:5173/controltower`.
+
+The dashboard is part of the team's shared SvelteKit app. It uses the existing `#lib/api.js` helper to call `/controltower/api/orders` through `VITE_GATEWAY_URL`. The gateway forwards that to `/api/orders` on this service. This follows the current dev branch layout and the merged Printing and DHL implementations. The earlier standalone frontend and direct SQLite implementation have been replaced.
+
+## Interface and integration
+
+- `GET /health` retains the template probe with service and environment.
+- `GET /api/health` returns `{ "status": "ok", "service": "controltower" }` for the shared skeleton convention.
+- `GET /api/orders` returns the seven overview fields from contracts.md v1.1 section 5.5 in `data.orders[]`. Metadata uses `message_id`, `message_type`, `source`, `sent_at` and `version: 1`.
+- `POST /api/events` receives events from every partner (T21). See *Receiving events* below.
+- `GET /api/events?source=dhl&order_number=ORD-2026-000123` returns the message feed, newest first. Both filters are optional. Each entry is `{ event_id, received_at, meta, data }`, where `meta` and `data` are the envelope exactly as the partner sent it.
+
+The `Order` model uses camelCase Prisma fields mapped to snake_case SQLite columns. The route maps Prisma rows to the contract response. The dashboard loads on entry, refreshes every three seconds and supports manual refresh, empty and unavailable states.
+
+Status updates remain partner-driven: the `orders` table is filled only by `POST /api/events`. The order-detail endpoint (`GET /api/orders/{order_number}`) is not built yet. Coordinate future schema changes with event ingestion so both use the same projection.
+
+## Receiving events
+
+`POST /api/events` takes the envelope from contracts.md section 2, with `meta.message_type` set to one of the 12 event types in section 6.
+
+| Case | Answer |
+| --- | --- |
+| Valid, new event | `202` with `data.event_id` and `data.duplicate: false` |
+| Same `meta.message_id` sent again | `202` with the original `event_id` and `data.duplicate: true`; nothing is stored or changed a second time |
+| Unknown `message_type`, wrong `source` for the type, missing or wrong field | `400 VALIDATION_ERROR`; `error.details[].field` names the field, e.g. `data.order_number` |
+| Event for an order the control tower does not know | `202`; stored in the feed, no order is created |
+
+Every event is stored once in the `events` table, with the full envelope as JSON. The rules for updating `orders` live in `src/lib/projection.ts`:
+
+- `order_created` creates the order with status `received_reserved`.
+- `sent_to_print`, `printed`, `in_transit` and `delivered` set the status. The status only moves forward: a late event (e.g. `sent_to_print` after `in_transit`) is kept in the feed but does not move the status back.
+- `responsible_partner` is the partner that has to act next: `received_reserved` → warehouse, `sent_to_print` → printing, `printed_ready` → dhl, `in_transit` → dhl, `delivered` → none.
+- `delivery_failed` opens `failed_delivery`; the next `in_transit` or `delivered` closes it. `print_breakdown` opens `print_breakdown` on every affected order; `print_repaired` closes it.
+- `last_update_at` is the `meta.sent_at` of the newest event for the order.
+- `rejected_demand` and `po_dispatched` only go to the feed. `print_started` and `picked_up` only update `last_update_at`.
+
+Example (sent by the warehouse):
+
+```json
+{
+  "meta": {
+    "message_id": "b3f1c2e4-7a9d-4c1e-9f0a-2d6e8b5c4a11",
+    "message_type": "sent_to_print",
+    "source": "warehouse",
+    "sent_at": "2026-11-28T09:12:00Z",
+    "version": 1
+  },
+  "data": { "order_number": "ORD-2026-000123" }
+}
+```
+
+Inside Docker Compose, partners send to `http://controltower:3006/api/events`; outside Docker to `http://localhost:3006/api/events`.
+
+## Checks
+
+```sh
+npm run type-check
+npm test
+npm run build
+```
+
+With the API running, `npm run test:api` checks the health probe and the order list, and sends a test order through `POST /api/events` (new event, repeated `message_id`, status change, unknown type, feed filter). Run `npm test`, `npm run check` and `npm run build` in `frontend/` for the shared application. Control Tower tests use the same Vitest route/service mocking pattern as Printing and DHL. Live migration and seeded-order checks verify the Prisma/SQLite integration.
