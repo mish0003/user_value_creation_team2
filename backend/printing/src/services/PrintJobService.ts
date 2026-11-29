@@ -1,15 +1,101 @@
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
-import { bookShipment, sendPrintedEvent } from './partnerClients.js';
+import { bookShipment, sendPrintedEvent, sendPrintStartedEvent } from './partnerClients.js';
 
-// The result of "Printed / ready to ship", so the page can show what happened
+type PrintJobRow = Awaited<ReturnType<typeof prisma.printJob.findUniqueOrThrow>>;
+
+// The result of an action that also tells the control tower, so the page can show what happened
 export interface MarkPrintedResult {
-  printJob: Awaited<ReturnType<typeof prisma.printJob.findUniqueOrThrow>>;
+  printJob: PrintJobRow;
   controlTowerNotified: boolean;
   controlTowerError?: string;
 }
 
+// A new print job from the web shop (create_print_job, contracts.md 5.2), already checked by the route
+export interface NewPrintJob {
+  orderNumber: string;
+  lineNumber: number;
+  sku: string;
+  productType: string;
+  size: string | null;
+  quantity: number;
+  photoUrl: string | null;
+  text: string | null;
+  recipientName: string;
+  street: string;
+  houseNumber: string;
+  postalCode: string;
+  city: string;
+  country: string;
+}
+
+// Prisma's error code for a unique constraint violation (here: the same order_number + line_number twice)
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2002';
+}
+
 export class PrintJobService {
+  // POST /api/print-jobs: a new print job from the web shop, waiting for the blanks (US-PR-02)
+  async createPrintJob(input: NewPrintJob): Promise<PrintJobRow> {
+    try {
+      return await prisma.printJob.create({ data: { ...input, status: 'waiting_for_blanks' } });
+    } catch (error) {
+      // One print job per order line. The web shop resends until it gets an answer,
+      // and treats 409 DUPLICATE as "already delivered".
+      if (isUniqueViolation(error)) {
+        throw new AppError(
+          409,
+          'DUPLICATE',
+          `A print job for ${input.orderNumber} line ${input.lineNumber} already exists`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  // POST /api/print-jobs/blanks-ready: the warehouse picked the blanks for an order.
+  // All jobs of that order that wait for blanks can now be printed. Returns how many jobs changed.
+  async markBlanksReady(orderNumber: string): Promise<number> {
+    const jobCount = await prisma.printJob.count({ where: { orderNumber } });
+    if (jobCount === 0) {
+      throw new AppError(404, 'NOT_FOUND', `There are no print jobs for ${orderNumber}`);
+    }
+
+    const result = await prisma.printJob.updateMany({
+      where: { orderNumber, status: 'waiting_for_blanks' },
+      data: { status: 'ready_to_print' },
+    });
+    return result.count;
+  }
+
+  // "Start printing" button: ready_to_print -> started, and tell the control tower (US-PR-05)
+  async startPrinting(printJobId: number): Promise<MarkPrintedResult> {
+    const job = await prisma.printJob.findUnique({ where: { id: printJobId } });
+    if (!job) {
+      throw new AppError(404, 'NOT_FOUND', `Print job ${printJobId} does not exist`);
+    }
+
+    // Only a job whose blanks are ready can be started
+    if (job.status !== 'ready_to_print') {
+      throw new AppError(
+        409,
+        'INVALID_STATUS',
+        `Print job ${printJobId} has status ${job.status}; only a job with status ready_to_print can be started`,
+      );
+    }
+
+    const startedJob = await prisma.printJob.update({ where: { id: printJobId }, data: { status: 'started' } });
+
+    // print_started only goes to the control tower feed. If the tower is down, the job is still started.
+    try {
+      await sendPrintStartedEvent(startedJob);
+      return { printJob: startedJob, controlTowerNotified: true };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'unknown error';
+      return { printJob: startedJob, controlTowerNotified: false, controlTowerError: reason };
+    }
+  }
+
   // Returns all print jobs, or only the jobs of one order when an order number is given.
   // Oldest first, so the operator knows which job to print next (US-PR-03).
   async getPrintJobs(orderNumber?: string) {

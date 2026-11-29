@@ -1,0 +1,116 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// Fake database and fake partners, so the test needs no SQLite and no control tower.
+const { create, count, updateMany, findUnique, update, sendPrintStartedEvent } = vi.hoisted(() => ({
+  create: vi.fn(),
+  count: vi.fn(),
+  updateMany: vi.fn(),
+  findUnique: vi.fn(),
+  update: vi.fn(),
+  sendPrintStartedEvent: vi.fn(),
+}));
+vi.mock('../src/lib/prisma.js', () => ({ prisma: { printJob: { create, count, updateMany, findUnique, update } } }));
+vi.mock('../src/services/partnerClients.js', () => ({
+  sendPrintStartedEvent,
+  bookShipment: vi.fn(),
+  sendPrintedEvent: vi.fn(),
+}));
+
+import { PrintJobService, type NewPrintJob } from '../src/services/PrintJobService.js';
+
+const service = new PrintJobService();
+
+const newJob: NewPrintJob = {
+  orderNumber: 'ORD-2026-000200',
+  lineNumber: 1,
+  sku: 'SKU02LW',
+  productType: 'Mug',
+  size: 'L',
+  quantity: 2,
+  photoUrl: null,
+  text: null,
+  recipientName: 'Fiona de Vries',
+  street: 'Edisonweg',
+  houseNumber: '4',
+  postalCode: '4382 NW',
+  city: 'Vlissingen',
+  country: 'NL',
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+describe('createPrintJob', () => {
+  it('stores a new print job that waits for the blanks', async () => {
+    create.mockImplementation(async ({ data }) => ({ id: 7, ...data }));
+
+    const job = await service.createPrintJob(newJob);
+
+    expect(create).toHaveBeenCalledWith({ data: { ...newJob, status: 'waiting_for_blanks' } });
+    expect(job.status).toBe('waiting_for_blanks');
+  });
+
+  it('answers 409 DUPLICATE when the order line already has a print job', async () => {
+    // Prisma throws P2002 when the unique rule (order_number + line_number) is broken
+    create.mockRejectedValue(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
+
+    await expect(service.createPrintJob(newJob)).rejects.toMatchObject({ status: 409, code: 'DUPLICATE' });
+  });
+});
+
+describe('markBlanksReady', () => {
+  it('moves the jobs of the order from waiting_for_blanks to ready_to_print', async () => {
+    count.mockResolvedValue(2);
+    updateMany.mockResolvedValue({ count: 2 });
+
+    const changed = await service.markBlanksReady('ORD-2026-000200');
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { orderNumber: 'ORD-2026-000200', status: 'waiting_for_blanks' },
+      data: { status: 'ready_to_print' },
+    });
+    expect(changed).toBe(2);
+  });
+
+  it('answers 404 NOT_FOUND when the order has no print jobs', async () => {
+    count.mockResolvedValue(0);
+
+    await expect(service.markBlanksReady('ORD-2026-000999')).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('startPrinting', () => {
+  const readyJob = { id: 7, orderNumber: 'ORD-2026-000200', status: 'ready_to_print' };
+
+  it('starts a ready job and tells the control tower', async () => {
+    findUnique.mockResolvedValue(readyJob);
+    update.mockResolvedValue({ ...readyJob, status: 'started' });
+    sendPrintStartedEvent.mockResolvedValue(undefined);
+
+    const result = await service.startPrinting(7);
+
+    expect(update).toHaveBeenCalledWith({ where: { id: 7 }, data: { status: 'started' } });
+    expect(sendPrintStartedEvent).toHaveBeenCalledOnce();
+    expect(result.controlTowerNotified).toBe(true);
+  });
+
+  it('refuses a job whose blanks are not ready yet with 409 INVALID_STATUS', async () => {
+    findUnique.mockResolvedValue({ ...readyJob, status: 'waiting_for_blanks' });
+
+    await expect(service.startPrinting(7)).rejects.toMatchObject({ status: 409, code: 'INVALID_STATUS' });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('keeps the job started and reports a warning when the control tower cannot be reached', async () => {
+    findUnique.mockResolvedValue(readyJob);
+    update.mockResolvedValue({ ...readyJob, status: 'started' });
+    sendPrintStartedEvent.mockRejectedValue(new Error('fetch failed'));
+
+    const result = await service.startPrinting(7);
+
+    expect(result.printJob.status).toBe('started');
+    expect(result.controlTowerNotified).toBe(false);
+  });
+});
