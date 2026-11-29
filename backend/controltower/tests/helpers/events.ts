@@ -1,0 +1,42 @@
+import { randomUUID } from 'node:crypto';
+
+// Builds a valid event envelope (contracts.md, section 2) for the tests
+export function envelope(messageType: string, source: string, data: Record<string, unknown>, sentAt = '2026-11-28T10:00:00Z') {
+  return {
+    meta: { message_id: randomUUID(), message_type: messageType, source, sent_at: sentAt, version: 1 },
+    data,
+  };
+}
+
+export const address = {
+  recipient_name: 'Fiona de Vries', street: 'Edisonweg', house_number: '4',
+  postal_code: '4382 NW', city: 'Vlissingen', country: 'NL',
+};
+
+// One valid example per event type from contracts.md, section 6
+export const examples: Record<string, { source: string; data: Record<string, unknown> }> = {
+  order_created: { source: 'webshop', data: {
+    order_number: 'ORD-2026-000123', customer_type: 'B2C',
+    lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 2, unit_price_cents: 1295 }],
+    delivery_address: address, required_delivery_date: '2026-12-04', promised_delivery_date: '2026-12-04',
+  } },
+  rejected_demand: { source: 'webshop', data: { customer_type: 'B2B', lines: [{ sku: 'SKU02LW', requested: 5, available: 3 }] } },
+  sent_to_print: { source: 'warehouse', data: { order_number: 'ORD-2026-000123' } },
+  print_started: { source: 'printing', data: { order_number: 'ORD-2026-000123', print_job_id: 7 } },
+  printed: { source: 'printing', data: { order_number: 'ORD-2026-000123', print_job_ids: [7] } },
+  print_breakdown: { source: 'printing', data: { affected_order_numbers: ['ORD-2026-000123', 'ORD-2026-000124'], expected_repair_at: '2026-11-29T12:00:00Z' } },
+  print_repaired: { source: 'printing', data: { affected_order_numbers: ['ORD-2026-000123'] } },
+  picked_up: { source: 'dhl', data: { order_number: 'ORD-2026-000123', shipment_id: 'SHP-000312' } },
+  in_transit: { source: 'dhl', data: { order_number: 'ORD-2026-000123', shipment_id: 'SHP-000312', eta: '2026-12-01T16:00:00Z' } },
+  delivered: { source: 'dhl', data: { order_number: 'ORD-2026-000123', shipment_id: 'SHP-000312', delivered_at: '2026-12-01T15:30:00Z' } },
+  delivery_failed: { source: 'dhl', data: { order_number: 'ORD-2026-000123', shipment_id: 'SHP-000312', reason: 'customer_not_home', next_attempt_date: '2026-12-02' } },
+  po_dispatched: { source: 'hongkong', data: {
+    po_number: 'PO-2026-000045', lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 200 }],
+    dispatched_at: '2026-11-28T08:00:00Z', eta: '2026-12-20T00:00:00Z',
+  } },
+};
+
+export function example(messageType: string, sentAt?: string) {
+  const { source, data } = examples[messageType];
+  return envelope(messageType, source, structuredClone(data), sentAt);
+}
