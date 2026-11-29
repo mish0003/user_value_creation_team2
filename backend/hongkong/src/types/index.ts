@@ -16,6 +16,8 @@ export interface PurchaseOrderSummary {
   status: string;
   planned_dispatch_date: string;
   eta: string | null;
+  // Whether the control tower got the dispatch notice; null while the purchase order is not dispatched
+  dispatch_notice_sent: boolean | null;
   lines: PurchaseOrderLineSummary[];
   received_at: string;
   updated_at: string;
