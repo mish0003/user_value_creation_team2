@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatOrderNumber, isValidOrderNumber } from '../src/lib/orderNumber.js';
+import { formatOrderNumber, isValidOrderNumber, nextOrderNumber } from '../src/lib/orderNumber.js';
 
 // Business rule: an order number looks like ORD-2026-000123 (contracts.md, section 1)
 describe('isValidOrderNumber', () => {
@@ -41,5 +41,25 @@ describe('formatOrderNumber', () => {
 
   it('refuses a year that does not have 4 digits', () => {
     expect(() => formatOrderNumber(26, 123)).toThrow(RangeError);
+  });
+});
+
+// Business rule: a new order gets the next sequence number of the year (T16)
+describe('nextOrderNumber', () => {
+  it('counts on from the highest order number of the year', () => {
+    expect(nextOrderNumber('ORD-2026-000103', 2026)).toBe('ORD-2026-000104');
+  });
+
+  it('starts at 000001 when the year has no orders yet', () => {
+    expect(nextOrderNumber(null, 2027)).toBe('ORD-2027-000001');
+  });
+
+  it('rejects an order number from another year or in a wrong format', () => {
+    expect(() => nextOrderNumber('ORD-2025-000009', 2026)).toThrow(RangeError);
+    expect(() => nextOrderNumber('hello', 2026)).toThrow(RangeError);
+  });
+
+  it('rejects a year that is full', () => {
+    expect(() => nextOrderNumber('ORD-2026-999999', 2026)).toThrow(RangeError);
   });
 });

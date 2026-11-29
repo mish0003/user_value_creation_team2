@@ -1,0 +1,122 @@
+import { createMeta } from '../lib/messages.js';
+import { AppError } from '../lib/errors.js';
+import { getWarehouseUrl } from '../lib/partners.js';
+
+// Wait at most 5 seconds for a partner, so the customer never waits forever
+export const PARTNER_TIMEOUT_MS = 5000;
+
+// One product from the warehouse product list (contracts.md, section 5.1)
+export interface Product {
+  sku: string;
+  name: string;
+  size: string | null;
+  colour: string | null;
+  unit_price_cents: number;
+  available_quantity: number;
+}
+
+// One reserved order line (contracts.md, section 5.1, POST /reservations)
+export interface Reservation {
+  line_number: number;
+  reservation_ref: string;
+  sku: string;
+  quantity: number;
+}
+
+// One order line that could not be reserved (contracts.md, section 2, 409 INSUFFICIENT_STOCK)
+export interface Shortfall {
+  sku: string;
+  requested: number;
+  available: number;
+}
+
+// The parts of a partner's answer that we read (contracts.md, section 2: "data" on success, "error" on failure)
+interface PartnerAnswer {
+  data?: Record<string, unknown>;
+  error?: { code?: string; message?: string; details?: unknown[] };
+}
+
+// Calls a partner and returns the HTTP status and parsed body.
+// Throws a 502 AppError when the partner cannot be reached at all.
+async function call(service: string, url: string, init: RequestInit = {}): Promise<{ status: number; body: PartnerAnswer | null }> {
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, signal: AbortSignal.timeout(PARTNER_TIMEOUT_MS) });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'unknown error';
+    throw new AppError(502, `${service.toUpperCase()}_UNAVAILABLE`, `The ${service} could not be reached: ${reason}`);
+  }
+  // Some answers have no JSON body (e.g. 204); then we only use the HTTP status
+  const body = (await response.json().catch(() => null)) as PartnerAnswer | null;
+  return { status: response.status, body };
+}
+
+function unexpected(service: string, status: number, body: PartnerAnswer | null): AppError {
+  const reason = body?.error?.message ?? `HTTP ${status}`;
+  return new AppError(502, `${service.toUpperCase()}_UNAVAILABLE`, `The ${service} answered with an error: ${reason}`);
+}
+
+// GET /products at the warehouse (contracts.md, section 5.1, WH-13)
+export async function fetchProducts(): Promise<Product[]> {
+  const { status, body } = await call('warehouse', `${getWarehouseUrl()}/products`);
+  const products = body?.data?.products;
+  if (status !== 200 || !Array.isArray(products)) {
+    throw unexpected('warehouse', status, body);
+  }
+  return products as Product[];
+}
+
+// POST /reservations at the warehouse (contracts.md, section 5.1, WH-04). All lines are reserved together, or none.
+// Throws 409 INSUFFICIENT_STOCK with the shortfall per line when the stock is too low.
+export async function reserveStock(
+  orderNumber: string,
+  lines: { line_number: number; sku: string; quantity: number }[],
+): Promise<Reservation[]> {
+  const { status, body } = await call('warehouse', `${getWarehouseUrl()}/reservations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ meta: createMeta('create_reservation'), data: { order_number: orderNumber, lines } }),
+  });
+
+  if (status === 409 && body?.error?.code === 'INSUFFICIENT_STOCK') {
+    throw new AppError(409, 'INSUFFICIENT_STOCK', body.error.message ?? 'Not enough stock', body.error.details ?? []);
+  }
+
+  const reservations = body?.data?.reservations;
+  if (status !== 201 || !Array.isArray(reservations)) {
+    throw unexpected('warehouse', status, body);
+  }
+  return reservations as Reservation[];
+}
+
+// DELETE /reservations/{reservation_ref} at the warehouse (contracts.md, section 5.1).
+// Used when the order could not be stored after the stock was reserved. Never throws: a failed release is only logged.
+export async function releaseReservation(reservationRef: string): Promise<void> {
+  try {
+    const { status } = await call('warehouse', `${getWarehouseUrl()}/reservations/${encodeURIComponent(reservationRef)}`, { method: 'DELETE' });
+    if (status !== 204 && status !== 404) {
+      console.error(`Could not release reservation ${reservationRef}: HTTP ${status}`);
+    }
+  } catch (error) {
+    console.error(`Could not release reservation ${reservationRef}:`, error instanceof Error ? error.message : error);
+  }
+}
+
+// Sends one stored outbox message (the full JSON envelope) to a partner.
+// Returns null when it was delivered, or the reason why not.
+// A 409 counts as delivered: the partner already has this message or this print job (contracts.md, section 2).
+export async function postEnvelope(url: string, payload: string): Promise<string | null> {
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      signal: AbortSignal.timeout(PARTNER_TIMEOUT_MS),
+    });
+    if (response.ok || response.status === 409) return null;
+    const body = (await response.json().catch(() => null)) as PartnerAnswer | null;
+    return `HTTP ${response.status}${body?.error?.message ? `: ${body.error.message}` : ''}`;
+  } catch (error) {
+    return error instanceof Error ? error.message : 'unknown error';
+  }
+}

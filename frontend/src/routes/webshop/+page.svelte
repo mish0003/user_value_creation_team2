@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api, GATEWAY_URL } from '#lib/api.js';
+	import {
+		loadProducts,
+		placeOrder,
+		productLabel,
+		DEMO_ADDRESS,
+		type Product,
+		type PlaceOrderOutcome
+	} from '#lib/webshop/orders.js';
 
 	// One order line and one order as the web shop API returns them (GET /api/orders)
 	type OrderLine = {
@@ -44,6 +52,7 @@
 			// Goes through the API gateway: /webshop/... is forwarded to the web shop service
 			const body = await api('/webshop/api/orders');
 			orders = body.data.orders;
+			errorMessage = '';
 		} catch (error) {
 			// Show a clear message instead of an empty page when the API is not running
 			errorMessage = error instanceof Error ? error.message : 'Could not load the orders';
@@ -52,8 +61,47 @@
 		}
 	}
 
-	// Load the list when the page opens in the browser
-	onMount(loadOrders);
+	// The order form (T16): one product, a quantity and the delivery address
+	let products = $state<Product[]>([]);
+	let productError = $state('');
+	let sku = $state('');
+	let quantity = $state(1);
+	let address = $state({ ...DEMO_ADDRESS });
+	let requiredDeliveryDate = $state('');
+	let isPlacing = $state(false);
+	let outcome = $state<PlaceOrderOutcome | null>(null);
+
+	let selectedProduct = $derived(products.find((p) => p.sku === sku));
+
+	async function refreshProducts() {
+		try {
+			products = await loadProducts();
+			productError = '';
+			if (!sku && products.length > 0) sku = products[0].sku;
+		} catch (error) {
+			productError = error instanceof Error ? error.message : 'Could not load the products';
+		}
+	}
+
+	async function handlePlaceOrder(event: SubmitEvent) {
+		event.preventDefault();
+		isPlacing = true;
+		outcome = await placeOrder({
+			sku,
+			quantity,
+			delivery_address: address,
+			required_delivery_date: requiredDeliveryDate
+		});
+		isPlacing = false;
+		// Show the new order in the list, and the new available stock in the dropdown
+		await Promise.all([loadOrders(), refreshProducts()]);
+	}
+
+	// Load the list and the products when the page opens in the browser
+	onMount(() => {
+		void loadOrders();
+		void refreshProducts();
+	});
 </script>
 
 <svelte:head>
@@ -62,6 +110,63 @@
 
 <main>
 	<h1>Web shop (GIFTS-4-U)</h1>
+
+	<section class="order-form">
+		<h2>Place an order</h2>
+		<p class="hint">Ordering as Fiona de Vries (B2C). Login is not built yet.</p>
+
+		{#if productError}
+			<p class="error">Could not load the products from the warehouse: {productError}.</p>
+		{:else}
+			<form onsubmit={handlePlaceOrder}>
+				<label>
+					Product
+					<select bind:value={sku} required>
+						{#each products as product (product.sku)}
+							<option value={product.sku}>
+								{productLabel(product)} – {formatPrice(product.unit_price_cents)} ({product.available_quantity} available)
+							</option>
+						{/each}
+					</select>
+				</label>
+
+				<label>
+					Quantity
+					<input type="number" min="1" max="1000" step="1" bind:value={quantity} required />
+				</label>
+
+				{#if selectedProduct}
+					<p class="total">Total: {formatPrice(selectedProduct.unit_price_cents * (quantity || 0))}</p>
+				{/if}
+
+				<fieldset>
+					<legend>Delivery address</legend>
+					<label>Name <input bind:value={address.recipient_name} required /></label>
+					<label>Street <input bind:value={address.street} required /></label>
+					<label>House number <input bind:value={address.house_number} required /></label>
+					<label>Postal code <input bind:value={address.postal_code} required /></label>
+					<label>City <input bind:value={address.city} required /></label>
+					<label>Country (2 letters) <input bind:value={address.country} minlength="2" maxlength="2" required /></label>
+				</fieldset>
+
+				<label>
+					Required delivery date (optional)
+					<input type="date" bind:value={requiredDeliveryDate} />
+					<span class="hint">Leave empty for the promised date: 5 working days from today.</span>
+				</label>
+
+				<button type="submit" disabled={isPlacing || products.length === 0}>
+					{isPlacing ? 'Placing order…' : 'Place order'}
+				</button>
+			</form>
+		{/if}
+
+		{#if outcome}
+			<p class="outcome {outcome.kind}" role="status">{outcome.message}</p>
+		{/if}
+	</section>
+
+	<h2>Orders</h2>
 	<p>All orders placed in the web shop.</p>
 
 	{#if isLoading}
@@ -121,6 +226,61 @@
 	}
 
 	.error {
+		color: #b00020;
+	}
+
+	.order-form {
+		margin-bottom: 2rem;
+	}
+
+	form {
+		display: grid;
+		gap: 0.75rem;
+		max-width: 480px;
+	}
+
+	label {
+		display: grid;
+		gap: 0.25rem;
+	}
+
+	fieldset {
+		display: grid;
+		gap: 0.5rem;
+		border: 1px solid #ddd;
+		padding: 0.75rem;
+	}
+
+	button {
+		justify-self: start;
+		padding: 0.5rem 1rem;
+	}
+
+	.hint {
+		color: #555;
+		font-size: 0.9rem;
+	}
+
+	.total {
+		margin: 0;
+		font-weight: 600;
+	}
+
+	.outcome {
+		padding: 0.5rem 0.75rem;
+		border-radius: 4px;
+	}
+
+	.outcome.success {
+		background: #e6f4ea;
+	}
+
+	.outcome.warning {
+		background: #fff4e5;
+	}
+
+	.outcome.error {
+		background: #fdecea;
 		color: #b00020;
 	}
 </style>

@@ -16,6 +16,25 @@ const orderQuerySchema = z.object({
     .optional(),
 });
 
+// The order form (T16): one product, a quantity and the delivery address
+const text = z.string().trim().min(1, 'is required');
+const placeOrderSchema = z.object({
+  sku: text,
+  quantity: z.number().int('must be a whole number').min(1, 'must be at least 1').max(1000, 'must be at most 1000'),
+  delivery_address: z.object({
+    recipient_name: text,
+    street: text,
+    house_number: text,
+    postal_code: text,
+    city: text,
+    country: z.string().trim().length(2, 'must be a 2-letter country code like NL').toUpperCase(),
+  }),
+  // Optional; empty means the promised delivery date
+  required_delivery_date: z
+    .union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date like 2026-12-04')])
+    .optional(),
+});
+
 // Turns a database row into the JSON fields from contracts.md (snake_case, ISO dates)
 function toOrderSummary(order: {
   orderNumber: string;
@@ -54,5 +73,22 @@ ordersRouter.get('/', asyncHandler(async (req, res) => {
   res.json({
     meta: createMeta('order_list'),
     data: { orders: orders.map(toOrderSummary) },
+  });
+}));
+
+// POST /api/orders – place an order (T16). Our own endpoint for our own page (contracts.md, section 5).
+// 201: the order is stored. data.messages says whether printing and the control tower got their message;
+// a message that did not get through is resent automatically.
+ordersRouter.post('/', asyncHandler(async (req, res) => {
+  const input = placeOrderSchema.parse(req.body);
+
+  const result = await orderService.placeOrder(input);
+
+  res.status(201).json({
+    meta: createMeta('order_placed'),
+    data: {
+      order: toOrderSummary(result.order),
+      messages: result.deliveries,
+    },
   });
 }));
