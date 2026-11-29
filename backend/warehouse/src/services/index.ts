@@ -1,1 +1,1 @@
-export { carService } from './CarService.js';
+export { inventoryService } from './InventoryService.js';

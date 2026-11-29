@@ -10,15 +10,27 @@ datasource db {
   provider = "sqlite"
 }
 
-model Car {
-  id        String   @id @default(uuid())
-  make      String
-  model     String
-  year      Int
-  color     String
-  mileage   Int
-  price     Float
-  createdAt DateTime @default(now()) @map("created_at")
+// One row per SKU, as in the warehouse ERD (products/ERD/entity-relationship-diagram-warehouse).
+// Field names are camelCase in the code; @map keeps the snake_case column names from the ERD and contracts.md.
+// The other ERD tables (Reservations, StockMovements, ReplenishmentOrders, ReplenishmentOrderLines,
+// WarehouseAlerts) are added together with the endpoints that use them.
+model Inventory {
+  id                Int      @id @default(autoincrement())
+  sku               String   @unique // e.g. SKU02LW = 02 Mug, L large, W white
+  productName       String   @map("product_name") // e.g. Mug; sent as "name" in GET /api/products
+  size              String? // null for products without a size
+  colour            String? // null for products without a colour
+  unitPriceCents    Int      @map("unit_price_cents") // whole euro cents, e.g. 1295 = €12.95
 
-  @@map("cars")
+  // Stock per location (WH-02). Quantity owned = on hand + in transit + Hong Kong.
+  quantityOnHand    Int      @default(0) @map("quantity_on_hand") // in the Middelburg warehouse
+  quantityReserved  Int      @default(0) @map("quantity_reserved") // on hand, but promised to an order
+  quantityInTransit Int      @default(0) @map("quantity_in_transit") // dispatched by Hong Kong, not yet received
+  quantityHongKong  Int      @default(0) @map("quantity_hong_kong") // ordered, still at the supplier
+
+  reorderPoint      Int      @map("reorder_point") // re-order when available stock drops below this (WH-06)
+  reorderQuantity   Int      @map("reorder_quantity") // how many to order from Hong Kong
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@map("inventory")
 }
