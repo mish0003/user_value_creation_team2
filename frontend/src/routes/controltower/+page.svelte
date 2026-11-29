@@ -3,27 +3,29 @@
   import { loadOrders, type OrderOverview } from '#lib/controltower/orders.ts';
   import {
     buildFailedDeliveryAlerts,
+    formatEventDetails,
     formatReason,
-    loadFailedDeliveryEvents,
+    getEventReference,
+    loadEvents,
     type ControlTowerEvent,
   } from '#lib/controltower/alerts.ts';
 
   let orders = $state<OrderOverview[]>([]);
-  let dhlEvents = $state<ControlTowerEvent[]>([]);
+  let events = $state<ControlTowerEvent[]>([]);
   let isLoading = $state(true);
   let unavailable = $state(false);
   let refreshing = $state(false);
 
-  let failedAlerts = $derived(buildFailedDeliveryAlerts(orders, dhlEvents));
+  let failedAlerts = $derived(buildFailedDeliveryAlerts(orders, events));
 
   async function refresh() {
     if (refreshing) return;
     refreshing = true;
     try {
-      const [orderResult, events] = await Promise.all([loadOrders(), loadFailedDeliveryEvents()]);
+      const [orderResult, eventList] = await Promise.all([loadOrders(), loadEvents()]);
       orders = orderResult.orders;
       unavailable = orderResult.unavailable;
-      dhlEvents = events;
+      events = eventList;
     } finally {
       isLoading = false;
       refreshing = false;
@@ -92,6 +94,29 @@
       </table>
     </div>
   {/if}
+
+  <h2>Activity log</h2>
+  {#if events.length === 0}
+    <p>No events received yet.</p>
+  {:else}
+    <div class="table-scroll">
+      <table>
+        <caption>Incoming events from all partners (newest first)</caption>
+        <thead><tr><th>Time</th><th>Source</th><th>Event</th><th>Order / PO</th><th>Details</th></tr></thead>
+        <tbody>
+          {#each events as ev, i (ev.meta.message_id ?? i)}
+            <tr>
+              <td><time datetime={ev.meta.sent_at}>{ev.meta.sent_at}</time></td>
+              <td>{ev.meta.source}</td>
+              <td>{label(ev.meta.message_type)}</td>
+              <td>{getEventReference(ev)}</td>
+              <td>{formatEventDetails(ev)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -108,7 +133,7 @@
   .alerts-box ul { margin: 0; padding-left: 1.2rem; }
   .alerts-box li { margin-bottom: 0.4rem; }
   .failed-row { background: #fff5f5; }
-  .table-scroll { overflow-x: auto; }
+  .table-scroll { overflow-x: auto; margin-bottom: 1.5rem; }
   table { width: 100%; border-collapse: collapse; }
   caption { text-align: left; padding-bottom: 0.75rem; }
   th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #ddd; }
