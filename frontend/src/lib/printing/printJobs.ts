@@ -48,6 +48,32 @@ export async function markPrinted(printJob: PrintJob): Promise<MarkPrintedOutcom
 	};
 }
 
+// The "Start printing" button (US-PR-05): ready_to_print -> started, and tells the control tower
+export async function startPrinting(printJob: PrintJob): Promise<MarkPrintedOutcome> {
+	const response = await fetch(`${GATEWAY_URL}/printing/api/print-jobs/${printJob.print_job_id}/start`, {
+		method: 'POST',
+	});
+	const body = await response.json().catch(() => null);
+
+	if (!response.ok) {
+		const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
+		return { kind: 'error', message };
+	}
+	if (!body.data.control_tower_notified) {
+		// The job is started, but the control tower was not reachable
+		return { kind: 'warning', message: body.data.warning };
+	}
+	return {
+		kind: 'success',
+		message: `Printing started for order ${printJob.order_number} line ${printJob.line_number}.`,
+	};
+}
+
+// "Start printing" only works when the blanks are ready
+export function canStartPrinting(printJob: PrintJob): boolean {
+	return printJob.status === 'ready_to_print';
+}
+
 // The button is only useful for a job that is being printed, or a printed job whose DHL booking failed (E2 retry)
 export function canMarkPrinted(printJob: PrintJob): boolean {
 	return printJob.status === 'started' || (printJob.status === 'printed' && printJob.shipment_id === null);
