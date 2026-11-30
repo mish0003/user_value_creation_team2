@@ -32,6 +32,7 @@ const ORDER_D = `ORD-2026-6${run}`;
 const ORDER_E = `ORD-2026-5${run}`;
 let reservationRef;
 let mugAvailableBefore; // available mugs before this run reserves anything (US-WH-05)
+let mugBeforePick; // the mug's stock row just before 'Sent to print' (US-WH-10)
 
 // A POST /api/reservations body for one mug (contracts.md, section 5.1)
 const reservationBody = (orderNumber, quantity) => ({
@@ -47,6 +48,12 @@ const multiLineBody = (orderNumber, lines) => ({
     lines: lines.map(([sku, quantity], index) => ({ line_number: index + 1, sku, quantity })),
   },
 });
+
+// The mug's row in the stock overview right now (on hand, reserved, available)
+const mugStock = async () => {
+  const res = await request('GET', '/api/stock');
+  return res.data.data.stock.find((row) => row.sku === 'SKU02LW');
+};
 
 // The available quantity of one SKU right now
 const availableOf = async (sku) => {
@@ -181,10 +188,24 @@ const tests = [
   {
     // 200 also when printing or the control tower is not running; "warning" then says who was not told
     name: 'Sent to print', expect: 200,
-    fn: () => request('POST', `/api/orders/${ORDER_C}/sent-to-print`, { body: { data: { operator_id: 'Smoke test' } } }),
+    fn: async () => {
+      mugBeforePick = await mugStock();
+      return request('POST', `/api/orders/${ORDER_C}/sent-to-print`, { body: { data: { operator_id: 'Smoke test' } } });
+    },
     check: (res) => res.data.data.reservations.every((line) => line.status === 'picked')
       && typeof res.data.data.printing_notified === 'boolean'
       && typeof res.data.data.control_tower_notified === 'boolean',
+  },
+  {
+    // US-WH-10: the picked blanks leave the warehouse, so on hand and reserved both go down by the picked quantity
+    name: 'Picked stock is deducted from on hand and reserved', expect: 200,
+    fn: async () => {
+      const after = await mugStock();
+      return { status: 200, data: { before: mugBeforePick, after } };
+    },
+    check: (res) => res.data.after.quantity_on_hand === res.data.before.quantity_on_hand - 1
+      && res.data.after.quantity_reserved === res.data.before.quantity_reserved - 1
+      && res.data.after.available_quantity === res.data.before.available_quantity,
   },
   {
     name: 'Sent to print twice', expect: 409,
