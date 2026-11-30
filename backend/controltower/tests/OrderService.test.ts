@@ -6,11 +6,12 @@ import { OrderService } from '../src/services/OrderService.js';
 beforeEach(() => { findMany.mockReset(); });
 
 describe('OrderService', () => {
-  it('queries Prisma with stable newest-first ordering', async () => {
+  it('lists open orders from every partner, excluding delivered orders, with stable newest-first ordering', async () => {
     const rows = [{ orderNumber: 'ORD-2026-000123' }];
     findMany.mockResolvedValue(rows);
     expect(await new OrderService().getOrders()).toBe(rows);
     expect(findMany).toHaveBeenCalledWith({
+      where: { status: { not: 'delivered' } },
       orderBy: [{ lastUpdateAt: 'desc' }, { orderNumber: 'asc' }],
     });
   });
