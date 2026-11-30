@@ -28,13 +28,31 @@ const run = String(Date.now() % 100000).padStart(5, '0');
 const ORDER_A = `ORD-2026-9${run}`;
 const ORDER_B = `ORD-2026-8${run}`;
 const ORDER_C = `ORD-2026-7${run}`;
+const ORDER_D = `ORD-2026-6${run}`;
+const ORDER_E = `ORD-2026-5${run}`;
 let reservationRef;
+let mugAvailableBefore; // available mugs before this run reserves anything (US-WH-05)
 
 // A POST /api/reservations body for one mug (contracts.md, section 5.1)
 const reservationBody = (orderNumber, quantity) => ({
   meta: { message_type: 'create_reservation', source: 'smoke-test', version: 1 },
   data: { order_number: orderNumber, lines: [{ line_number: 1, sku: 'SKU02LW', quantity }] },
 });
+
+// A POST /api/reservations body with several lines, e.g. [['SKU02LW', 1], ['SKU01SB', 1]]
+const multiLineBody = (orderNumber, lines) => ({
+  meta: { message_type: 'create_reservation', source: 'smoke-test', version: 1 },
+  data: {
+    order_number: orderNumber,
+    lines: lines.map(([sku, quantity], index) => ({ line_number: index + 1, sku, quantity })),
+  },
+});
+
+// The available quantity of one SKU right now
+const availableOf = async (sku) => {
+  const res = await request('GET', `/api/stock/availability?sku=${sku}&quantity=1`);
+  return res.data.data.available_quantity;
+};
 
 const tests = [
   { name: 'Health check', expect: 200, fn: () => request('GET', '/health') },
@@ -77,7 +95,10 @@ const tests = [
   {
     name: 'Availability check for 1 mug', expect: 200,
     fn: () => request('GET', '/api/stock/availability?sku=SKU02LW&quantity=1'),
-    check: (res) => res.data.data.sku === 'SKU02LW' && res.data.data.requested === 1,
+    check: (res) => {
+      mugAvailableBefore = res.data.data.available_quantity;
+      return res.data.data.sku === 'SKU02LW' && res.data.data.requested === 1;
+    },
   },
   {
     name: 'Availability check for an unknown SKU', expect: 404,
@@ -90,6 +111,12 @@ const tests = [
       reservationRef = res.data.data.reservations[0]?.reservation_ref;
       return /^RES-\d{6}$/.test(reservationRef ?? '');
     },
+  },
+  {
+    // US-WH-05: reserved stock is no longer counted as available
+    name: 'Reserved stock is no longer available', expect: 200,
+    fn: () => request('GET', '/api/stock/availability?sku=SKU02LW&quantity=1'),
+    check: (res) => res.data.data.available_quantity === mugAvailableBefore - 1,
   },
   {
     name: 'Reservation status of that order', expect: 200,
@@ -109,6 +136,43 @@ const tests = [
   {
     name: 'Release the reservation', expect: 204,
     fn: () => request('DELETE', `/api/reservations/${reservationRef}`),
+  },
+  {
+    name: 'Released stock is available again', expect: 200,
+    fn: () => request('GET', '/api/stock/availability?sku=SKU02LW&quantity=1'),
+    check: (res) => res.data.data.available_quantity === mugAvailableBefore,
+  },
+  {
+    // US-WH-05: all lines are reserved together, each with its own reservation reference
+    name: 'Two-line order gets a reservation reference per line', expect: 201,
+    fn: () => request('POST', '/api/reservations', { body: multiLineBody(ORDER_D, [['SKU02LW', 1], ['SKU01SB', 1]]) }),
+    check: (res) => {
+      const refs = res.data.data.reservations.map((line) => line.reservation_ref);
+      return refs.length === 2 && new Set(refs).size === 2 && refs.every((ref) => /^RES-\d{6}$/.test(ref));
+    },
+  },
+  {
+    // Give the two lines back, so repeated runs do not use up the demo stock
+    name: 'Release both lines of the two-line order', expect: 204,
+    fn: async () => {
+      const status = await request('GET', `/api/reservations?order_number=${ORDER_D}`);
+      const results = [];
+      for (const line of status.data.data.reservations) {
+        results.push(await request('DELETE', `/api/reservations/${line.reservation_ref}`));
+      }
+      return { status: results.every((result) => result.status === 204) ? 204 : 500, data: results };
+    },
+  },
+  {
+    // US-WH-05: one short line rejects the whole order, so the line that would fit is not reserved either
+    name: 'One short line reserves none of the lines', expect: 409,
+    fn: async () => {
+      const before = await availableOf('SKU01SB');
+      const res = await request('POST', '/api/reservations', { body: multiLineBody(ORDER_E, [['SKU01SB', 1], ['SKU02LW', 100000]]) });
+      const after = await availableOf('SKU01SB');
+      return { status: res.status, data: { code: res.data.error?.code, before, after } };
+    },
+    check: (res) => res.data.code === 'INSUFFICIENT_STOCK' && res.data.after === res.data.before,
   },
   {
     name: 'Reserve stock for an order to send to print', expect: 201,
