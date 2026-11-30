@@ -2,21 +2,22 @@
   import { onMount } from 'svelte';
   import { loadOrders, type OrderOverview } from '#lib/controltower/orders.ts';
   import {
-    buildFailedDeliveryAlerts,
     formatEventDetails,
-    formatReason,
     getEventReference,
     loadEvents,
     type ControlTowerEvent,
   } from '#lib/controltower/alerts.ts';
 
+  import { buildOrderAlerts } from '#lib/controltower/orderAlerts.ts';
+
+  let checkedAt = $state(new Date());
   let orders = $state<OrderOverview[]>([]);
   let events = $state<ControlTowerEvent[]>([]);
   let isLoading = $state(true);
   let unavailable = $state(false);
   let refreshing = $state(false);
 
-  let failedAlerts = $derived(buildFailedDeliveryAlerts(orders, events));
+  let alerts = $derived(buildOrderAlerts(orders, events, checkedAt));
 
   async function refresh() {
     if (refreshing) return;
@@ -26,6 +27,7 @@
       orders = orderResult.orders;
       unavailable = orderResult.unavailable;
       events = eventList;
+      checkedAt = new Date();
     } finally {
       isLoading = false;
       refreshing = false;
@@ -50,16 +52,19 @@
     <button onclick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh orders'}</button>
   </header>
 
-  {#if failedAlerts.length > 0}
-    <div class="alerts-box" role="alert">
-      <h2>Failed delivery alerts ({failedAlerts.length})</h2>
+  {#if alerts.length > 0}
+    <div class="alerts-box" aria-labelledby="alert-heading">
+      <h2 id="alert-heading">Open alerts ({alerts.length})</h2>
       <ul>
-        {#each failedAlerts as alert (alert.order_number)}
+        {#each alerts as alert (`${alert.order_number}:${alert.exception_type}`)}
           <li>
-            <strong>{alert.order_number}</strong> - Responsible: <strong>{alert.responsible_partner}</strong>
-            {#if alert.shipment_id} ({alert.shipment_id}){/if}
-            <br />
-            Issue: {formatReason(alert.reason)} | Next action: {alert.next_action}
+            <strong>{alert.order_number}</strong>
+            <dl>
+              <dt>Issue</dt><dd>{alert.issue}</dd>
+              <dt>Urgency</dt><dd>{alert.urgency}</dd>
+              <dt>Responsible party</dt><dd>{alert.responsible_party}</dd>
+              <dt>Suggested next action</dt><dd>{alert.next_action}</dd>
+            </dl>
           </li>
         {/each}
       </ul>
@@ -132,6 +137,10 @@
   .alerts-box h2 { margin: 0 0 0.5rem; color: #b00020; font-size: 1.05rem; }
   .alerts-box ul { margin: 0; padding-left: 1.2rem; }
   .alerts-box li { margin-bottom: 0.4rem; }
+  .alerts-box dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; }
+  .alerts-box dt { font-weight: 600; }
+  .alerts-box dd { margin: 0; }
+  @media (max-width:600px) { .alerts-box dl { grid-template-columns:1fr; } }
   .failed-row { background: #fff5f5; }
   .table-scroll { overflow-x: auto; margin-bottom: 1.5rem; }
   table { width: 100%; border-collapse: collapse; }

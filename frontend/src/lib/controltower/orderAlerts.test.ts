@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { buildOrderAlerts, deliveryUrgency } from './orderAlerts';
+import type { OrderOverview } from './orders';
+const order: OrderOverview = { order_number: 'ORD-2026-000123', customer_type: 'B2C', status: 'in_transit', open_exceptions: ['failed_delivery'], promised_delivery_date: '2026-12-04', last_update_at: '2026-12-03T10:00:00Z', responsible_partner: 'dhl' };
+describe('stakeholder delivery urgency', () => {
+  it.each([['2026-12-03', 'Low'], ['2026-12-04', 'Low'], ['2026-12-05', 'Medium'], ['2026-12-06', 'Medium'], ['2026-12-07', 'High']])('classifies delivery on %s as %s', (date, expected) => expect(deliveryUrgency('2026-12-04', date)).toBe(expected));
+  it('uses calendar days across month and year boundaries', () => expect(deliveryUrgency('2026-12-31', '2027-01-03')).toBe('High'));
+  it('does not invent urgency for invalid dates', () => expect(deliveryUrgency('2026-02-30', '2026-03-01')).toBe('Urgency not set'));
+});
+describe('US-CT-09 alert information', () => {
+  const types = ['out_of_stock', 'in_customs', 'print_breakdown', 'carrier_capacity_shortage', 'failed_delivery', 'return', 'missed_status_update', 'late_delivery', 'new_partner_problem'];
+  it.each(types)('fills all four fields and the affected order for %s', (type) => {
+    const [alert] = buildOrderAlerts([{ ...order, open_exceptions: [type] }], [], new Date('2026-12-06T10:00:00Z'));
+    expect(alert.order_number).toBe(order.order_number);
+    for (const field of ['issue', 'urgency', 'responsible_party', 'next_action'] as const) expect(alert[field].trim().length).toBeGreaterThan(0);
+    expect(alert.urgency).toBe('Medium');
+  });
+  it('suggests contacting the supplier for customs and printing for a breakdown', () => {
+    const alerts = buildOrderAlerts([{ ...order, open_exceptions: ['in_customs', 'print_breakdown'] }], []);
+    expect(alerts[0].responsible_party).toBe('Hong Kong supplier');
+    expect(alerts[0].next_action).toContain('Contact supplier');
+    expect(alerts[1].responsible_party).toBe('Printing');
+  });
+  it('uses the latest ETA without hiding an already overdue undelivered order', () => {
+    const event = { meta: { message_type: 'in_transit', source: 'dhl', sent_at: '2026-12-01T10:00:00Z' }, data: { order_number: order.order_number, eta: '2026-12-07T10:00:00Z' } };
+    expect(buildOrderAlerts([order], [event], new Date('2026-12-01'))[0].urgency).toBe('High');
+    expect(buildOrderAlerts([order], [event], new Date('2026-12-09'))[0].urgency).toBe('High');
+  });
+  it('does not reuse an unrelated order ETA', () => {
+    const event = { meta: { message_type: 'in_transit', source: 'dhl', sent_at: '2026-12-01T10:00:00Z' }, data: { order_number: 'ORD-2026-999999', eta: '2026-12-09T10:00:00Z' } };
+    expect(buildOrderAlerts([order], [event], new Date('2026-12-01'))[0].urgency).toBe('Low');
+  });
+  it('removes an alert once its exception is closed', () => expect(buildOrderAlerts([{ ...order, open_exceptions: [] }], [])).toEqual([]));
+});
