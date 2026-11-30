@@ -8,6 +8,13 @@ export function calculateAvailableQuantity(quantityOnHand: number, quantityReser
   return Math.max(quantityOnHand - quantityReserved, 0);
 }
 
+// Quantity owned = all stock Gifts-4-U owns, wherever it is (WH-02, US-WH-03):
+// on hand in Middelburg + in transit from Hong Kong + ordered and still at the supplier in Hong Kong.
+// Reserved stock is still owned (it is on hand), so it is not subtracted here.
+export function calculateQuantityOwned(quantityOnHand: number, quantityInTransit: number, quantityHongKong: number): number {
+  return quantityOnHand + quantityInTransit + quantityHongKong;
+}
+
 // Shortfall = how many of the requested units are missing (WH-03, US-WH-04).
 // 0 when there is enough stock; never below 0, so a surplus is not reported as a negative shortfall.
 export function calculateShortfall(requestedQuantity: number, availableQuantity: number): number {

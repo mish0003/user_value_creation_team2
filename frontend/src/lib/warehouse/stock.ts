@@ -12,6 +12,7 @@ export type StockRow = {
 	available_quantity: number; // on hand − reserved
 	quantity_in_transit: number;
 	quantity_hong_kong: number;
+	quantity_owned: number; // Middelburg + in transit + Hong Kong (US-WH-03)
 	reorder_point: number;
 	reorder_quantity: number;
 	below_reorder_point: boolean;

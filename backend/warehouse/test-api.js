@@ -88,6 +88,14 @@ const tests = [
       && typeof row.below_reorder_point === 'boolean'),
   },
   {
+    // US-WH-03: total owned = Middelburg + in transit + Hong Kong; available is separate and excludes reserved
+    name: 'Total owned is the three locations added up', expect: 200,
+    fn: () => request('GET', '/api/stock'),
+    check: (res) => res.data.data.stock.every((row) =>
+      row.quantity_owned === row.quantity_on_hand + row.quantity_in_transit + row.quantity_hong_kong
+      && row.available_quantity === Math.max(row.quantity_on_hand - row.quantity_reserved, 0)),
+  },
+  {
     // US-WH-02 / WH-01: every SKU is SKU + 2-digit product number + size letter + colour letter, e.g. SKU02LW
     name: 'Every SKU follows the SKU format', expect: 200,
     fn: () => request('GET', '/api/stock'),

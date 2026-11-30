@@ -10,10 +10,11 @@ export interface ProductSummary {
 
 // One row of the stock overview on the warehouse page (GET /api/stock, our own endpoint)
 export interface StockRow extends ProductSummary {
-  quantity_on_hand: number;
+  quantity_on_hand: number; // in the Middelburg warehouse
   quantity_reserved: number;
-  quantity_in_transit: number;
-  quantity_hong_kong: number;
+  quantity_in_transit: number; // dispatched by Hong Kong, not yet received
+  quantity_hong_kong: number; // ordered, still at the supplier
+  quantity_owned: number; // on hand + in transit + Hong Kong (US-WH-03)
   reorder_point: number;
   reorder_quantity: number;
   below_reorder_point: boolean;

@@ -43,7 +43,7 @@ All paths start with `/api`. Requests and answers use the `meta` / `data` format
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/api/stock` | Full stock picture: on hand, reserved, available, in transit, in Hong Kong, re-order point, on the product list or not |
+| GET | `/api/stock` | Full stock picture: stock per location (Middelburg, in transit, Hong Kong), total owned (US-WH-03), reserved, available, re-order point, on the product list or not |
 | GET | `/api/reservations` | All reservations (without `order_number`) |
 | POST | `/api/orders/{order_number}/sent-to-print` | The *Sent to print* button (T17, WH-09, US-WH-10); the page asks to confirm the pick first |
 | GET | `/health` | Health check |
@@ -132,7 +132,7 @@ Three tables from the warehouse ERD (`products/ERD/entity-relationship-diagram-w
 | `reservations` | One row per reserved order line: `reservation_ref` (unique), `order_number` + `line_number` (unique together), `stock_id`, `quantity`, `status` (`reserved`, `picked`, `released`) |
 | `stock_movements` | Every change to the stock on hand: `movement_type` (`RECEIPT`, `SHIPMENT`, `ADJUSTMENT`, `RETURN`), `quantity_change`, `order_number`, `operator_id` |
 
-Available to promise = `quantity_on_hand − quantity_reserved`. It is calculated, not stored.
+Available to promise = `quantity_on_hand − quantity_reserved`. Quantity owned = `quantity_on_hand + quantity_in_transit + quantity_hong_kong` (WH-02, US-WH-03). Both are calculated, not stored.
 
 `ReplenishmentOrders`, `ReplenishmentOrderLines` and `WarehouseAlerts` from the ERD are added with the re-order and alert features.
 
@@ -221,7 +221,7 @@ npm run prisma:studio    # Look at the database in the browser
 
 - `sku.test.ts` – business rule: the SKU format, e.g. SKU02LW (WH-01, US-WH-02)
 - `productList.test.ts` – business rule: only SKUs on the client's fixed product list reach the web shop (US-WH-12)
-- `stock.test.ts` – business rules: available to promise, shortfall (US-WH-04), re-order point, shortages per SKU (the same SKU on two lines is added together)
+- `stock.test.ts` – business rules: available to promise, quantity owned (US-WH-03), shortfall (US-WH-04), re-order point, shortages per SKU (the same SKU on two lines is added together)
 - `reservationRules.test.ts` – the `RES-000001` and `ORD-2026-000123` formats
 - `ReservationService.test.ts` – reserve all lines or none, duplicate order, unknown SKU, release, *Sent to print* (stock movement, both partners told, a partner that is down)
 - `partnerClients.test.ts` – the messages to printing and the control tower, and their errors
@@ -230,7 +230,7 @@ npm run prisma:studio    # Look at the database in the browser
 
 The tests replace the database and the partners with fakes, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
-`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
+`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-03 it checks that total owned is the three locations added up. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
 
 ## Environment variables
 

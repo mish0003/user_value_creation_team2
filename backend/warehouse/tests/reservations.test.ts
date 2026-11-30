@@ -75,7 +75,7 @@ describe('GET /api/stock', () => {
     expect(body.meta.message_type).toBe('stock_list');
     expect(body.data.stock[0]).toMatchObject({
       sku: 'SKU02LW', quantity_on_hand: 40, quantity_reserved: 2, available_quantity: 38,
-      quantity_hong_kong: 200, reorder_point: 20, below_reorder_point: false, on_product_list: true,
+      quantity_in_transit: 0, quantity_hong_kong: 200, quantity_owned: 240, reorder_point: 20, below_reorder_point: false, on_product_list: true,
     });
     expect(body.data.stock[1]).toMatchObject({ sku: 'SKU03MP', available_quantity: 8, below_reorder_point: true });
   });

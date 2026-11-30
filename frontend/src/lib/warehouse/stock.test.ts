@@ -177,7 +177,7 @@ describe('stockStatusLabel', () => {
 	const row: StockRow = {
 		sku: 'SKU03MP', name: 'T-shirt', size: 'M', colour: 'Pink', unit_price_cents: 1795,
 		quantity_on_hand: 8, quantity_reserved: 0, available_quantity: 8, quantity_in_transit: 50,
-		quantity_hong_kong: 0, reorder_point: 15, reorder_quantity: 50, below_reorder_point: true,
+		quantity_hong_kong: 0, quantity_owned: 58, reorder_point: 15, reorder_quantity: 50, below_reorder_point: true,
 		on_product_list: true, updated_at: '2026-11-30T10:00:00.000Z'
 	};
 
