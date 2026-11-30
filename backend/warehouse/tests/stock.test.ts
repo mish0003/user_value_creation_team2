@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateAvailableQuantity, calculateShortfall, findShortages, isBelowReorderPoint } from '../src/lib/stock.js';
+import { calculateAvailableQuantity, calculateQuantityOwned, calculateShortfall, findShortages, isBelowReorderPoint } from '../src/lib/stock.js';
 
 // Business rule: available to promise = quantity on hand − quantity reserved (warehouse ERD)
 describe('calculateAvailableQuantity', () => {
@@ -17,6 +17,21 @@ describe('calculateAvailableQuantity', () => {
 
   it('never returns less than 0', () => {
     expect(calculateAvailableQuantity(3, 5)).toBe(0);
+  });
+});
+
+// Business rule: quantity owned = Middelburg + in transit + Hong Kong (WH-02, US-WH-03)
+describe('calculateQuantityOwned', () => {
+  it('adds the three locations together', () => {
+    expect(calculateQuantityOwned(40, 50, 200)).toBe(290);
+  });
+
+  it('is the stock on hand when nothing is on its way', () => {
+    expect(calculateQuantityOwned(25, 0, 0)).toBe(25);
+  });
+
+  it('counts stock that is only at the supplier', () => {
+    expect(calculateQuantityOwned(0, 0, 150)).toBe(150);
   });
 });
 

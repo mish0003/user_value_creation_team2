@@ -4,7 +4,7 @@ import { inventoryService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
-import { calculateAvailableQuantity, calculateShortfall, isBelowReorderPoint } from '../lib/stock.js';
+import { calculateAvailableQuantity, calculateQuantityOwned, calculateShortfall, isBelowReorderPoint } from '../lib/stock.js';
 import { isOnProductList } from '../lib/productList.js';
 import { isValidSku, SKU_FORMAT_MESSAGE } from '../lib/sku.js';
 import { toProductSummary } from './products.js';
@@ -34,6 +34,7 @@ function toStockRow(product: Parameters<typeof toProductSummary>[0] & {
     quantity_reserved: product.quantityReserved,
     quantity_in_transit: product.quantityInTransit,
     quantity_hong_kong: product.quantityHongKong,
+    quantity_owned: calculateQuantityOwned(product.quantityOnHand, product.quantityInTransit, product.quantityHongKong),
     reorder_point: product.reorderPoint,
     reorder_quantity: product.reorderQuantity,
     below_reorder_point: isBelowReorderPoint(summary.available_quantity, product.reorderPoint),

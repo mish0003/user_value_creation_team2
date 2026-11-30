@@ -83,7 +83,7 @@
 
 <main>
 	<h1>Warehouse (Middelburg)</h1>
-	<p>Stock per SKU and the orders that have stock reserved. Available = on hand − reserved.</p>
+	<p>Stock per SKU and where it is, and the orders that have stock reserved.</p>
 
 	{#if outcome}
 		<p class="outcome {outcome.kind}">{outcome.message}</p>
@@ -101,19 +101,24 @@
 			<table>
 				<thead>
 					<tr>
-						<th>SKU</th>
-						<th>Product</th>
-						<th>Size</th>
-						<th>Colour</th>
-						<th>Price</th>
-						<th class="number">On hand</th>
+						<th rowspan="2">SKU</th>
+						<th rowspan="2">Product</th>
+						<th rowspan="2">Size</th>
+						<th rowspan="2">Colour</th>
+						<th rowspan="2">Price</th>
+						<th colspan="4" class="group">Where the stock is (US-WH-03)</th>
+						<th colspan="2" class="group">Available to sell</th>
+						<th rowspan="2" class="number">Re-order point</th>
+						<th rowspan="2">Status</th>
+						<th rowspan="2">On product list</th>
+					</tr>
+					<tr>
+						<th class="number">Middelburg</th>
+						<th class="number">In transit</th>
+						<th class="number">Hong Kong</th>
+						<th class="number">Total owned</th>
 						<th class="number">Reserved</th>
 						<th class="number">Available</th>
-						<th class="number">In transit</th>
-						<th class="number">In Hong Kong</th>
-						<th class="number">Re-order point</th>
-						<th>Status</th>
-						<th>On product list</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -125,10 +130,11 @@
 							<td>{row.colour ?? '-'}</td>
 							<td>{formatPrice(row.unit_price_cents)}</td>
 							<td class="number">{row.quantity_on_hand}</td>
-							<td class="number">{row.quantity_reserved}</td>
-							<td class="number"><strong>{row.available_quantity}</strong></td>
 							<td class="number">{row.quantity_in_transit}</td>
 							<td class="number">{row.quantity_hong_kong}</td>
+							<td class="number"><strong>{row.quantity_owned}</strong></td>
+							<td class="number">{row.quantity_reserved}</td>
+							<td class="number"><strong>{row.available_quantity}</strong></td>
 							<td class="number">{row.reorder_point}</td>
 							<td>
 								{#if row.below_reorder_point}
@@ -140,7 +146,10 @@
 					{/each}
 				</tbody>
 			</table>
-			<p class="hint">SKUs whose available stock is below the re-order point are marked 'Below reorder point'.</p>
+			<p class="hint">
+				Total owned = Middelburg + in transit + Hong Kong. Available = Middelburg − reserved; stock in transit or in Hong
+				Kong cannot be sold yet. SKUs whose available stock is below the re-order point are marked 'Below reorder point'.
+			</p>
 		{/if}
 
 		<h2>Orders with reserved stock</h2>
@@ -223,6 +232,11 @@
 
 	.number {
 		text-align: right;
+	}
+
+	th.group {
+		text-align: center;
+		border-bottom: 1px solid #999;
 	}
 
 	.line {
