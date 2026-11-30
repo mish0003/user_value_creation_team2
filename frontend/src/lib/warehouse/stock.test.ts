@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { canSendToPrint, formatPrice, groupByOrder, orderStatus, type Reservation } from './stock.js';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { canRelease, canSendToPrint, formatPrice, groupByOrder, orderStatus, releaseReservation, type Reservation } from './stock.js';
 
 // One reserved order line; only the fields that matter change per test
 function line(orderNumber: string, lineNumber: number, status: string): Reservation {
@@ -55,5 +55,46 @@ describe('canSendToPrint and orderStatus', () => {
 describe('formatPrice', () => {
 	it('turns whole cents into euros', () => {
 		expect(formatPrice(1295)).toMatch(/12,95/);
+	});
+});
+
+// US-WH-06: only a line that is still reserved can be released
+describe('canRelease', () => {
+	it('allows releasing a reserved line', () => {
+		expect(canRelease(line('ORD-2026-000101', 1, 'reserved'))).toBe(true);
+	});
+
+	it('does not allow releasing a picked line, because its blanks already left', () => {
+		expect(canRelease(line('ORD-2026-000102', 1, 'picked'))).toBe(false);
+	});
+
+	it('does not allow releasing a line twice', () => {
+		expect(canRelease(line('ORD-2026-000104', 1, 'released'))).toBe(false);
+	});
+});
+
+describe('releaseReservation', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('releases the line with its reservation reference and reports success', async () => {
+		const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+		vi.stubGlobal('fetch', fetchMock);
+
+		const outcome = await releaseReservation({ ...line('ORD-2026-000101', 1, 'reserved'), quantity: 2 });
+
+		expect(fetchMock.mock.calls[0][0]).toMatch(/\/warehouse\/api\/reservations\/RES-000001$/);
+		expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
+		expect(outcome).toEqual({ kind: 'success', message: 'RES-000001 released: 2 × SKU02LW is available again.' });
+	});
+
+	it('shows the warehouse error message when the release is refused', async () => {
+		const answer = { error: { code: 'INVALID_STATUS', message: 'Reservation RES-000001 has status picked' } };
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(answer), { status: 409 })));
+
+		const outcome = await releaseReservation(line('ORD-2026-000102', 1, 'reserved'));
+
+		expect(outcome).toEqual({ kind: 'error', message: 'Reservation RES-000001 has status picked' });
 	});
 });
