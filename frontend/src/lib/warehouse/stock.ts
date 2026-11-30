@@ -51,10 +51,10 @@ export async function loadStock(): Promise<StockRow[]> {
 	return body.data.stock;
 }
 
-// All reservations, grouped per order (newest order first)
+// All reservations, grouped per order, with the orders that still need to be picked first (US-WH-13)
 export async function loadOrders(): Promise<OrderReservations[]> {
 	const body = await api('/warehouse/api/reservations');
-	return groupByOrder(body.data.reservations);
+	return sortForPicking(groupByOrder(body.data.reservations));
 }
 
 // The label in the Status column of the stock overview (US-WH-02): low SKUs say 'Below reorder point'
@@ -91,6 +91,28 @@ export function pickConfirmationText(order: OrderReservations): string {
 		.map((line) => `${line.quantity} × ${line.sku}`)
 		.join(', ');
 	return `Confirm the pick for ${order.order_number}: ${lines} leave the warehouse for printing. This cannot be undone.`;
+}
+
+// Order of the "Orders with reserved stock" table (US-WH-13):
+// 1. orders still to pick (reserved), oldest first, so the order that waited longest is picked first;
+// 2. orders already sent to print (picked), newest first;
+// 3. released (cancelled) orders at the bottom, newest first.
+// Order numbers count up (ORD-2026-000101, -000102, ...), so a lower number is an older order.
+export function sortForPicking(orders: OrderReservations[]): OrderReservations[] {
+	const rank: Record<string, number> = { reserved: 0, picked: 1, released: 2 };
+	return [...orders].sort((a, b) => {
+		const statusA = orderStatus(a);
+		const statusB = orderStatus(b);
+		if (statusA !== statusB) return rank[statusA] - rank[statusB];
+		const oldestFirst = a.order_number.localeCompare(b.order_number);
+		return statusA === 'reserved' ? oldestFirst : -oldestFirst;
+	});
+}
+
+// The status text in the orders table, in the words a warehouse employee uses (US-WH-13)
+export function orderStatusLabel(order: OrderReservations): string {
+	const labels: Record<string, string> = { reserved: 'To pick', picked: 'Sent to print', released: 'Released' };
+	return labels[orderStatus(order)];
 }
 
 // Status of the whole order: reserved while a line still waits, otherwise picked or released
