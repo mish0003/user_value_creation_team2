@@ -115,7 +115,7 @@ Errors use `meta` + `error` instead of `data`:
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `VALIDATION_ERROR` | Missing or wrong field, e.g. a wrong order number, quantity 0, a line number twice, an unknown SKU in an order |
+| 400 | `VALIDATION_ERROR` | Missing or wrong field, e.g. a SKU that is not like SKU02LW, a wrong order number, quantity 0, a line number twice, an unknown SKU in an order |
 | 404 | `NOT_FOUND` | Unknown SKU, reservation or order |
 | 409 | `INSUFFICIENT_STOCK` | Not enough stock; `details` lists the shortage per SKU |
 | 409 | `DUPLICATE` | Order already reserved, or already sent to print |
@@ -171,6 +171,7 @@ src/
 │   ├── orderNumber.ts        # Business rule: ORD-2026-000123
 │   ├── reservations.ts       # Business rule: RES-000001
 │   ├── productList.ts        # Business rule: only SKUs on the fixed product list (US-WH-12)
+│   ├── sku.ts                # Business rule: SKU format SKU + product number + size + colour (US-WH-02)
 │   └── stock.ts              # Business rules: available to promise, shortfall, re-order point, shortages (no split orders)
 ├── middleware/
 │   ├── errorHandling.ts      # Turns errors into the contract error format
@@ -218,6 +219,7 @@ npm run prisma:studio    # Look at the database in the browser
 
 `npm test` runs the Vitest tests in `tests/`:
 
+- `sku.test.ts` – business rule: the SKU format, e.g. SKU02LW (WH-01, US-WH-02)
 - `productList.test.ts` – business rule: only SKUs on the client's fixed product list reach the web shop (US-WH-12)
 - `stock.test.ts` – business rules: available to promise, shortfall (US-WH-04), re-order point, shortages per SKU (the same SKU on two lines is added together)
 - `reservationRules.test.ts` – the `RES-000001` and `ORD-2026-000123` formats
@@ -228,7 +230,7 @@ npm run prisma:studio    # Look at the database in the browser
 
 The tests replace the database and the partners with fakes, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
-`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
+`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
 
 ## Environment variables
 

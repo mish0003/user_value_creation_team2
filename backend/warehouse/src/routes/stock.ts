@@ -6,6 +6,7 @@ import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
 import { calculateAvailableQuantity, calculateShortfall, isBelowReorderPoint } from '../lib/stock.js';
 import { isOnProductList } from '../lib/productList.js';
+import { isValidSku, SKU_FORMAT_MESSAGE } from '../lib/sku.js';
 import { toProductSummary } from './products.js';
 import type { StockRow } from '../types/index.js';
 
@@ -13,7 +14,7 @@ export const stockRouter = Router();
 
 // Query parameters arrive as text, so quantity is turned into a number first
 const availabilityQuerySchema = z.object({
-  sku: z.string().min(1),
+  sku: z.string().refine(isValidSku, SKU_FORMAT_MESSAGE), // WH-01: e.g. SKU02LW
   quantity: z.coerce.number().int().positive(),
 });
 

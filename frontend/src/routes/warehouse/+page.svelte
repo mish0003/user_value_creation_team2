@@ -9,6 +9,7 @@
 		canSendToPrint,
 		canRelease,
 		pickConfirmationText,
+		stockStatusLabel,
 		orderStatus,
 		formatPrice,
 		type StockRow,
@@ -111,6 +112,7 @@
 						<th class="number">In transit</th>
 						<th class="number">In Hong Kong</th>
 						<th class="number">Re-order point</th>
+						<th>Status</th>
 						<th>On product list</th>
 					</tr>
 				</thead>
@@ -127,13 +129,18 @@
 							<td class="number"><strong>{row.available_quantity}</strong></td>
 							<td class="number">{row.quantity_in_transit}</td>
 							<td class="number">{row.quantity_hong_kong}</td>
-							<td class="number">{row.reorder_point}{row.below_reorder_point ? ' (below)' : ''}</td>
+							<td class="number">{row.reorder_point}</td>
+							<td>
+								{#if row.below_reorder_point}
+									<span class="label-low">{stockStatusLabel(row)}</span>
+								{/if}
+							</td>
 							<td>{row.on_product_list ? 'Yes' : 'No – not sold in the web shop'}</td>
 						</tr>
 					{/each}
 				</tbody>
 			</table>
-			<p class="hint">Rows in red are below their re-order point.</p>
+			<p class="hint">SKUs whose available stock is below the re-order point are marked 'Below reorder point'.</p>
 		{/if}
 
 		<h2>Orders with reserved stock</h2>
@@ -233,6 +240,14 @@
 	.low {
 		color: #b00020;
 		font-weight: 600;
+	}
+
+	.label-low {
+		background: #fdecea;
+		color: #b00020;
+		border-radius: 4px;
+		padding: 0.1rem 0.4rem;
+		white-space: nowrap;
 	}
 
 	.hint {

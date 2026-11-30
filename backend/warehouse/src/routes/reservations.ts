@@ -5,6 +5,7 @@ import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
 import { isValidOrderNumber } from '../lib/orderNumber.js';
+import { isValidSku, SKU_FORMAT_MESSAGE } from '../lib/sku.js';
 import type { ReservationSummary } from '../types/index.js';
 
 export const reservationsRouter = Router();
@@ -17,7 +18,7 @@ const createReservationSchema = z.object({
     order_number: orderNumberSchema,
     lines: z.array(z.object({
       line_number: z.number().int().positive(),
-      sku: z.string().min(1),
+      sku: z.string().refine(isValidSku, SKU_FORMAT_MESSAGE), // WH-01: e.g. SKU02LW
       quantity: z.number().int().positive(), // at least 1
     })).min(1, 'an order needs at least one line'),
   }),

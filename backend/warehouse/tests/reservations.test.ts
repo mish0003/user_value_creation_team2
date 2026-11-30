@@ -118,6 +118,15 @@ describe('GET /api/stock/availability', () => {
     expect((await response.json()).error.code).toBe('VALIDATION_ERROR');
   });
 
+  it('returns 400 VALIDATION_ERROR for a SKU in the wrong format, without looking it up', async () => {
+    const response = await fetch(`${baseUrl}/api/stock/availability?sku=sku2lw&quantity=1`);
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.error.details[0].field).toBe('sku');
+    expect(inventoryService.getProductBySku).not.toHaveBeenCalled();
+  });
+
   it('returns 400 VALIDATION_ERROR when quantity is not a positive whole number', async () => {
     const response = await fetch(`${baseUrl}/api/stock/availability?sku=SKU02LW&quantity=0`);
     const body = await response.json();
@@ -183,6 +192,7 @@ describe('POST /api/reservations', () => {
     ['a wrong order number', { ...reservationRequest.data, order_number: '123' }],
     ['no lines', { ...reservationRequest.data, lines: [] }],
     ['a quantity of 0', { ...reservationRequest.data, lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 0 }] }],
+    ['a SKU in the wrong format', { ...reservationRequest.data, lines: [{ line_number: 1, sku: 'MUG-L-WHITE', quantity: 1 }] }],
     ['the same line number twice', {
       ...reservationRequest.data,
       lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 1 }, { line_number: 1, sku: 'SKU01MW', quantity: 1 }],

@@ -8,7 +8,9 @@ import {
 	pickConfirmationText,
 	releaseReservation,
 	sendToPrint,
-	type Reservation
+	stockStatusLabel,
+	type Reservation,
+	type StockRow
 } from './stock.js';
 
 // One reserved order line; only the fields that matter change per test
@@ -167,5 +169,23 @@ describe('sendToPrint', () => {
 		const outcome = await sendToPrint('ORD-2026-000102', '');
 
 		expect(outcome).toEqual({ kind: 'error', message: 'Order ORD-2026-000102 was already sent to print' });
+	});
+});
+
+// US-WH-02: SKUs below their reorder point are marked with the label 'Below reorder point'
+describe('stockStatusLabel', () => {
+	const row: StockRow = {
+		sku: 'SKU03MP', name: 'T-shirt', size: 'M', colour: 'Pink', unit_price_cents: 1795,
+		quantity_on_hand: 8, quantity_reserved: 0, available_quantity: 8, quantity_in_transit: 50,
+		quantity_hong_kong: 0, reorder_point: 15, reorder_quantity: 50, below_reorder_point: true,
+		on_product_list: true, updated_at: '2026-11-30T10:00:00.000Z'
+	};
+
+	it("says 'Below reorder point' for a SKU below its reorder point", () => {
+		expect(stockStatusLabel(row)).toBe('Below reorder point');
+	});
+
+	it('is empty for a SKU at or above its reorder point', () => {
+		expect(stockStatusLabel({ ...row, available_quantity: 15, below_reorder_point: false })).toBe('');
 	});
 });
