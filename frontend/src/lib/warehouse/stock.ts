@@ -56,6 +56,11 @@ export async function loadOrders(): Promise<OrderReservations[]> {
 	return groupByOrder(body.data.reservations);
 }
 
+// The label in the Status column of the stock overview (US-WH-02): low SKUs say 'Below reorder point'
+export function stockStatusLabel(row: StockRow): string {
+	return row.below_reorder_point ? 'Below reorder point' : '';
+}
+
 // Puts the lines of the same order together, keeping the order of the API
 export function groupByOrder(reservations: Reservation[]): OrderReservations[] {
 	const orders = new Map<string, Reservation[]>();

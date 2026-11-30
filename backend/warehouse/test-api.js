@@ -88,6 +88,18 @@ const tests = [
       && typeof row.below_reorder_point === 'boolean'),
   },
   {
+    // US-WH-02 / WH-01: every SKU is SKU + 2-digit product number + size letter + colour letter, e.g. SKU02LW
+    name: 'Every SKU follows the SKU format', expect: 200,
+    fn: () => request('GET', '/api/stock'),
+    check: (res) => res.data.data.stock.length > 0
+      && res.data.data.stock.every((row) => /^SKU\d{2}[A-Z][A-Z]$/.test(row.sku)),
+  },
+  {
+    name: 'Availability check with a badly formatted SKU', expect: 400,
+    fn: () => request('GET', '/api/stock/availability?sku=sku2lw&quantity=1'),
+    check: (res) => res.data.error.code === 'VALIDATION_ERROR',
+  },
+  {
     // US-WH-12: the web shop gets exactly the SKUs that are on the client's fixed product list
     name: 'Products are exactly the SKUs on the product list', expect: 200,
     fn: async () => {
