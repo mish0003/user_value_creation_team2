@@ -22,6 +22,9 @@ model Inventory {
   size              String? // null for products without a size
   colour            String? // null for products without a colour
   unitPriceCents    Int      @map("unit_price_cents") // whole euro cents, e.g. 1295 = €12.95
+  // On the client's fixed product list (WH-01, WH-13)? Only these SKUs are sold in the web shop and can be reserved.
+  // A new product starts off the list, so it never reaches the shop by accident.
+  onProductList     Boolean  @default(false) @map("on_product_list")
 
   // Stock per location (WH-02). Quantity owned = on hand + in transit + Hong Kong.
   quantityOnHand    Int      @default(0) @map("quantity_on_hand") // in the Middelburg warehouse

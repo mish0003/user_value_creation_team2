@@ -17,6 +17,7 @@ const fakeProduct = {
   size: 'L',
   colour: 'White',
   unitPriceCents: 1295,
+  onProductList: true,
   quantityOnHand: 40,
   quantityReserved: 8,
   quantityInTransit: 0,
@@ -74,6 +75,16 @@ describe('GET /api/products', () => {
     const body = await response.json();
 
     expect(body.data.products[0].available_quantity).toBe(0);
+  });
+
+  // US-WH-12: only SKUs from the client's fixed product list are returned
+  it('leaves out SKUs that are not on the product list', async () => {
+    getProducts.mockResolvedValue([fakeProduct, { ...fakeProduct, sku: 'SKU09XX', onProductList: false }]);
+
+    const response = await fetch(`${baseUrl}/api/products`);
+    const body = await response.json();
+
+    expect(body.data.products.map((product: { sku: string }) => product.sku)).toEqual(['SKU02LW']);
   });
 
   it('returns an empty list when the warehouse has no products', async () => {

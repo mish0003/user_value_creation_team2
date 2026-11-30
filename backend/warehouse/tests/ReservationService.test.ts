@@ -29,8 +29,8 @@ import { ReservationService } from '../src/services/ReservationService.js';
 const service = new ReservationService();
 
 // Mugs: 40 on hand, 34 reserved -> 6 available. Stuffed animals: 25 available.
-const mug = { id: 3, sku: 'SKU02LW', quantityOnHand: 40, quantityReserved: 34 };
-const animal = { id: 2, sku: 'SKU01MW', quantityOnHand: 25, quantityReserved: 0 };
+const mug = { id: 3, sku: 'SKU02LW', quantityOnHand: 40, quantityReserved: 34, onProductList: true };
+const animal = { id: 2, sku: 'SKU01MW', quantityOnHand: 25, quantityReserved: 0, onProductList: true };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -90,8 +90,25 @@ describe('reserveOrder', () => {
     await expect(call).rejects.toMatchObject({
       status: 400,
       code: 'VALIDATION_ERROR',
-      details: [{ field: 'data.lines.1.sku', message: 'Unknown SKU SKU99XX' }],
+      details: [{ field: 'data.lines.1.sku', message: 'SKU SKU99XX is not on the product list' }],
     });
+  });
+
+  // B4 / WH-01: a SKU that exists in the stock table but is not on the product list cannot be reserved
+  it('refuses a SKU that is not on the product list, and reserves nothing', async () => {
+    tx.inventory.findMany.mockResolvedValue([mug, { id: 9, sku: 'SKU09XX', quantityOnHand: 50, quantityReserved: 0, onProductList: false }]);
+
+    const call = service.reserveOrder('ORD-2026-000200', [
+      { line_number: 1, sku: 'SKU02LW', quantity: 1 },
+      { line_number: 2, sku: 'SKU09XX', quantity: 1 },
+    ]);
+
+    await expect(call).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      details: [{ field: 'data.lines.1.sku', message: 'SKU SKU09XX is not on the product list' }],
+    });
+    expect(tx.reservation.create).not.toHaveBeenCalled();
   });
 });
 

@@ -15,6 +15,7 @@ export type StockRow = {
 	reorder_point: number;
 	reorder_quantity: number;
 	below_reorder_point: boolean;
+	on_product_list: boolean; // false: the web shop does not show or sell this SKU
 	updated_at: string;
 };
 
