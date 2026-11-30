@@ -171,7 +171,7 @@ src/
 │   ├── orderNumber.ts        # Business rule: ORD-2026-000123
 │   ├── reservations.ts       # Business rule: RES-000001
 │   ├── productList.ts        # Business rule: only SKUs on the fixed product list (US-WH-12)
-│   └── stock.ts              # Business rules: available to promise, re-order point, shortages (no split orders)
+│   └── stock.ts              # Business rules: available to promise, shortfall, re-order point, shortages (no split orders)
 ├── middleware/
 │   ├── errorHandling.ts      # Turns errors into the contract error format
 │   └── requestLogger.ts      # Logs every request
@@ -219,7 +219,7 @@ npm run prisma:studio    # Look at the database in the browser
 `npm test` runs the Vitest tests in `tests/`:
 
 - `productList.test.ts` – business rule: only SKUs on the client's fixed product list reach the web shop (US-WH-12)
-- `stock.test.ts` – business rules: available to promise, re-order point, shortages per SKU (the same SKU on two lines is added together)
+- `stock.test.ts` – business rules: available to promise, shortfall (US-WH-04), re-order point, shortages per SKU (the same SKU on two lines is added together)
 - `reservationRules.test.ts` – the `RES-000001` and `ORD-2026-000123` formats
 - `ReservationService.test.ts` – reserve all lines or none, duplicate order, unknown SKU, release, *Sent to print* (stock movement, both partners told, a partner that is down)
 - `partnerClients.test.ts` – the messages to printing and the control tower, and their errors

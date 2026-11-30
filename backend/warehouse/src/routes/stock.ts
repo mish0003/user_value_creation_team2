@@ -4,7 +4,7 @@ import { inventoryService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
-import { calculateAvailableQuantity, isBelowReorderPoint } from '../lib/stock.js';
+import { calculateAvailableQuantity, calculateShortfall, isBelowReorderPoint } from '../lib/stock.js';
 import { isOnProductList } from '../lib/productList.js';
 import { toProductSummary } from './products.js';
 import type { StockRow } from '../types/index.js';
@@ -53,7 +53,8 @@ stockRouter.get('/', asyncHandler(async (_req, res) => {
   });
 }));
 
-// GET /api/stock/availability?sku=SKU02LW&quantity=5 – check availability, reserves nothing (WH-03, contracts.md 5.1)
+// GET /api/stock/availability?sku=SKU02LW&quantity=5 – check availability, reserves nothing (WH-03, US-WH-04, contracts.md 5.1).
+// It only reads the stock: nothing is reserved and no quantity changes.
 stockRouter.get('/availability', asyncHandler(async (req, res) => {
   const { sku, quantity } = availabilityQuerySchema.parse(req.query);
 
@@ -70,7 +71,7 @@ stockRouter.get('/availability', asyncHandler(async (req, res) => {
       sku,
       requested: quantity,
       available_quantity: available,
-      shortfall: Math.max(quantity - available, 0),
+      shortfall: calculateShortfall(quantity, available),
     },
   });
 }));

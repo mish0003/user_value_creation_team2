@@ -8,6 +8,12 @@ export function calculateAvailableQuantity(quantityOnHand: number, quantityReser
   return Math.max(quantityOnHand - quantityReserved, 0);
 }
 
+// Shortfall = how many of the requested units are missing (WH-03, US-WH-04).
+// 0 when there is enough stock; never below 0, so a surplus is not reported as a negative shortfall.
+export function calculateShortfall(requestedQuantity: number, availableQuantity: number): number {
+  return Math.max(requestedQuantity - availableQuantity, 0);
+}
+
 // A SKU needs re-ordering when its available stock is below the re-order point (WH-06)
 export function isBelowReorderPoint(availableQuantity: number, reorderPoint: number): boolean {
   return availableQuantity < reorderPoint;
