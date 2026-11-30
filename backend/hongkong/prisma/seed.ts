@@ -68,7 +68,7 @@ async function main() {
 
   await prisma.shipment.create({
     data: {
-      asnNumber: 'ASN-000044',
+      asnNumber: 'ASN-000001',
       purchaseOrderId: dispatched.id,
       eta: '2026-12-08',
       dispatchedAt: new Date('2026-11-23T09:00:00Z'),

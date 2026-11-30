@@ -16,6 +16,10 @@ export interface PurchaseOrderSummary {
   status: string;
   planned_dispatch_date: string;
   eta: string | null;
+  // ASN of the latest shipment; null while nothing is dispatched
+  asn_number: string | null;
+  // Whether the control tower received po_dispatched for the latest shipment; null while nothing is dispatched
+  dispatch_notice_sent: boolean | null;
   lines: PurchaseOrderLineSummary[];
   received_at: string;
   updated_at: string;

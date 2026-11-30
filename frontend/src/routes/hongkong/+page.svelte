@@ -1,11 +1,29 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { GATEWAY_URL } from '#lib/api.js';
-	import { loadPurchaseOrders, totalQuantity, type PurchaseOrder } from '#lib/hongkong/purchaseOrders.js';
+	import {
+		loadPurchaseOrders,
+		totalQuantity,
+		todayIsoDate,
+		isEtaAllowed,
+		canDispatch,
+		needsNoticeResend,
+		dispatchPurchaseOrder,
+		resendDispatchNotice,
+		type PurchaseOrder,
+		type DispatchOutcome
+	} from '#lib/hongkong/purchaseOrders.js';
 
 	let purchaseOrders = $state<PurchaseOrder[]>([]);
 	let isLoading = $state(true);
 	let errorMessage = $state('');
+
+	// The ETA typed in for each purchase order, by po_number
+	let etas = $state<Record<string, string>>({});
+	// The result of the last button click, shown above the table
+	let outcome = $state<DispatchOutcome | null>(null);
+	// The purchase order whose button is being processed, so it cannot be clicked twice
+	let busyPoNumber = $state<string | null>(null);
 
 	async function refreshPurchaseOrders() {
 		try {
@@ -19,6 +37,22 @@
 		}
 	}
 
+	// "Dispatch": saves the shipment and tells the control tower, then reloads the list
+	async function handleDispatch(purchaseOrder: PurchaseOrder) {
+		busyPoNumber = purchaseOrder.po_number;
+		outcome = await dispatchPurchaseOrder(purchaseOrder, etas[purchaseOrder.po_number]);
+		busyPoNumber = null;
+		await refreshPurchaseOrders();
+	}
+
+	// "Resend dispatch notice": only shown when the control tower did not receive po_dispatched (E3)
+	async function handleResend(purchaseOrder: PurchaseOrder) {
+		busyPoNumber = purchaseOrder.po_number;
+		outcome = await resendDispatchNotice(purchaseOrder);
+		busyPoNumber = null;
+		await refreshPurchaseOrders();
+	}
+
 	// Load the list when the page opens in the browser
 	onMount(refreshPurchaseOrders);
 </script>
@@ -29,7 +63,14 @@
 
 <main>
 	<h1>Hong Kong supplier – purchase orders</h1>
-	<p>Purchase orders from the Gifts-4-U warehouse, newest first.</p>
+	<p>
+		Purchase orders from the Gifts-4-U warehouse, newest first. To dispatch an order, fill in the ETA at the warehouse
+		and click Dispatch: the control tower is told right away.
+	</p>
+
+	{#if outcome}
+		<p class="outcome {outcome.kind}">{outcome.message}</p>
+	{/if}
 
 	{#if isLoading}
 		<p>Loading purchase orders…</p>
@@ -46,7 +87,9 @@
 					<th>Total</th>
 					<th>Planned dispatch</th>
 					<th>Status</th>
+					<th>ASN</th>
 					<th>ETA warehouse</th>
+					<th></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -61,7 +104,38 @@
 						<td>{totalQuantity(purchaseOrder)}</td>
 						<td>{purchaseOrder.planned_dispatch_date}</td>
 						<td><span class="status {purchaseOrder.status}">{purchaseOrder.status}</span></td>
-						<td>{purchaseOrder.eta ?? '-'}</td>
+						<td>{purchaseOrder.asn_number ?? '-'}</td>
+						<td>
+							{#if canDispatch(purchaseOrder)}
+								<input
+									type="date"
+									min={todayIsoDate()}
+									bind:value={etas[purchaseOrder.po_number]}
+									aria-label="ETA at the warehouse for {purchaseOrder.po_number}"
+								/>
+							{:else}
+								{purchaseOrder.eta ?? '-'}
+							{/if}
+						</td>
+						<td>
+							{#if canDispatch(purchaseOrder)}
+								<button
+									onclick={() => handleDispatch(purchaseOrder)}
+									disabled={busyPoNumber === purchaseOrder.po_number || !isEtaAllowed(etas[purchaseOrder.po_number] ?? '')}
+									title="Fill in an ETA that is not before today"
+								>
+									Dispatch
+								</button>
+							{:else if needsNoticeResend(purchaseOrder)}
+								<button
+									class="resend"
+									onclick={() => handleResend(purchaseOrder)}
+									disabled={busyPoNumber === purchaseOrder.po_number}
+								>
+									Resend dispatch notice
+								</button>
+							{/if}
+						</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -72,7 +146,7 @@
 <style>
 	main {
 		font-family: system-ui, sans-serif;
-		max-width: 1100px;
+		max-width: 1200px;
 		margin: 2rem auto;
 		padding: 0 1rem;
 	}
@@ -101,7 +175,30 @@
 		color: #1e6b34;
 	}
 
+	.outcome {
+		padding: 0.75rem 1rem;
+		border-radius: 4px;
+	}
+
+	.success {
+		background: #e6f4ea;
+		color: #1e6b34;
+	}
+
+	.warning {
+		background: #fff4e5;
+		color: #8a5300;
+	}
+
 	.error {
 		color: #b00020;
+	}
+
+	.outcome.error {
+		background: #fdecea;
+	}
+
+	button.resend {
+		background: #fff4e5;
 	}
 </style>
