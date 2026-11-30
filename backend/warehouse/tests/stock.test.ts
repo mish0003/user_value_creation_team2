@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateAvailableQuantity, findShortages, isBelowReorderPoint } from '../src/lib/stock.js';
+import { calculateAvailableQuantity, calculateShortfall, findShortages, isBelowReorderPoint } from '../src/lib/stock.js';
 
 // Business rule: available to promise = quantity on hand − quantity reserved (warehouse ERD)
 describe('calculateAvailableQuantity', () => {
@@ -17,6 +17,25 @@ describe('calculateAvailableQuantity', () => {
 
   it('never returns less than 0', () => {
     expect(calculateAvailableQuantity(3, 5)).toBe(0);
+  });
+});
+
+// Business rule: shortfall = requested − available, never below 0 (WH-03, US-WH-04)
+describe('calculateShortfall', () => {
+  it('is 0 when there is more than enough stock', () => {
+    expect(calculateShortfall(5, 38)).toBe(0);
+  });
+
+  it('is 0 when the stock is exactly enough', () => {
+    expect(calculateShortfall(38, 38)).toBe(0);
+  });
+
+  it('is the missing quantity when there is not enough stock', () => {
+    expect(calculateShortfall(40, 38)).toBe(2);
+  });
+
+  it('is the whole request when nothing is available', () => {
+    expect(calculateShortfall(3, 0)).toBe(3);
   });
 });
 

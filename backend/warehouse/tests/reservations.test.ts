@@ -100,6 +100,24 @@ describe('GET /api/stock/availability', () => {
     expect(reservationService.reserveOrder).not.toHaveBeenCalled();
   });
 
+  it('returns shortfall 0 when there is enough stock', async () => {
+    inventoryService.getProductBySku.mockResolvedValue(mug);
+
+    const body = await (await fetch(`${baseUrl}/api/stock/availability?sku=SKU02LW&quantity=5`)).json();
+
+    expect(body.data).toEqual({ sku: 'SKU02LW', requested: 5, available_quantity: 38, shortfall: 0 });
+  });
+
+  it.each([
+    ['without a quantity', 'sku=SKU02LW'],
+    ['without a SKU', 'quantity=1'],
+  ])('returns 400 VALIDATION_ERROR %s', async (_name, query) => {
+    const response = await fetch(`${baseUrl}/api/stock/availability?${query}`);
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe('VALIDATION_ERROR');
+  });
+
   it('returns 400 VALIDATION_ERROR when quantity is not a positive whole number', async () => {
     const response = await fetch(`${baseUrl}/api/stock/availability?sku=SKU02LW&quantity=0`);
     const body = await response.json();
