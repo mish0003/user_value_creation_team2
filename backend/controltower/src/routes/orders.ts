@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import type { Order } from '../generated/prisma/client.js';
 import { orderService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
@@ -31,5 +32,19 @@ ordersRouter.get('/', asyncHandler(async (_req, res) => {
   res.json({
     meta: createMeta('order_list'),
     data: { orders: orders.map(toOrderSummary) },
+  });
+}));
+
+// Existing contract endpoint for GetOrderStatus(orderId), including completed orders.
+ordersRouter.get('/:orderNumber', asyncHandler(async (req, res) => {
+  const orderNumber = z.string().regex(/^ORD-\d{4}-\d{6}$/, 'must look like ORD-2026-000123').parse(req.params.orderNumber);
+  const result = await orderService.getOrderStatus(orderNumber);
+  if (!result) {
+    res.status(404).json({ meta: createMeta('error'), error: { code: 'NOT_FOUND', message: 'Order not found', details: [] } });
+    return;
+  }
+  res.json({
+    meta: createMeta('order_status'),
+    data: { ...toOrderSummary(result.order), last_event: result.lastEvent, eta: result.eta },
   });
 }));

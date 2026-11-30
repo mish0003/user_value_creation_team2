@@ -81,7 +81,7 @@
         <tbody>
           {#each orders as order (order.order_number)}
             <tr class:failed-row={order.open_exceptions.includes('failed_delivery')}>
-              <th scope="row">{order.order_number}</th>
+              <th scope="row"><a href={`/controltower/orders/${encodeURIComponent(order.order_number)}`}>{order.order_number}</a></th>
               <td>{order.customer_type}</td>
               <td>{label(order.status)}</td>
               <td class:exception={order.open_exceptions.length > 0}>{order.open_exceptions.map(label).join(', ') || 'None'}</td>

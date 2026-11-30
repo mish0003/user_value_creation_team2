@@ -30,7 +30,7 @@ The dashboard is part of the team's shared SvelteKit app. It uses the existing `
 
 The `Order` model uses camelCase Prisma fields mapped to snake_case SQLite columns. The route maps Prisma rows to the contract response. The dashboard loads on entry, refreshes every three seconds and supports manual refresh, empty and unavailable states.
 
-Status updates remain partner-driven: the `orders` table is filled only by `POST /api/events`. The order-detail endpoint (`GET /api/orders/{order_number}`) is not built yet. Coordinate future schema changes with event ingestion so both use the same projection.
+Status updates remain partner-driven: the `orders` table is filled only by `POST /api/events`. The order-detail endpoint (`GET /api/orders/{order_number}`) implements GetOrderStatus(orderId), including completed orders, all open exceptions, the last event by partner timestamp and the latest delivery ETA. Unknown orders return 404 NOT_FOUND; malformed identifiers return 400 VALIDATION_ERROR. Seeded orders without events have last_event: null. Open an order number from the dashboard to view its details. Coordinate future schema changes with event ingestion so both use the same projection.
 
 ## Receiving events
 
