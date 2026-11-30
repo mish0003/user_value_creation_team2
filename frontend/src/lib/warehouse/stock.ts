@@ -78,6 +78,15 @@ export function canRelease(line: Reservation): boolean {
 	return line.status === 'reserved';
 }
 
+// The question asked before "Sent to print" (US-WH-10): lists the reserved lines whose blanks will leave the warehouse
+export function pickConfirmationText(order: OrderReservations): string {
+	const lines = order.lines
+		.filter((line) => line.status === 'reserved')
+		.map((line) => `${line.quantity} × ${line.sku}`)
+		.join(', ');
+	return `Confirm the pick for ${order.order_number}: ${lines} leave the warehouse for printing. This cannot be undone.`;
+}
+
 // Status of the whole order: reserved while a line still waits, otherwise picked or released
 export function orderStatus(order: OrderReservations): string {
 	if (canSendToPrint(order)) return 'reserved';

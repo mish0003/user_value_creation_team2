@@ -1,5 +1,15 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { canRelease, canSendToPrint, formatPrice, groupByOrder, orderStatus, releaseReservation, type Reservation } from './stock.js';
+import {
+	canRelease,
+	canSendToPrint,
+	formatPrice,
+	groupByOrder,
+	orderStatus,
+	pickConfirmationText,
+	releaseReservation,
+	sendToPrint,
+	type Reservation
+} from './stock.js';
 
 // One reserved order line; only the fields that matter change per test
 function line(orderNumber: string, lineNumber: number, status: string): Reservation {
@@ -96,5 +106,66 @@ describe('releaseReservation', () => {
 		const outcome = await releaseReservation(line('ORD-2026-000102', 1, 'reserved'));
 
 		expect(outcome).toEqual({ kind: 'error', message: 'Reservation RES-000001 has status picked' });
+	});
+});
+
+// US-WH-10: the pick is confirmed before the blanks leave the warehouse
+describe('pickConfirmationText', () => {
+	it('names the order and only the lines that are still reserved', () => {
+		const [order] = groupByOrder([
+			{ ...line('ORD-2026-000101', 1, 'reserved'), quantity: 2 },
+			{ ...line('ORD-2026-000101', 2, 'released'), sku: 'SKU01SB' }
+		]);
+
+		expect(pickConfirmationText(order)).toBe(
+			'Confirm the pick for ORD-2026-000101: 2 × SKU02LW leave the warehouse for printing. This cannot be undone.'
+		);
+	});
+});
+
+describe('sendToPrint', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	function answer(status: number, body: object) {
+		const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
+		vi.stubGlobal('fetch', fetchMock);
+		return fetchMock;
+	}
+
+	it('posts the pick with the operator name and reports success when both partners were told', async () => {
+		const fetchMock = answer(200, { data: { warning: null } });
+
+		const outcome = await sendToPrint('ORD-2026-000101', '  Jan de Vries ');
+
+		expect(fetchMock.mock.calls[0][0]).toMatch(/\/warehouse\/api\/orders\/ORD-2026-000101\/sent-to-print$/);
+		expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+		expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ data: { operator_id: 'Jan de Vries' } });
+		expect(outcome.kind).toBe('success');
+	});
+
+	it('sends no operator name when the name field is empty', async () => {
+		const fetchMock = answer(200, { data: { warning: null } });
+
+		await sendToPrint('ORD-2026-000101', '   ');
+
+		expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ data: {} });
+	});
+
+	it('shows a warning when the blanks are picked but a partner could not be told', async () => {
+		answer(200, { data: { warning: 'Blanks picked, but printing was not told (404 Not Found)' } });
+
+		const outcome = await sendToPrint('ORD-2026-000101', '');
+
+		expect(outcome).toEqual({ kind: 'warning', message: 'Blanks picked, but printing was not told (404 Not Found)' });
+	});
+
+	it('shows the warehouse error when the pick is refused', async () => {
+		answer(409, { error: { code: 'DUPLICATE', message: 'Order ORD-2026-000102 was already sent to print' } });
+
+		const outcome = await sendToPrint('ORD-2026-000102', '');
+
+		expect(outcome).toEqual({ kind: 'error', message: 'Order ORD-2026-000102 was already sent to print' });
 	});
 });

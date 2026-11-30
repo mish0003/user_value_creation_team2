@@ -8,6 +8,7 @@
 		releaseReservation,
 		canSendToPrint,
 		canRelease,
+		pickConfirmationText,
 		orderStatus,
 		formatPrice,
 		type StockRow,
@@ -42,10 +43,13 @@
 		}
 	}
 
-	// "Sent to print": picks the blanks, tells printing and the control tower, then reloads both tables
-	async function handleSendToPrint(orderNumber: string) {
-		busyOrderNumber = orderNumber;
-		outcome = await sendToPrint(orderNumber, operatorName);
+	// "Sent to print" (US-WH-10): asks to confirm the pick, then picks the blanks, tells printing and the control tower,
+	// and reloads both tables, so the lower stock shows right away
+	async function handleSendToPrint(order: OrderReservations) {
+		if (!confirm(pickConfirmationText(order))) return;
+
+		busyOrderNumber = order.order_number;
+		outcome = await sendToPrint(order.order_number, operatorName);
 		busyOrderNumber = null;
 		await refresh();
 	}
@@ -174,7 +178,7 @@
 							<td>
 								{#if canSendToPrint(order)}
 									<button
-										onclick={() => handleSendToPrint(order.order_number)}
+										onclick={() => handleSendToPrint(order)}
 										disabled={busyOrderNumber === order.order_number}
 									>
 										Sent to print
