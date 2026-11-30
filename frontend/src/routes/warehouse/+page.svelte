@@ -5,11 +5,14 @@
 		loadStock,
 		loadOrders,
 		sendToPrint,
+		releaseReservation,
 		canSendToPrint,
+		canRelease,
 		orderStatus,
 		formatPrice,
 		type StockRow,
 		type OrderReservations,
+		type Reservation,
 		type SentToPrintOutcome
 	} from '#lib/warehouse/stock.js';
 
@@ -24,6 +27,8 @@
 	let outcome = $state<SentToPrintOutcome | null>(null);
 	// The order whose button is being processed, so it cannot be clicked twice
 	let busyOrderNumber = $state<string | null>(null);
+	// The reservation line whose Release button is being processed
+	let busyReservationRef = $state<string | null>(null);
 
 	async function refresh() {
 		try {
@@ -42,6 +47,20 @@
 		busyOrderNumber = orderNumber;
 		outcome = await sendToPrint(orderNumber, operatorName);
 		busyOrderNumber = null;
+		await refresh();
+	}
+
+	// "Release" (US-WH-06): gives the stock of one reserved line back, then reloads both tables,
+	// so the higher available stock shows right away. Asks first, because it cannot be undone.
+	async function handleRelease(line: Reservation) {
+		const confirmed = confirm(
+			`Release ${line.reservation_ref} (${line.quantity} × ${line.sku} for ${line.order_number})? The stock becomes available for other orders again.`
+		);
+		if (!confirmed) return;
+
+		busyReservationRef = line.reservation_ref;
+		outcome = await releaseReservation(line);
+		busyReservationRef = null;
 		await refresh();
 	}
 
@@ -137,7 +156,18 @@
 							<td>{order.order_number}</td>
 							<td>
 								{#each order.lines as line (line.reservation_ref)}
-									<div>{line.line_number}. {line.sku} × {line.quantity} <small>({line.reservation_ref}, {line.status})</small></div>
+									<div class="line">
+										{line.line_number}. {line.sku} × {line.quantity} <small>({line.reservation_ref}, {line.status})</small>
+										{#if canRelease(line)}
+											<button
+												class="release"
+												onclick={() => handleRelease(line)}
+												disabled={busyReservationRef === line.reservation_ref}
+											>
+												Release
+											</button>
+										{/if}
+									</div>
 								{/each}
 							</td>
 							<td>{orderStatus(order)}</td>
@@ -182,6 +212,18 @@
 
 	.number {
 		text-align: right;
+	}
+
+	.line {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin-bottom: 0.25rem;
+	}
+
+	button.release {
+		font-size: 0.8rem;
+		padding: 0.1rem 0.5rem;
 	}
 
 	.low {

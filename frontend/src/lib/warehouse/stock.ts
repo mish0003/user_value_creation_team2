@@ -36,11 +36,13 @@ export type OrderReservations = {
 	lines: Reservation[];
 };
 
-// What the page shows after the "Sent to print" button
+// What the page shows after the "Sent to print" or "Release" button
 export type SentToPrintOutcome = {
 	kind: 'success' | 'warning' | 'error';
 	message: string;
 };
+
+export type ReleaseOutcome = SentToPrintOutcome;
 
 // The full stock picture. Goes through the API gateway: /warehouse/... -> warehouse service.
 export async function loadStock(): Promise<StockRow[]> {
@@ -69,6 +71,11 @@ export function groupByOrder(reservations: Reservation[]): OrderReservations[] {
 // The button is only useful while at least one line of the order is still reserved
 export function canSendToPrint(order: OrderReservations): boolean {
 	return order.lines.some((line) => line.status === 'reserved');
+}
+
+// Only a line that is still reserved can be released; picked blanks have already left for printing (US-WH-06)
+export function canRelease(line: Reservation): boolean {
+	return line.status === 'reserved';
 }
 
 // Status of the whole order: reserved while a line still waits, otherwise picked or released
@@ -107,5 +114,26 @@ export async function sendToPrint(orderNumber: string, operatorName: string): Pr
 	return {
 		kind: 'success',
 		message: `Order ${orderNumber} sent to print: printing and the control tower are told.`,
+	};
+}
+
+// The "Release" button (US-WH-06): gives the stock of one reserved line back, e.g. when an order is cancelled.
+// Uses the reservation reference (DELETE /api/reservations/{reservation_ref}, contracts.md section 5.1).
+// We use fetch here instead of api(), because we need the error message from the answer body.
+export async function releaseReservation(line: Reservation): Promise<ReleaseOutcome> {
+	const response = await fetch(`${GATEWAY_URL}/warehouse/api/reservations/${line.reservation_ref}`, {
+		method: 'DELETE',
+	});
+
+	if (!response.ok) {
+		// e.g. 409 INVALID_STATUS (already sent to print) or 404 NOT_FOUND
+		const body = await response.json().catch(() => null);
+		const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
+		return { kind: 'error', message };
+	}
+
+	return {
+		kind: 'success',
+		message: `${line.reservation_ref} released: ${line.quantity} × ${line.sku} is available again.`,
 	};
 }
