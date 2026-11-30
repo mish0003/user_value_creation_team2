@@ -63,6 +63,18 @@ const tests = [
       && typeof row.below_reorder_point === 'boolean'),
   },
   {
+    // US-WH-12: the web shop gets exactly the SKUs that are on the client's fixed product list
+    name: 'Products are exactly the SKUs on the product list', expect: 200,
+    fn: async () => {
+      const stock = await request('GET', '/api/stock');
+      const products = await request('GET', '/api/products');
+      const listed = stock.data.data.stock.filter((row) => row.on_product_list).map((row) => row.sku).sort();
+      const shown = products.data.data.products.map((product) => product.sku).sort();
+      return { status: products.status, data: { listed, shown } };
+    },
+    check: (res) => JSON.stringify(res.data.listed) === JSON.stringify(res.data.shown),
+  },
+  {
     name: 'Availability check for 1 mug', expect: 200,
     fn: () => request('GET', '/api/stock/availability?sku=SKU02LW&quantity=1'),
     check: (res) => res.data.data.sku === 'SKU02LW' && res.data.data.requested === 1,

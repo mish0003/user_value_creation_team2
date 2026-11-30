@@ -3,6 +3,7 @@ import { inventoryService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { calculateAvailableQuantity } from '../lib/stock.js';
+import { onlyProductList } from '../lib/productList.js';
 import type { ProductSummary } from '../types/index.js';
 
 export const productsRouter = Router();
@@ -27,12 +28,13 @@ export function toProductSummary(product: {
   };
 }
 
-// GET /api/products – product list for the web shop (WH-13)
+// GET /api/products – product list for the web shop (WH-13, US-WH-12).
+// Only SKUs on the client's fixed product list are returned, so the shop never shows a product that is not sold.
 productsRouter.get('/', asyncHandler(async (_req, res) => {
   const products = await inventoryService.getProducts();
 
   res.json({
     meta: createMeta('product_list'),
-    data: { products: products.map(toProductSummary) },
+    data: { products: onlyProductList(products).map(toProductSummary) },
   });
 }));

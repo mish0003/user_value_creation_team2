@@ -88,6 +88,7 @@
 						<th class="number">In transit</th>
 						<th class="number">In Hong Kong</th>
 						<th class="number">Re-order point</th>
+						<th>On product list</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -104,6 +105,7 @@
 							<td class="number">{row.quantity_in_transit}</td>
 							<td class="number">{row.quantity_hong_kong}</td>
 							<td class="number">{row.reorder_point}{row.below_reorder_point ? ' (below)' : ''}</td>
+							<td>{row.on_product_list ? 'Yes' : 'No – not sold in the web shop'}</td>
 						</tr>
 					{/each}
 				</tbody>

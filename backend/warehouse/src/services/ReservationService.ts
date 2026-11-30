@@ -2,6 +2,7 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { calculateAvailableQuantity, findShortages } from '../lib/stock.js';
 import { formatReservationRef } from '../lib/reservations.js';
+import { onlyProductList } from '../lib/productList.js';
 import { sendBlanksReady, sendSentToPrintEvent } from './partnerClients.js';
 
 export interface OrderLineInput {
@@ -45,9 +46,9 @@ export class ReservationService {
           throw new AppError(409, 'DUPLICATE', `Order ${orderNumber} already has reservations`);
         }
 
-        // Step 3: every SKU must exist in the warehouse
+        // Step 3: every SKU must exist and be on the client's fixed product list (B4, WH-01)
         const skus = [...new Set(lines.map((line) => line.sku))];
-        const products = await tx.inventory.findMany({ where: { sku: { in: skus } } });
+        const products = onlyProductList(await tx.inventory.findMany({ where: { sku: { in: skus } } }));
         const productBySku = new Map(products.map((product) => [product.sku, product]));
         const unknownLines = lines
           .map((line, index) => ({ line, index }))
@@ -56,8 +57,8 @@ export class ReservationService {
           throw new AppError(
             400,
             'VALIDATION_ERROR',
-            'One or more order lines have an unknown SKU',
-            unknownLines.map(({ line, index }) => ({ field: `data.lines.${index}.sku`, message: `Unknown SKU ${line.sku}` })),
+            'One or more order lines have a SKU that is not on the product list',
+            unknownLines.map(({ line, index }) => ({ field: `data.lines.${index}.sku`, message: `SKU ${line.sku} is not on the product list` })),
           );
         }
 

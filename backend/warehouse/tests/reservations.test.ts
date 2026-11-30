@@ -20,7 +20,7 @@ import { AppError } from '../src/lib/errors.js';
 
 // Rows shaped like the database returns them
 const mug = {
-  id: 3, sku: 'SKU02LW', productName: 'Mug', size: 'L', colour: 'White', unitPriceCents: 1295,
+  id: 3, sku: 'SKU02LW', productName: 'Mug', size: 'L', colour: 'White', unitPriceCents: 1295, onProductList: true,
   quantityOnHand: 40, quantityReserved: 2, quantityInTransit: 0, quantityHongKong: 200,
   reorderPoint: 20, reorderQuantity: 200, updatedAt: new Date('2026-11-29T10:00:00Z'),
 };
@@ -75,9 +75,16 @@ describe('GET /api/stock', () => {
     expect(body.meta.message_type).toBe('stock_list');
     expect(body.data.stock[0]).toMatchObject({
       sku: 'SKU02LW', quantity_on_hand: 40, quantity_reserved: 2, available_quantity: 38,
-      quantity_hong_kong: 200, reorder_point: 20, below_reorder_point: false,
+      quantity_hong_kong: 200, reorder_point: 20, below_reorder_point: false, on_product_list: true,
     });
     expect(body.data.stock[1]).toMatchObject({ sku: 'SKU03MP', available_quantity: 8, below_reorder_point: true });
+  });
+  it('shows SKUs that are not on the product list too, marked as such', async () => {
+    inventoryService.getProducts.mockResolvedValue([{ ...mug, sku: 'SKU09XX', onProductList: false }]);
+
+    const body = await (await fetch(`${baseUrl}/api/stock`)).json();
+
+    expect(body.data.stock[0]).toMatchObject({ sku: 'SKU09XX', on_product_list: false });
   });
 });
 
@@ -100,6 +107,15 @@ describe('GET /api/stock/availability', () => {
     expect(response.status).toBe(400);
     expect(body.error.code).toBe('VALIDATION_ERROR');
     expect(body.error.details[0].field).toBe('quantity');
+  });
+
+  it('returns 404 NOT_FOUND for a SKU that is not on the product list', async () => {
+    inventoryService.getProductBySku.mockResolvedValue({ ...mug, sku: 'SKU09XX', onProductList: false });
+
+    const response = await fetch(`${baseUrl}/api/stock/availability?sku=SKU09XX&quantity=1`);
+
+    expect(response.status).toBe(404);
+    expect((await response.json()).error.code).toBe('NOT_FOUND');
   });
 
   it('returns 404 NOT_FOUND for an unknown SKU', async () => {

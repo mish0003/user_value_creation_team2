@@ -18,6 +18,7 @@ async function main() {
 
   // SKU code: 2-digit product + size letter + colour letter (client brief), e.g. SKU02LW = Mug, large, white.
   // SKU02LW and SKU01MW are the SKUs ordered in the web shop seed (ORD-2026-000101..103).
+  // All four are on the client's fixed product list, so the web shop shows them (WH-13).
   await prisma.inventory.createMany({
     data: [
       {
@@ -26,6 +27,7 @@ async function main() {
         size: 'S',
         colour: 'Brown',
         unitPriceCents: 1495,
+        onProductList: true,
         quantityOnHand: 30,
         reorderPoint: 10,
         reorderQuantity: 100,
@@ -36,6 +38,7 @@ async function main() {
         size: 'M',
         colour: 'White',
         unitPriceCents: 1995,
+        onProductList: true,
         quantityOnHand: 25,
         reorderPoint: 10,
         reorderQuantity: 100,
@@ -47,6 +50,7 @@ async function main() {
         size: 'L',
         colour: 'White',
         unitPriceCents: 1295,
+        onProductList: true,
         quantityOnHand: 40,
         quantityReserved: 2,
         quantityHongKong: 200,
@@ -60,6 +64,7 @@ async function main() {
         size: 'M',
         colour: 'Pink',
         unitPriceCents: 1795,
+        onProductList: true,
         quantityOnHand: 8,
         quantityInTransit: 50,
         reorderPoint: 15,

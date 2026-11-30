@@ -33,8 +33,8 @@ All paths start with `/api`. Requests and answers use the `meta` / `data` format
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/api/products` | Product list with the available quantity per SKU (WH-13) |
-| GET | `/api/stock/availability?sku=SKU02LW&quantity=5` | Check availability; reserves nothing (WH-03) |
+| GET | `/api/products` | Product list with the available quantity per SKU; only SKUs on the client's fixed product list (WH-13, US-WH-12) |
+| GET | `/api/stock/availability?sku=SKU02LW&quantity=5` | Check availability; reserves nothing; `404` for a SKU that is not on the product list (WH-03) |
 | POST | `/api/reservations` | Reserve stock for an order: all lines together, or none (WH-04) |
 | DELETE | `/api/reservations/{reservation_ref}` | Release a reservation; `204` without a body (WH-04) |
 | GET | `/api/reservations?order_number=ORD-2026-000123` | Reservation status of an order (WH-15) |
@@ -43,10 +43,20 @@ All paths start with `/api`. Requests and answers use the `meta` / `data` format
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/api/stock` | Full stock picture: on hand, reserved, available, in transit, in Hong Kong, re-order point |
+| GET | `/api/stock` | Full stock picture: on hand, reserved, available, in transit, in Hong Kong, re-order point, on the product list or not |
 | GET | `/api/reservations` | All reservations (without `order_number`) |
 | POST | `/api/orders/{order_number}/sent-to-print` | The *Sent to print* button (T17, WH-09) |
 | GET | `/health` | Health check |
+
+### Product list (US-WH-12)
+
+The web shop only shows, checks and reserves SKUs from the client's fixed product list (WH-01, WH-13):
+
+- Which SKUs are on the list is stored per product in the database: `inventory.on_product_list`. Nothing about the list is written in the code, so the list can change by changing the data.
+- A new product starts off the list (`false`), so it never reaches the shop by accident. The seed puts the 4 demo SKUs on the list.
+- `GET /api/products` leaves out every SKU that is not on the list.
+- `GET /api/stock/availability` answers `404 NOT_FOUND`, and `POST /api/reservations` answers `400 VALIDATION_ERROR`, for a SKU that is not on the list.
+- The warehouse page still shows every SKU, with an *On product list* column, so the warehouse sees what the shop hides.
 
 ### Reserve stock
 
@@ -118,7 +128,7 @@ Three tables from the warehouse ERD (`products/ERD/entity-relationship-diagram-w
 
 | Table | Holds |
 | --- | --- |
-| `inventory` | One row per SKU: price, stock per location (`quantity_on_hand` in Middelburg, `quantity_in_transit`, `quantity_hong_kong`), `quantity_reserved`, `reorder_point`, `reorder_quantity` |
+| `inventory` | One row per SKU: price, `on_product_list`, stock per location (`quantity_on_hand` in Middelburg, `quantity_in_transit`, `quantity_hong_kong`), `quantity_reserved`, `reorder_point`, `reorder_quantity` |
 | `reservations` | One row per reserved order line: `reservation_ref` (unique), `order_number` + `line_number` (unique together), `stock_id`, `quantity`, `status` (`reserved`, `picked`, `released`) |
 | `stock_movements` | Every change to the stock on hand: `movement_type` (`RECEIPT`, `SHIPMENT`, `ADJUSTMENT`, `RETURN`), `quantity_change`, `order_number`, `operator_id` |
 
@@ -160,6 +170,7 @@ src/
 │   ├── partners.ts           # URLs of printing and the control tower (from environment variables)
 │   ├── orderNumber.ts        # Business rule: ORD-2026-000123
 │   ├── reservations.ts       # Business rule: RES-000001
+│   ├── productList.ts        # Business rule: only SKUs on the fixed product list (US-WH-12)
 │   └── stock.ts              # Business rules: available to promise, re-order point, shortages (no split orders)
 ├── middleware/
 │   ├── errorHandling.ts      # Turns errors into the contract error format
@@ -178,7 +189,7 @@ src/
     └── index.ts              # API shapes
 
 prisma/
-├── schema.prisma             # inventory, reservations, stock_movements
+├── schema.prisma             # inventory (with on_product_list), reservations, stock_movements
 ├── seed.ts                   # Demo stock and reservations
 └── migrations/
 
@@ -207,16 +218,17 @@ npm run prisma:studio    # Look at the database in the browser
 
 `npm test` runs the Vitest tests in `tests/`:
 
+- `productList.test.ts` – business rule: only SKUs on the client's fixed product list reach the web shop (US-WH-12)
 - `stock.test.ts` – business rules: available to promise, re-order point, shortages per SKU (the same SKU on two lines is added together)
 - `reservationRules.test.ts` – the `RES-000001` and `ORD-2026-000123` formats
 - `ReservationService.test.ts` – reserve all lines or none, duplicate order, unknown SKU, release, *Sent to print* (stock movement, both partners told, a partner that is down)
 - `partnerClients.test.ts` – the messages to printing and the control tower, and their errors
 - `reservations.test.ts` – every T17 endpoint: answers and `400` / `404` / `409` errors in the contract format
-- `products.test.ts` – `GET /api/products`
+- `products.test.ts` – `GET /api/products`, including leaving out SKUs that are not on the product list
 
 The tests replace the database and the partners with fakes, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
-`npm run test:api` runs the whole flow against the running API: stock, availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. It uses new order numbers on every run, so it can be repeated without a new seed.
+`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. It uses new order numbers on every run, so it can be repeated without a new seed.
 
 ## Environment variables
 

@@ -5,6 +5,7 @@ import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
 import { calculateAvailableQuantity, isBelowReorderPoint } from '../lib/stock.js';
+import { isOnProductList } from '../lib/productList.js';
 import { toProductSummary } from './products.js';
 import type { StockRow } from '../types/index.js';
 
@@ -22,6 +23,7 @@ function toStockRow(product: Parameters<typeof toProductSummary>[0] & {
   quantityHongKong: number;
   reorderPoint: number;
   reorderQuantity: number;
+  onProductList: boolean;
   updatedAt: Date;
 }): StockRow {
   const summary = toProductSummary(product);
@@ -34,11 +36,13 @@ function toStockRow(product: Parameters<typeof toProductSummary>[0] & {
     reorder_point: product.reorderPoint,
     reorder_quantity: product.reorderQuantity,
     below_reorder_point: isBelowReorderPoint(summary.available_quantity, product.reorderPoint),
+    on_product_list: product.onProductList,
     updated_at: product.updatedAt.toISOString(),
   };
 }
 
 // GET /api/stock – the full stock picture for the warehouse page (T17).
+// Shows every SKU, also the ones that are not on the product list, so the warehouse sees what the shop hides.
 // Our own endpoint for our own page (contracts.md, section 5: services add their own frontend endpoints).
 stockRouter.get('/', asyncHandler(async (_req, res) => {
   const products = await inventoryService.getProducts();
@@ -53,9 +57,10 @@ stockRouter.get('/', asyncHandler(async (_req, res) => {
 stockRouter.get('/availability', asyncHandler(async (req, res) => {
   const { sku, quantity } = availabilityQuerySchema.parse(req.query);
 
+  // A SKU that is not on the client's fixed product list cannot be ordered, so it is treated as unknown (WH-01)
   const product = await inventoryService.getProductBySku(sku);
-  if (!product) {
-    throw new AppError(404, 'NOT_FOUND', `SKU ${sku} does not exist`);
+  if (!product || !isOnProductList(product)) {
+    throw new AppError(404, 'NOT_FOUND', `SKU ${sku} is not on the product list`);
   }
 
   const available = calculateAvailableQuantity(product.quantityOnHand, product.quantityReserved);
