@@ -47,13 +47,13 @@ Make sure Docker Desktop is running, then from the root folder run:
 docker compose up --build
 ```
 
-This starts all 6 partner services (`3001`-`3006`), the API gateway (`http://localhost:3000`), and the 6 partner frontends:
-- Web shop: `http://localhost:5171`
-- Warehouse: `http://localhost:5172`
-- Hong Kong supplier: `http://localhost:5173`
-- Printing: `http://localhost:5174`
-- DHL: `http://localhost:5175`
-- Control tower: `http://localhost:5176`
+This starts all 6 partner services (`3001`-`3006`), the API gateway (`http://localhost:3000`), and the 6 partner frontends (also reachable via Caddy on `*.localhost`):
+- Web shop: `http://webshop.localhost` (or `http://localhost:5171`)
+- Warehouse: `http://warehouse.localhost` (or `http://localhost:5172`)
+- Hong Kong supplier: `http://hongkong.localhost` (or `http://localhost:5173`)
+- Printing: `http://printing.localhost` (or `http://localhost:5174`)
+- DHL: `http://dhl.localhost` (or `http://localhost:5175`)
+- Control tower: `http://controltower.localhost` (or `http://localhost:5176`)
 
 Useful commands:
 - Run in the background: `docker compose up --build -d`

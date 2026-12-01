@@ -110,6 +110,19 @@ services:
     depends_on: [api-gateway]
     ports: ["5176:5176"]
 
+  proxy:
+    image: caddy:2-alpine
+    volumes:
+      - ./frontend/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - frontend-webshop
+      - frontend-warehouse
+      - frontend-hongkong
+      - frontend-printing
+      - frontend-dhl
+      - frontend-controltower
+    ports: ["80:80"]
+
 volumes:
   webshop-data:
   warehouse-data:
