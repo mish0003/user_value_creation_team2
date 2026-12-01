@@ -5,6 +5,8 @@ import {
 	formatPrice,
 	groupByOrder,
 	orderStatus,
+	orderStatusLabel,
+	sortForPicking,
 	pickConfirmationText,
 	releaseReservation,
 	sendToPrint,
@@ -187,5 +189,55 @@ describe('stockStatusLabel', () => {
 
 	it('is empty for a SKU at or above its reorder point', () => {
 		expect(stockStatusLabel({ ...row, available_quantity: 15, below_reorder_point: false })).toBe('');
+	});
+});
+
+// US-WH-13: orders that have not yet been picked are listed first
+describe('sortForPicking', () => {
+	const orders = groupByOrder([
+		line('ORD-2026-000103', 1, 'picked'),
+		line('ORD-2026-000104', 1, 'released'),
+		line('ORD-2026-000105', 1, 'reserved'),
+		line('ORD-2026-000102', 1, 'picked'),
+		line('ORD-2026-000101', 1, 'reserved')
+	]);
+
+	it('puts the orders still to pick first, oldest first, then picked, then released', () => {
+		expect(sortForPicking(orders).map((o) => o.order_number)).toEqual([
+			'ORD-2026-000101', // to pick, oldest
+			'ORD-2026-000105', // to pick
+			'ORD-2026-000103', // sent to print, newest first
+			'ORD-2026-000102',
+			'ORD-2026-000104' // released
+		]);
+	});
+
+	it('treats an order with one line still reserved as still to pick', () => {
+		const partly = groupByOrder([
+			line('ORD-2026-000110', 1, 'picked'),
+			line('ORD-2026-000111', 1, 'picked'),
+			line('ORD-2026-000111', 2, 'reserved')
+		]);
+
+		expect(sortForPicking(partly)[0].order_number).toBe('ORD-2026-000111');
+	});
+
+	it('does not change the list it was given', () => {
+		const before = orders.map((o) => o.order_number);
+		sortForPicking(orders);
+
+		expect(orders.map((o) => o.order_number)).toEqual(before);
+	});
+});
+
+describe('orderStatusLabel', () => {
+	it.each([
+		['reserved', 'To pick'],
+		['picked', 'Sent to print'],
+		['released', 'Released']
+	])('shows %s as "%s"', (status, label) => {
+		const [order] = groupByOrder([line('ORD-2026-000101', 1, status)]);
+
+		expect(orderStatusLabel(order)).toBe(label);
 	});
 });

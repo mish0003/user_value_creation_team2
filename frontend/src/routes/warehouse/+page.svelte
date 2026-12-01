@@ -10,7 +10,7 @@
 		canRelease,
 		pickConfirmationText,
 		stockStatusLabel,
-		orderStatus,
+		orderStatusLabel,
 		formatPrice,
 		type StockRow,
 		type OrderReservations,
@@ -153,6 +153,7 @@
 		{/if}
 
 		<h2>Orders with reserved stock</h2>
+		<p class="hint">Orders still to pick are at the top, oldest first.</p>
 		<label class="operator">
 			Your name (saved with the stock movement)
 			<input bind:value={operatorName} maxlength="100" placeholder="e.g. Jan de Vries" />
@@ -190,7 +191,7 @@
 									</div>
 								{/each}
 							</td>
-							<td>{orderStatus(order)}</td>
+							<td><span class:to-pick={canSendToPrint(order)}>{orderStatusLabel(order)}</span></td>
 							<td>
 								{#if canSendToPrint(order)}
 									<button
@@ -254,6 +255,11 @@
 	.low {
 		color: #b00020;
 		font-weight: 600;
+	}
+
+	.to-pick {
+		font-weight: 600;
+		color: #8a5300;
 	}
 
 	.label-low {
