@@ -62,13 +62,53 @@ services:
     depends_on: [webshop, warehouse, hongkong, printing, dhl, controltower]
     ports: ["3000:3000"]
 
-  frontend:
+  frontend-webshop:
     build:
-      context: ./frontend
+      context: ./frontend/webshop
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5171:5171"]
+
+  frontend-warehouse:
+    build:
+      context: ./frontend/warehouse
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5172:5172"]
+
+  frontend-hongkong:
+    build:
+      context: ./frontend/hongkong
       args:
         VITE_GATEWAY_URL: http://localhost:3000
     depends_on: [api-gateway]
     ports: ["5173:5173"]
+
+  frontend-printing:
+    build:
+      context: ./frontend/printing
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5174:5174"]
+
+  frontend-dhl:
+    build:
+      context: ./frontend/dhl
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5175:5175"]
+
+  frontend-controltower:
+    build:
+      context: ./frontend/controltower
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5176:5176"]
 
 volumes:
   webshop-data:
