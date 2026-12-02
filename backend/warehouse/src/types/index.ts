@@ -48,3 +48,21 @@ export interface AlertSummary {
   is_resolved: boolean;
   created_at: string;
 }
+
+// One line of a purchase order to Hong Kong (GET /api/purchase-orders, our own endpoint)
+export interface PurchaseOrderLineSummary {
+  line_number: number;
+  sku: string;
+  requested_quantity: number;
+  received_quantity: number | null; // null until the goods arrive
+}
+
+// One purchase order to Hong Kong (GET /api/purchase-orders, our own endpoint)
+export interface PurchaseOrderSummary {
+  po_number: string;
+  status: string; // PENDING, SENT_TO_SUPPLIER, IN_TRANSIT or RECEIVED
+  trigger_type: string;
+  expected_delivery: string | null;
+  created_at: string;
+  lines: PurchaseOrderLineSummary[];
+}

@@ -20,6 +20,15 @@
 		type Reservation,
 		type SentToPrintOutcome
 	} from '#lib/warehouse/stock.js';
+	import {
+		loadOpenPurchaseOrders,
+		purchaseOrderLabel,
+		receiptLinesFor,
+		receiptLinesError,
+		receiveGoods,
+		type PurchaseOrder,
+		type ReceiptLine
+	} from '#lib/warehouse/goodsReceipt.js';
 
 	let stock = $state<StockRow[]>([]);
 	let orders = $state<OrderReservations[]>([]);
@@ -43,9 +52,15 @@
 	let correctableStock = $derived(stock.filter((row) => row.on_product_list));
 	let correctionRow = $derived(stock.find((row) => row.sku === correctionSku));
 
+	// Goods receipt form (US-WH-09): the open purchase orders to Hong Kong and the quantities that arrived
+	let purchaseOrders = $state<PurchaseOrder[]>([]);
+	let receiptPoNumber = $state('');
+	let receiptLines = $state<ReceiptLine[]>([]);
+	let isReceiving = $state(false);
+
 	async function refresh() {
 		try {
-			[stock, orders] = await Promise.all([loadStock(), loadOrders()]);
+			[stock, orders, purchaseOrders] = await Promise.all([loadStock(), loadOrders(), loadOpenPurchaseOrders()]);
 			errorMessage = '';
 		} catch (error) {
 			// Show a clear message instead of an empty page when the API is not running
@@ -104,6 +119,36 @@
 		await refresh();
 	}
 
+	// Choosing a purchase order fills in its lines with the ordered quantity
+	function choosePurchaseOrder() {
+		const order = purchaseOrders.find((po) => po.po_number === receiptPoNumber);
+		receiptLines = order ? receiptLinesFor(order) : [];
+	}
+
+	// "Register receipt" (US-WH-09): adds what arrived to the stock in Middelburg and tells the control tower,
+	// then reloads the tables, so the higher stock shows right away and the purchase order leaves the list
+	async function handleReceipt(event: SubmitEvent) {
+		event.preventDefault();
+		if (!receiptPoNumber) {
+			outcome = { kind: 'error', message: 'Choose the purchase order that arrived.' };
+			return;
+		}
+		const error = receiptLinesError(receiptLines);
+		if (error) {
+			outcome = { kind: 'error', message: error };
+			return;
+		}
+
+		isReceiving = true;
+		outcome = await receiveGoods(receiptPoNumber, receiptLines, operatorName);
+		isReceiving = false;
+		if (outcome.kind !== 'error') {
+			receiptPoNumber = '';
+			receiptLines = [];
+		}
+		await refresh();
+	}
+
 	// Load when the page opens, and every 5 seconds, so new web shop orders appear by themselves
 	onMount(() => {
 		refresh();
@@ -156,6 +201,58 @@
 					Now {correctionRow.quantity_on_hand} in Middelburg, {correctionRow.quantity_reserved} reserved, re-order point
 					{correctionRow.reorder_point}. The quantity cannot be lower than the reserved stock.
 				</p>
+			{/if}
+		</form>
+
+		<form class="receipt" onsubmit={handleReceipt}>
+			<h3>Goods receipt from Hong Kong</h3>
+			{#if purchaseOrders.length === 0}
+				<p class="hint">There are no open purchase orders.</p>
+			{:else}
+				<label>
+					Purchase order
+					<select bind:value={receiptPoNumber} onchange={choosePurchaseOrder}>
+						<option value="" disabled>Choose a purchase order</option>
+						{#each purchaseOrders as order (order.po_number)}
+							<option value={order.po_number}>{purchaseOrderLabel(order)}</option>
+						{/each}
+					</select>
+				</label>
+				{#if receiptLines.length > 0}
+					<table class="receipt-lines">
+						<thead>
+							<tr>
+								<th>Line</th>
+								<th>SKU</th>
+								<th class="number">Ordered</th>
+								<th class="number">Received</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each receiptLines as line (line.line_number)}
+								<tr>
+									<td>{line.line_number}</td>
+									<td>{line.sku}</td>
+									<td class="number">{line.requested_quantity}</td>
+									<td class="number">
+										<input
+											type="number"
+											min="0"
+											step="1"
+											bind:value={line.quantity}
+											aria-label="Received quantity of {line.sku}"
+										/>
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+					<p class="hint">
+						Change a quantity when more or less arrived than was ordered; the warehouse then saves a quantity mismatch
+						alert.
+					</p>
+				{/if}
+				<button type="submit" disabled={isReceiving || receiptLines.length === 0}>Register receipt</button>
 			{/if}
 		</form>
 
@@ -358,6 +455,36 @@
 	select {
 		padding: 0.4rem;
 		font: inherit;
+	}
+
+	.receipt {
+		padding: 0.75rem 1rem;
+		margin-bottom: 1rem;
+		border: 1px solid #ddd;
+		border-radius: 4px;
+	}
+
+	.receipt h3 {
+		margin: 0 0 0.5rem;
+		font-size: 1rem;
+	}
+
+	.receipt label {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		max-width: 32rem;
+		margin-bottom: 0.5rem;
+	}
+
+	.receipt-lines {
+		max-width: 32rem;
+		margin-bottom: 0.5rem;
+	}
+
+	.receipt-lines input {
+		width: 6rem;
+		text-align: right;
 	}
 
 	.correction {

@@ -11,16 +11,19 @@ async function main() {
   console.log('Starting database seed...');
 
   // Start from empty tables, so the demo data is the same on every run.
-  // Alerts, movements and reservations first, because they point to inventory.
+  // Alerts, movements, purchase order lines and reservations first, because they point to inventory.
   // No low-stock alert is seeded: SKU03MP starts below its reorder point, so its first stock check opens one.
   await prisma.warehouseAlert.deleteMany();
   await prisma.stockMovement.deleteMany();
+  await prisma.replenishmentOrderLine.deleteMany();
+  await prisma.replenishmentOrder.deleteMany();
   await prisma.reservation.deleteMany();
   await prisma.inventory.deleteMany();
 
   // SKU code: 2-digit product + size letter + colour letter (client brief), e.g. SKU02LW = Mug, large, white.
   // SKU02LW and SKU01MW are the SKUs ordered in the web shop seed (ORD-2026-000101..103).
   // All four are on the client's fixed product list, so the web shop shows them (WH-13).
+  // In transit and Hong Kong match the open purchase orders below (the same ones as in the Hong Kong seed).
   await prisma.inventory.createMany({
     data: [
       {
@@ -31,6 +34,7 @@ async function main() {
         unitPriceCents: 1495,
         onProductList: true,
         quantityOnHand: 30,
+        quantityHongKong: 100, // PO-2026-000045
         reorderPoint: 10,
         reorderQuantity: 100,
       },
@@ -55,7 +59,8 @@ async function main() {
         onProductList: true,
         quantityOnHand: 40,
         quantityReserved: 2,
-        quantityHongKong: 200,
+        quantityInTransit: 300, // PO-2026-000044, dispatched
+        quantityHongKong: 200, // PO-2026-000045
         reorderPoint: 20,
         reorderQuantity: 200,
       },
@@ -68,7 +73,7 @@ async function main() {
         unitPriceCents: 1795,
         onProductList: true,
         quantityOnHand: 8,
-        quantityInTransit: 50,
+        quantityHongKong: 150, // PO-2026-000046
         reorderPoint: 15,
         reorderQuantity: 50,
       },
@@ -77,6 +82,47 @@ async function main() {
 
   const mug = await prisma.inventory.findUniqueOrThrow({ where: { sku: 'SKU02LW' } });
   const stuffedAnimal = await prisma.inventory.findUniqueOrThrow({ where: { sku: 'SKU01MW' } });
+  const smallStuffedAnimal = await prisma.inventory.findUniqueOrThrow({ where: { sku: 'SKU01SB' } });
+  const tShirt = await prisma.inventory.findUniqueOrThrow({ where: { sku: 'SKU03MP' } });
+
+  // Open purchase orders to Hong Kong, ready for the goods receipt (US-WH-09).
+  // Do not change these PO numbers or lines: Hong Kong seeds the same ones, and the control tower
+  // closes its low-stock alert when the goods_received for that SKU arrives (US-CT-03).
+  // - PO-2026-000044: dispatched by Hong Kong, so the 300 mugs are in transit
+  // - PO-2026-000045 and -000046: sent to the supplier, so the stock is still in Hong Kong
+  await prisma.replenishmentOrder.create({
+    data: {
+      poNumber: 'PO-2026-000044',
+      triggerType: 'AUTO_ROP',
+      status: 'IN_TRANSIT',
+      createdAt: new Date('2026-11-02T02:00:00Z'),
+      expectedDelivery: '2026-12-08',
+      lines: { create: [{ lineNumber: 1, stockId: mug.id, requestedQuantity: 300 }] },
+    },
+  });
+  await prisma.replenishmentOrder.create({
+    data: {
+      poNumber: 'PO-2026-000045',
+      triggerType: 'AUTO_ROP',
+      status: 'SENT_TO_SUPPLIER',
+      createdAt: new Date('2026-11-27T02:00:00Z'),
+      lines: {
+        create: [
+          { lineNumber: 1, stockId: mug.id, requestedQuantity: 200 },
+          { lineNumber: 2, stockId: smallStuffedAnimal.id, requestedQuantity: 100 },
+        ],
+      },
+    },
+  });
+  await prisma.replenishmentOrder.create({
+    data: {
+      poNumber: 'PO-2026-000046',
+      triggerType: 'AUTO_ROP',
+      status: 'SENT_TO_SUPPLIER',
+      createdAt: new Date('2026-11-28T02:00:00Z'),
+      lines: { create: [{ lineNumber: 1, stockId: tShirt.id, requestedQuantity: 150 }] },
+    },
+  });
 
   // Reservations for the orders in the web shop, printing and DHL seeds:
   // - ORD-2026-000101: printing waits for the blanks -> still reserved, ready for the 'Sent to print' button
@@ -102,7 +148,7 @@ async function main() {
   });
 
   console.log('Database seeded successfully.');
-  console.log('Created 4 products, 4 reservations and 3 stock movements.');
+  console.log('Created 4 products, 4 reservations, 3 stock movements and 3 purchase orders.');
 }
 
 main()

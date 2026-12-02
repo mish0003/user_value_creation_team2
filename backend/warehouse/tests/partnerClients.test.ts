@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { sendBlanksReady, sendLowStockEvent, sendSentToPrintEvent } from '../src/services/partnerClients.js';
+import { sendBlanksReady, sendGoodsReceivedEvent, sendLowStockEvent, sendSentToPrintEvent } from '../src/services/partnerClients.js';
 
 // Replace fetch with a fake that answers like a partner service and remembers what we sent
 function fakeFetch(status: number, answer: object | null) {
@@ -81,5 +81,31 @@ describe('sendLowStockEvent', () => {
 
     await expect(sendLowStockEvent({ sku: 'SKU02LW', available_quantity: 19, reorder_point: 20, reorder_quantity: 200 }))
       .rejects.toThrow('400 Unknown event type');
+  });
+});
+
+describe('sendGoodsReceivedEvent', () => {
+  const receipt = {
+    po_number: 'PO-2026-000046',
+    lines: [{ line_number: 1, sku: 'SKU03MP', quantity: 150 }],
+    received_at: '2026-12-02T10:30:00.000Z',
+  };
+
+  it('sends goods_received to the control tower with the fields of US-CT-03', async () => {
+    const fetchMock = fakeFetch(202, { data: { event_id: 3 } });
+
+    await sendGoodsReceivedEvent(receipt);
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3006/api/events');
+    const body = sentBody(fetchMock);
+    expect(body.meta.message_type).toBe('goods_received');
+    expect(body.meta.source).toBe('warehouse');
+    expect(body.data).toEqual(receipt);
+  });
+
+  it('throws when the control tower cannot be reached', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
+
+    await expect(sendGoodsReceivedEvent(receipt)).rejects.toThrow('fetch failed');
   });
 });

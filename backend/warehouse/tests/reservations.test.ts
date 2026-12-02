@@ -15,7 +15,9 @@ const { inventoryService, reservationService, stockAlertService, stockCorrection
   stockAlertService: { checkLowStock: vi.fn(), getAlerts: vi.fn() },
   stockCorrectionService: { correctStock: vi.fn() },
 }));
-vi.mock('../src/services/index.js', () => ({ inventoryService, reservationService, stockAlertService, stockCorrectionService }));
+vi.mock('../src/services/index.js', () => ({
+  inventoryService, reservationService, stockAlertService, stockCorrectionService, purchaseOrderService: {},
+}));
 
 import { app } from '../src/app.js';
 import { AppError } from '../src/lib/errors.js';
