@@ -17,6 +17,7 @@ export type StockRow = {
 	reorder_quantity: number;
 	below_reorder_point: boolean;
 	on_product_list: boolean; // false: the web shop does not show or sell this SKU
+	low_stock_alert_open: boolean; // true: the control tower was told about this drop (US-WH-07)
 	updated_at: string;
 };
 
@@ -60,6 +61,11 @@ export async function loadOrders(): Promise<OrderReservations[]> {
 // The label in the Status column of the stock overview (US-WH-02): low SKUs say 'Below reorder point'
 export function stockStatusLabel(row: StockRow): string {
 	return row.below_reorder_point ? 'Below reorder point' : '';
+}
+
+// Shown next to 'Below reorder point' (US-WH-07): whether the control tower already got the low-stock message
+export function lowStockAlertText(row: StockRow): string {
+	return row.low_stock_alert_open ? 'Control tower alerted' : '';
 }
 
 // Puts the lines of the same order together, keeping the order of the API

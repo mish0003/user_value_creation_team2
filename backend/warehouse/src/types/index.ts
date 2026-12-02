@@ -19,6 +19,7 @@ export interface StockRow extends ProductSummary {
   reorder_quantity: number;
   below_reorder_point: boolean;
   on_product_list: boolean; // false: the web shop does not show or sell this SKU
+  low_stock_alert_open: boolean; // true: the control tower was told this SKU dropped below its reorder point (US-WH-07)
   updated_at: string;
 }
 
@@ -35,4 +36,15 @@ export interface ReservationSummary {
   quantity: number;
   status: string;
   updated_at: string;
+}
+
+// One warehouse alert (GET /api/alerts, our own endpoint)
+export interface AlertSummary {
+  alert_id: number;
+  sku: string | null;
+  alert_type: string;
+  severity: string;
+  message: string;
+  is_resolved: boolean;
+  created_at: string;
 }

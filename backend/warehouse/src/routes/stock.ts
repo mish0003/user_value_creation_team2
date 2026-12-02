@@ -26,6 +26,7 @@ function toStockRow(product: Parameters<typeof toProductSummary>[0] & {
   reorderQuantity: number;
   onProductList: boolean;
   updatedAt: Date;
+  alerts?: { id: number }[];
 }): StockRow {
   const summary = toProductSummary(product);
   return {
@@ -39,6 +40,7 @@ function toStockRow(product: Parameters<typeof toProductSummary>[0] & {
     reorder_quantity: product.reorderQuantity,
     below_reorder_point: isBelowReorderPoint(summary.available_quantity, product.reorderPoint),
     on_product_list: product.onProductList,
+    low_stock_alert_open: (product.alerts?.length ?? 0) > 0,
     updated_at: product.updatedAt.toISOString(),
   };
 }

@@ -4,6 +4,7 @@ import { productsRouter } from './routes/products.js';
 import { stockRouter } from './routes/stock.js';
 import { reservationsRouter } from './routes/reservations.js';
 import { ordersRouter } from './routes/orders.js';
+import { alertsRouter } from './routes/alerts.js';
 import { errorHandler } from './middleware/errorHandling.js';
 import { requestLogger } from './middleware/requestLogger.js';
 
@@ -26,5 +27,6 @@ app.use('/api/products', productsRouter); // web shop: product list
 app.use('/api/stock', stockRouter); // stock overview and availability check
 app.use('/api/reservations', reservationsRouter); // web shop: reserve, status and release
 app.use('/api/orders', ordersRouter); // the "Sent to print" button
+app.use('/api/alerts', alertsRouter); // low-stock alerts on the warehouse page (US-WH-07)
 
 app.use(errorHandler);

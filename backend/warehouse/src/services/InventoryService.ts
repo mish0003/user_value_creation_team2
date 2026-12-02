@@ -1,10 +1,12 @@
 import { prisma } from '../lib/prisma.js';
 
 export class InventoryService {
-  // Returns every product in the warehouse, sorted by SKU, so the list is always in the same order
+  // Returns every product in the warehouse, sorted by SKU, so the list is always in the same order.
+  // Each product comes with its open low-stock alert, if there is one (US-WH-07).
   async getProducts() {
     return prisma.inventory.findMany({
       orderBy: { sku: 'asc' },
+      include: { alerts: { where: { alertType: 'LOW_STOCK', isResolved: false }, select: { id: true } } },
     });
   }
 

@@ -1,2 +1,3 @@
 export { inventoryService } from './InventoryService.js';
 export { reservationService } from './ReservationService.js';
+export { stockAlertService } from './StockAlertService.js';

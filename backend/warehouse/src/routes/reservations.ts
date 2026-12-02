@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { reservationService } from '../services/index.js';
+import { reservationService, stockAlertService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
@@ -42,6 +42,15 @@ const reservationQuerySchema = z.object({
   order_number: orderNumberSchema.optional(),
 });
 
+// Runs the low-stock check (US-WH-07) after the answer is sent, so the web shop never waits for the control tower
+// (use case "Check & reserve stock", NF5). A failure is logged and never reaches the caller.
+function checkLowStockInBackground(stockIds: number[]): void {
+  if (stockIds.length === 0) return;
+  Promise.resolve()
+    .then(() => stockAlertService.checkLowStock(stockIds))
+    .catch((error) => console.error('[warehouse] low-stock check failed:', error));
+}
+
 // Turns a database row into the JSON fields from contracts.md (snake_case, ISO dates)
 export function toReservationSummary(row: {
   reservationRef: string;
@@ -81,6 +90,9 @@ reservationsRouter.post('/', asyncHandler(async (req, res) => {
       })),
     },
   });
+
+  // The reserved SKUs have less available stock now: they may have dropped below their reorder point
+  checkLowStockInBackground(reservations.map((row) => row.stockId));
 }));
 
 // GET /api/reservations?order_number=ORD-2026-000123 – reservation status (WH-15, contracts.md 5.1)
@@ -100,6 +112,9 @@ reservationsRouter.get('/', asyncHandler(async (req, res) => {
 
 // DELETE /api/reservations/RES-000881 – release a reservation (WH-04, contracts.md 5.1): 204 without a body
 reservationsRouter.delete('/:reservation_ref', asyncHandler(async (req, res) => {
-  await reservationService.releaseReservation(String(req.params.reservation_ref));
+  const stockId = await reservationService.releaseReservation(String(req.params.reservation_ref));
   res.status(204).end();
+
+  // The stock is available again: an open low-stock alert may be resolved
+  if (stockId !== null) checkLowStockInBackground([stockId]);
 }));

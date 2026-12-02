@@ -10,6 +10,7 @@
 		canRelease,
 		pickConfirmationText,
 		stockStatusLabel,
+		lowStockAlertText,
 		orderStatusLabel,
 		formatPrice,
 		type StockRow,
@@ -140,6 +141,9 @@
 								{#if row.below_reorder_point}
 									<span class="label-low">{stockStatusLabel(row)}</span>
 								{/if}
+								{#if row.low_stock_alert_open}
+									<span class="label-alerted">{lowStockAlertText(row)}</span>
+								{/if}
 							</td>
 							<td>{row.on_product_list ? 'Yes' : 'No – not sold in the web shop'}</td>
 						</tr>
@@ -260,6 +264,14 @@
 	.to-pick {
 		font-weight: 600;
 		color: #8a5300;
+	}
+
+	.label-alerted {
+		display: inline-block;
+		margin-left: 0.25rem;
+		color: #555;
+		font-size: 0.85rem;
+		white-space: nowrap;
 	}
 
 	.label-low {
