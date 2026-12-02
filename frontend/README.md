@@ -1,23 +1,21 @@
 # frontend
 
-One SvelteKit app for all partners. Port `5173`. Talks only to the API gateway (`VITE_GATEWAY_URL`, default `http://localhost:3000`).
+Each partner has its own standalone SvelteKit app and port. Every app talks to the API gateway (`VITE_GATEWAY_URL`, default `http://localhost:3000`). When running via Docker Compose, Caddy (`frontend/Caddyfile`) also routes `http://<partner>.localhost` to each frontend container.
 
-```
-src/
-├── lib/
-│   ├── api.js            fetch helper for the gateway (import from "#lib/api.js")
-│   ├── partners.js       nav list
-│   └── <partner>/        components for that partner
-└── routes/
-    ├── +layout.svelte    shared nav
-    ├── +page.svelte      home
-    └── <partner>/        that partner's pages (webshop, warehouse, hongkong, printing, dhl, controltower)
-```
+| Partner | Folder | Docker URL | Direct port |
+| --- | --- | --- | --- |
+| Web shop | `frontend/webshop` | `http://webshop.localhost` | `5171` |
+| Warehouse | `frontend/warehouse` | `http://warehouse.localhost` | `5172` |
+| Hong Kong supplier | `frontend/hongkong` | `http://hongkong.localhost` | `5173` |
+| Printing | `frontend/printing` | `http://printing.localhost` | `5174` |
+| DHL | `frontend/dhl` | `http://dhl.localhost` | `5175` |
+| Control tower | `frontend/controltower` | `http://controltower.localhost` | `5176` |
 
-## Run locally
+## Run one frontend locally
 
 ```bash
+cd frontend/dhl
 cp .env.example .env
-npm install
-npm run dev     # http://localhost:5173
+npm ci
+npm run dev     # http://localhost:5175
 ```

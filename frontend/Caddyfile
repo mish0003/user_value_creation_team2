@@ -1,0 +1,27 @@
+{
+	auto_https off
+}
+
+http://webshop.localhost {
+	reverse_proxy frontend-webshop:5171
+}
+
+http://warehouse.localhost {
+	reverse_proxy frontend-warehouse:5172
+}
+
+http://hongkong.localhost {
+	reverse_proxy frontend-hongkong:5173
+}
+
+http://printing.localhost {
+	reverse_proxy frontend-printing:5174
+}
+
+http://dhl.localhost {
+	reverse_proxy frontend-dhl:5175
+}
+
+http://controltower.localhost {
+	reverse_proxy frontend-controltower:5176
+}
