@@ -32,11 +32,19 @@ export function formatReason(reason: string): string {
 export function getEventReference(ev: ControlTowerEvent): string {
   if (typeof ev.data?.order_number === 'string') return ev.data.order_number;
   if (typeof ev.data?.po_number === 'string') return ev.data.po_number;
+  if (typeof ev.data?.sku === 'string') return ev.data.sku;
   return '-';
 }
 
 export function formatEventDetails(ev: ControlTowerEvent): string {
   const parts: string[] = [];
+  // US-CT-03: the stock events of the warehouse
+  if (ev.meta?.message_type === 'low_stock') {
+    parts.push(`${ev.data?.available_quantity} available, reorder point ${ev.data?.reorder_point}`);
+  }
+  if (ev.meta?.message_type === 'goods_received' && Array.isArray(ev.data?.lines)) {
+    parts.push((ev.data.lines as { sku?: unknown; quantity?: unknown }[]).map((line) => `${line.sku} × ${line.quantity}`).join(', '));
+  }
   if (typeof ev.data?.shipment_id === 'string') parts.push(ev.data.shipment_id);
   if (typeof ev.data?.reason === 'string') parts.push(formatReason(ev.data.reason));
   if (typeof ev.data?.next_attempt_date === 'string') parts.push(`next: ${ev.data.next_attempt_date}`);

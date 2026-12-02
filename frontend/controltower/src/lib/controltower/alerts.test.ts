@@ -63,6 +63,21 @@ describe('failed delivery alerts and activity log', () => {
     expect(formatEventDetails(failedEvent)).toBe('SHP-000301, Incorrect address, next: 2026-12-01');
   });
 
+  it('formats the warehouse stock events for the activity log (US-CT-03)', () => {
+    const lowStock = {
+      meta: { message_type: 'low_stock', source: 'warehouse', sent_at: '2026-12-02T10:00:00Z' },
+      data: { sku: 'SKU03MP', available_quantity: 8, reorder_point: 15, reorder_quantity: 50 },
+    };
+    const goodsReceived = {
+      meta: { message_type: 'goods_received', source: 'warehouse', sent_at: '2026-12-18T10:30:00Z' },
+      data: { po_number: 'PO-2026-000046', lines: [{ line_number: 1, sku: 'SKU03MP', quantity: 150 }], received_at: '2026-12-18T10:30:00Z' },
+    };
+    expect(getEventReference(lowStock)).toBe('SKU03MP');
+    expect(formatEventDetails(lowStock)).toBe('8 available, reorder point 15');
+    expect(getEventReference(goodsReceived)).toBe('PO-2026-000046');
+    expect(formatEventDetails(goodsReceived)).toBe('SKU03MP × 150');
+  });
+
   it('returns an empty list if loading events fails', async () => {
     const requester = vi.fn().mockRejectedValue(new Error('502 Bad Gateway'));
     expect(await loadEvents(requester)).toEqual([]);

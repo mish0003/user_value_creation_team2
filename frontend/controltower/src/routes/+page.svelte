@@ -9,6 +9,7 @@
   } from '#lib/controltower/alerts.ts';
 
   import { buildOrderAlerts } from '#lib/controltower/orderAlerts.ts';
+  import { buildStockAlerts } from '#lib/controltower/stockAlerts.ts';
 
   let checkedAt = $state(new Date());
   let orders = $state<OrderOverview[]>([]);
@@ -18,6 +19,8 @@
   let refreshing = $state(false);
 
   let alerts = $derived(buildOrderAlerts(orders, events, checkedAt));
+  // US-CT-03: low-stock alerts per SKU, from the warehouse's low_stock and goods_received events
+  let stockAlerts = $derived(buildStockAlerts(events));
 
   async function refresh() {
     if (refreshing) return;
@@ -52,10 +55,21 @@
     <button onclick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh orders'}</button>
   </header>
 
-  {#if alerts.length > 0}
+  {#if alerts.length + stockAlerts.length > 0}
     <div class="alerts-box" aria-labelledby="alert-heading">
-      <h2 id="alert-heading">Open alerts ({alerts.length})</h2>
+      <h2 id="alert-heading">Open alerts ({alerts.length + stockAlerts.length})</h2>
       <ul>
+        {#each stockAlerts as alert (`stock:${alert.sku}`)}
+          <li>
+            <strong>{alert.sku}</strong>
+            <dl>
+              <dt>Issue</dt><dd>{alert.issue}</dd>
+              <dt>Urgency</dt><dd>{alert.urgency}</dd>
+              <dt>Responsible party</dt><dd>{alert.responsible_party}</dd>
+              <dt>Suggested next action</dt><dd>{alert.next_action}</dd>
+            </dl>
+          </li>
+        {/each}
         {#each alerts as alert (`${alert.order_number}:${alert.exception_type}`)}
           <li>
             <strong>{alert.order_number}</strong>

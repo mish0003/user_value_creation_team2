@@ -61,6 +61,40 @@ describe('parseEvent', () => {
     expect(fieldsOf(body)).toEqual(['data']);
   });
 
+  // US-CT-03: both stock events come from the warehouse
+  it('only accepts low_stock and goods_received from the warehouse', () => {
+    for (const type of ['low_stock', 'goods_received']) {
+      const body = example(type);
+      body.meta.source = 'hongkong';
+      expect(fieldsOf(body)).toEqual(['meta.source']);
+    }
+  });
+
+  it('requires the SKU, the available quantity and the reorder point in low_stock', () => {
+    const body = example('low_stock');
+    delete body.data.sku;
+    body.data.available_quantity = -1;
+    delete body.data.reorder_point;
+    expect(fieldsOf(body).sort()).toEqual(['data.available_quantity', 'data.reorder_point', 'data.sku']);
+  });
+
+  it('accepts low_stock with 0 available and an optional reorder quantity of at least 1', () => {
+    const body = example('low_stock');
+    body.data.available_quantity = 0;
+    body.data.reorder_quantity = 50;
+    expect(fieldsOf(body)).toEqual([]);
+    body.data.reorder_quantity = 0;
+    expect(fieldsOf(body)).toEqual(['data.reorder_quantity']);
+  });
+
+  it('requires a PO number, at least one line and received_at in goods_received', () => {
+    const body = example('goods_received');
+    body.data.po_number = 'PO-46';
+    body.data.lines = [];
+    body.data.received_at = '2026-12-18';
+    expect(fieldsOf(body).sort()).toEqual(['data.lines', 'data.po_number', 'data.received_at']);
+  });
+
   it('keeps extra data fields', () => {
     const body = example('sent_to_print');
     body.data.note = 'blanks picked';
@@ -80,5 +114,7 @@ describe('orderNumbersOf', () => {
   it('returns no order numbers for feed-only events', () => {
     expect(orderNumbersOf(parseEvent(example('po_dispatched')))).toEqual([]);
     expect(orderNumbersOf(parseEvent(example('rejected_demand')))).toEqual([]);
+    expect(orderNumbersOf(parseEvent(example('low_stock')))).toEqual([]);
+    expect(orderNumbersOf(parseEvent(example('goods_received')))).toEqual([]);
   });
 });
