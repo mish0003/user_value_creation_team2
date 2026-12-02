@@ -34,6 +34,12 @@ export const examples: Record<string, { source: string; data: Record<string, unk
     po_number: 'PO-2026-000045', lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 200 }],
     dispatched_at: '2026-11-28T08:00:00Z', eta: '2026-12-20T00:00:00Z',
   } },
+  // As proposed in the Sprint 1 report; reorder_quantity is optional
+  low_stock: { source: 'warehouse', data: { sku: 'SKU03MP', available_quantity: 8, reorder_point: 15 } },
+  goods_received: { source: 'warehouse', data: {
+    po_number: 'PO-2026-000046', lines: [{ line_number: 1, sku: 'SKU03MP', quantity: 150 }],
+    received_at: '2026-12-18T10:30:00Z',
+  } },
 };
 
 export function example(messageType: string, sentAt?: string) {

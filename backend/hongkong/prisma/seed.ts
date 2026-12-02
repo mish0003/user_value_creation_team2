@@ -30,7 +30,9 @@ async function main() {
 
   await prisma.setting.create({ data: { id: 1, leadTimeDays: LEAD_TIME_DAYS } });
 
-  // Demo purchase orders (contracts.md, section 5.4: they may be seeded directly)
+  // Demo purchase orders (contracts.md, section 5.4: they may be seeded directly).
+  // Do not change these PO numbers or lines: the warehouse uses the same ones for its goods receipts,
+  // which close the low-stock alert in the control tower (US-CT-03).
   await prisma.purchaseOrder.create({
     data: {
       poNumber: 'PO-2026-000045',

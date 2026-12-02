@@ -34,7 +34,7 @@ Status updates remain partner-driven: the `orders` table is filled only by `POST
 
 ## Receiving events
 
-`POST /api/events` takes the envelope from contracts.md section 2, with `meta.message_type` set to one of the 12 event types in section 6.
+`POST /api/events` takes the envelope from contracts.md section 2, with `meta.message_type` set to one of the 12 event types in section 6, or one of the two warehouse stock events below (US-CT-03).
 
 | Case | Answer |
 | --- | --- |
@@ -50,7 +50,38 @@ Every event is stored once in the `events` table, with the full envelope as JSON
 - `responsible_partner` is the partner that has to act next: `received_reserved` → warehouse, `sent_to_print` → printing, `printed_ready` → dhl, `in_transit` → dhl, `delivered` → none.
 - `delivery_failed` opens `failed_delivery`; the next `in_transit` or `delivered` closes it. `print_breakdown` opens `print_breakdown` on every affected order; `print_repaired` closes it.
 - `last_update_at` is the `meta.sent_at` of the newest event for the order.
-- `rejected_demand` and `po_dispatched` only go to the feed. `print_started` and `picked_up` only update `last_update_at`.
+- `rejected_demand`, `po_dispatched`, `low_stock` and `goods_received` only go to the feed. `print_started` and `picked_up` only update `last_update_at`.
+
+### Low-stock alert (US-CT-03)
+
+The warehouse sends two stock events. They are about a SKU, not an order, so they do not change `orders`. The dashboard turns them into one alert per SKU (`frontend/controltower/src/lib/controltower/stockAlerts.ts`):
+
+- `low_stock` opens the alert, with a reorder task: order the SKU from the Hong Kong supplier (with the quantity, when `reorder_quantity` is sent). Urgency is High when nothing is available, otherwise Medium.
+- `goods_received` with a line for that SKU, sent after the `low_stock`, closes it. A new `low_stock` opens it again.
+- If Hong Kong already dispatched that SKU (`po_dispatched`) and that purchase order has not been received yet, the next action is to register its goods receipt on arrival.
+
+| `message_type` | Source | `data` fields |
+| --- | --- | --- |
+| `low_stock` | warehouse | `sku`, `available_quantity` (0 or more), `reorder_point`; optional `reorder_quantity` (1 or more). The first three are the fields proposed in the Sprint 1 report (warehouse use case Check & Reserve Stock). |
+| `goods_received` | warehouse | `po_number`, `lines[]` (`line_number`, `sku`, `quantity`), `received_at` |
+
+```json
+{
+  "meta": { "message_id": "6f1d2c3b-8e4a-4b7c-9d2e-1a3f5b7c9e01", "message_type": "low_stock", "source": "warehouse", "sent_at": "2026-12-02T10:00:00Z", "version": 1 },
+  "data": { "sku": "SKU03MP", "available_quantity": 8, "reorder_point": 15, "reorder_quantity": 50 }
+}
+```
+
+```json
+{
+  "meta": { "message_id": "0c9b8a7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d", "message_type": "goods_received", "source": "warehouse", "sent_at": "2026-12-18T10:30:00Z", "version": 1 },
+  "data": {
+    "po_number": "PO-2026-000046",
+    "lines": [ { "line_number": 1, "sku": "SKU03MP", "quantity": 150 } ],
+    "received_at": "2026-12-18T10:30:00Z"
+  }
+}
+```
 
 Example (sent by the warehouse):
 

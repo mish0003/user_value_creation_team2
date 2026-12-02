@@ -70,6 +70,26 @@ export const EVENT_DATA_SCHEMAS = {
     dispatched_at: timestamp,
     eta: timestamp,
   }).passthrough(),
+  // US-CT-03: the warehouse reports a SKU whose available stock dropped below its reorder point (WH-05).
+  // Opens a low-stock alert with a reorder task for that SKU. Fields as proposed in the Sprint 1 report;
+  // reorder_quantity is optional, so the reorder task can name the quantity when the warehouse sends it.
+  low_stock: z.object({
+    sku: z.string().min(1),
+    available_quantity: z.number().int().nonnegative(),
+    reorder_point: z.number().int().nonnegative(),
+    reorder_quantity: positiveInt.optional(),
+  }).passthrough(),
+  // US-CT-03: the warehouse registered the goods from a Hong Kong purchase order (WH-08).
+  // Closes the low-stock alert of every SKU on the receipt.
+  goods_received: z.object({
+    po_number: poNumber,
+    lines: z.array(z.object({
+      line_number: positiveInt,
+      sku: z.string().min(1),
+      quantity: positiveInt,
+    }).passthrough()).min(1),
+    received_at: timestamp,
+  }).passthrough(),
 } as const;
 
 export type EventType = keyof typeof EVENT_DATA_SCHEMAS;
@@ -89,6 +109,8 @@ export const EVENT_SOURCES: Record<EventType, string> = {
   delivered: 'dhl',
   delivery_failed: 'dhl',
   po_dispatched: 'hongkong',
+  low_stock: 'warehouse',
+  goods_received: 'warehouse',
 };
 
 // The meta section from contracts.md, section 2
