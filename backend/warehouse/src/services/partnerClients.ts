@@ -50,3 +50,16 @@ export interface LowStockData {
 export async function sendLowStockEvent(data: LowStockData): Promise<void> {
   await postMessage(`${getControlTowerUrl()}/events`, 'low_stock', data);
 }
+
+// The fields of the goods_received event (contracts: control tower README, US-CT-03)
+export interface GoodsReceivedData {
+  po_number: string;
+  lines: { line_number: number; sku: string; quantity: number }[]; // only the lines that arrived (quantity 1 or more)
+  received_at: string; // ISO date-time
+}
+
+// Event "goods_received" to the control tower (WH-08, US-WH-09): shows in the feed and
+// closes the low-stock alert of every SKU on the receipt (US-CT-03)
+export async function sendGoodsReceivedEvent(data: GoodsReceivedData): Promise<void> {
+  await postMessage(`${getControlTowerUrl()}/events`, 'goods_received', data);
+}

@@ -13,10 +13,10 @@ cp .env.example .env
 # Install the packages; this also generates the Prisma client
 npm install
 
-# Create or update the database (inventory, reservations, stock_movements)
+# Create or update the database (inventory, reservations, stock_movements, purchase orders, alerts)
 npm run prisma:migrate
 
-# Add the demo stock and reservations
+# Add the demo stock, reservations and purchase orders
 npm run prisma:seed
 
 # Start the API with hot reload
@@ -47,6 +47,8 @@ All paths start with `/api`. Requests and answers use the `meta` / `data` format
 | GET | `/api/reservations` | All reservations (without `order_number`) |
 | GET | `/api/alerts?open=true` | Warehouse alerts, e.g. open low-stock alerts (US-WH-07) |
 | POST | `/api/stock/corrections` | Stock correction for the demo (US-WH-15): set the stock on hand of one SKU |
+| GET | `/api/purchase-orders?open=true` | Purchase orders to Hong Kong with their lines; `open=true` leaves out the received ones (US-WH-09) |
+| POST | `/api/purchase-orders/{po_number}/receipt` | Goods receipt from Hong Kong (WH-08, US-WH-09) |
 | POST | `/api/orders/{order_number}/sent-to-print` | The *Sent to print* button (T17, WH-09, US-WH-10); the page asks to confirm the pick first |
 | GET | `/health` | Health check |
 
@@ -90,6 +92,28 @@ For the demo: the *Stock correction* form on the warehouse page sets the stock o
 - **Low-stock message:** right after the correction, the low-stock check from US-WH-07 runs. When the available stock drops below the reorder point, the control tower gets `low_stock` (once per drop, like after an order). Correcting back up resolves the alert.
 - **Shown immediately:** the answer contains the corrected stock row, which the page puts in the overview straight away. `low_stock_message_sent` says whether the control tower was told; `warning` is set when the stock was corrected but the control tower or the check failed.
 - Only SKUs on the product list can be corrected (`404 NOT_FOUND` otherwise).
+
+### Goods receipt from Hong Kong (US-WH-09)
+
+When a shipment from Hong Kong arrives, the *Goods receipt* form on the warehouse page registers it (WH-08): choose the open purchase order, its lines appear with the ordered quantity filled in, change what arrived differently, then *Register receipt*.
+
+```json
+"meta": { "message_type": "goods_receipt", "…": "…" },
+"data": { "lines": [ { "line_number": 1, "sku": "SKU03MP", "quantity": 150 } ], "operator_id": "Jan de Vries" }
+```
+
+- **Stock goes up:** per line, `quantity_on_hand` in Middelburg (and so the available stock) goes up by the received quantity. The same amount comes off `quantity_in_transit` first, then `quantity_hong_kong` (when Hong Kong's dispatch was not known yet), never below 0. A `RECEIPT` stock movement with the purchase order and the name typed on the page explains it, and `received_quantity` is filled.
+- **Control tower:** after the receipt, the control tower gets `goods_received`, which closes its low-stock alert for those SKUs (US-CT-03). When the control tower cannot be reached, the receipt stays registered and the page shows a warning.
+
+  ```json
+  "meta": { "message_type": "goods_received", "source": "warehouse", "…": "…" },
+  "data": { "po_number": "PO-2026-000046", "lines": [ { "line_number": 1, "sku": "SKU03MP", "quantity": 150 } ], "received_at": "2026-12-02T10:30:00.000Z" }
+  ```
+
+- **Every line of the purchase order** needs a received quantity, for the SKU on that line; `0` when nothing of it arrived (that line is left out of `goods_received`). At least one line must be 1 or more.
+- **More or less than ordered** is still booked, and saves a `QUANTITY_MISMATCH` alert (warehouse ERD).
+- **Once:** the purchase order becomes `RECEIVED`; receiving it again gives `409 DUPLICATE`.
+- The low-stock check from US-WH-07 runs afterwards, so a SKU that is back above its reorder point loses its low-stock alert.
 
 ### Reserve stock
 
@@ -151,35 +175,35 @@ Errors use `meta` + `error` instead of `data`:
 | 400 | `VALIDATION_ERROR` | Missing or wrong field, e.g. a SKU that is not like SKU02LW, a wrong order number, quantity 0, a line number twice, an unknown SKU in an order |
 | 404 | `NOT_FOUND` | Unknown SKU, reservation or order |
 | 409 | `INSUFFICIENT_STOCK` | Not enough stock; `details` lists the shortage per SKU. Also a stock correction below the reserved stock |
-| 409 | `DUPLICATE` | Order already reserved, or already sent to print |
+| 409 | `DUPLICATE` | Order already reserved, or already sent to print, or purchase order already received |
 | 409 | `INVALID_STATUS` | Releasing a line that was already sent to print (same code as printing uses) |
 | 500 | `INTERNAL_ERROR` | Anything unexpected |
 
 ## Database
 
-Four tables from the warehouse ERD (`products/ERD/entity-relationship-diagram-warehouse.md`):
+Six tables from the warehouse ERD (`products/ERD/entity-relationship-diagram-warehouse.md`):
 
 | Table | Holds |
 | --- | --- |
 | `inventory` | One row per SKU: price, `on_product_list`, stock per location (`quantity_on_hand` in Middelburg, `quantity_in_transit`, `quantity_hong_kong`), `quantity_reserved`, `reorder_point`, `reorder_quantity` |
 | `reservations` | One row per reserved order line: `reservation_ref` (unique), `order_number` + `line_number` (unique together), `stock_id`, `quantity`, `status` (`reserved`, `picked`, `released`) |
-| `warehouse_alerts` | Problems the warehouse reports: `alert_type` (`LOW_STOCK`, …), `severity`, `message`, `is_resolved`, `stock_id` |
-| `stock_movements` | Every change to the stock on hand: `movement_type` (`RECEIPT`, `SHIPMENT`, `ADJUSTMENT`, `RETURN`), `quantity_change`, `order_number`, `operator_id` |
+| `warehouse_alerts` | Problems the warehouse reports: `alert_type` (`LOW_STOCK`, `QUANTITY_MISMATCH`, …), `severity`, `message`, `is_resolved`, `stock_id` |
+| `stock_movements` | Every change to the stock on hand: `movement_type` (`RECEIPT`, `SHIPMENT`, `ADJUSTMENT`, `RETURN`), `quantity_change`, `order_number`, `replenishment_id` (for a receipt), `operator_id` |
+| `replenishment_orders` | Purchase orders to Hong Kong: `po_number` (unique), `trigger_type` (`AUTO_ROP`, `MANUAL_OVERRIDE`), `status` (`PENDING`, `SENT_TO_SUPPLIER`, `IN_TRANSIT`, `RECEIVED`), `expected_delivery` |
+| `replenishment_order_lines` | One SKU per purchase order line: `line_number` (unique per purchase order), `stock_id`, `requested_quantity`, `received_quantity` (empty until the goods arrive) |
 
 Available to promise = `quantity_on_hand − quantity_reserved`. Quantity owned = `quantity_on_hand + quantity_in_transit + quantity_hong_kong` (WH-02, US-WH-03). Both are calculated, not stored.
-
-`ReplenishmentOrders` and `ReplenishmentOrderLines` from the ERD are added with the re-order features.
 
 The Prisma client is generated into `src/generated/prisma` and is not committed. Run `npm run prisma:generate` after changing `prisma/schema.prisma`.
 
 ## Demo data
 
-| SKU | Product | Size | Colour | Price | On hand | Reserved | Re-order point |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| SKU01SB | Stuffed animal | S | Brown | € 14,95 | 30 | 0 | 10 |
-| SKU01MW | Stuffed animal | M | White | € 19,95 | 25 | 0 | 10 |
-| SKU02LW | Mug | L | White | € 12,95 | 40 | 2 | 20 |
-| SKU03MP | T-shirt | M | Pink | € 17,95 | 8 | 0 | 15 |
+| SKU | Product | Size | Colour | Price | On hand | Reserved | In transit | Hong Kong | Re-order point |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SKU01SB | Stuffed animal | S | Brown | € 14,95 | 30 | 0 | 0 | 100 | 10 |
+| SKU01MW | Stuffed animal | M | White | € 19,95 | 25 | 0 | 0 | 0 | 10 |
+| SKU02LW | Mug | L | White | € 12,95 | 40 | 2 | 300 | 200 | 20 |
+| SKU03MP | T-shirt | M | Pink | € 17,95 | 8 | 0 | 0 | 150 | 15 |
 
 Reservations for the orders in the web shop, printing and DHL seeds:
 
@@ -189,7 +213,15 @@ Reservations for the orders in the web shop, printing and DHL seeds:
 | ORD-2026-000102 | SKU02LW × 5, SKU02LW × 1 | picked | Printing already has the blanks |
 | ORD-2026-000103 | SKU01MW × 1 | picked | Already delivered by DHL |
 
-SKU03MP starts below its re-order point, for the low-stock demo.
+Purchase orders to Hong Kong, the same ones as in the Hong Kong seed (do not change them: the control tower closes its low-stock alert when their `goods_received` arrives). In transit and Hong Kong above match them:
+
+| Purchase order | Lines | Status |
+| --- | --- | --- |
+| PO-2026-000044 | SKU02LW × 300 | `IN_TRANSIT` (dispatched by Hong Kong, expected 2026-12-08) |
+| PO-2026-000045 | SKU02LW × 200, SKU01SB × 100 | `SENT_TO_SUPPLIER` |
+| PO-2026-000046 | SKU03MP × 150 | `SENT_TO_SUPPLIER` |
+
+SKU03MP starts below its re-order point, for the low-stock demo. Receiving PO-2026-000046 brings it back above.
 
 ## Project structure
 
@@ -208,6 +240,8 @@ src/
 │   ├── sku.ts                # Business rule: SKU format SKU + product number + size + colour (US-WH-02)
 │   ├── lowStock.ts           # Business rule: one low-stock message per drop below the reorder point (US-WH-07)
 │   ├── stockCorrection.ts    # Business rule: a stock correction never goes below the reserved stock (US-WH-15)
+│   ├── goodsReceipt.ts       # Business rules: received stock comes off in transit, then Hong Kong; quantity mismatch (US-WH-09)
+│   ├── poNumber.ts           # Business rule: PO-2026-000045
 │   └── stock.ts              # Business rules: available to promise, shortfall, re-order point, shortages (no split orders)
 ├── middleware/
 │   ├── errorHandling.ts      # Turns errors into the contract error format
@@ -217,20 +251,22 @@ src/
 │   ├── stock.ts              # GET /api/stock, GET /api/stock/availability, POST /api/stock/corrections
 │   ├── reservations.ts       # POST, GET, DELETE /api/reservations
 │   ├── orders.ts             # POST /api/orders/{order_number}/sent-to-print
-│   └── alerts.ts             # GET /api/alerts
+│   ├── alerts.ts             # GET /api/alerts
+│   └── purchaseOrders.ts     # GET /api/purchase-orders, POST /api/purchase-orders/{po_number}/receipt
 ├── services/
 │   ├── InventoryService.ts   # Reads the stock
 │   ├── ReservationService.ts # Reserve, release, Sent to print (database transactions)
 │   ├── StockAlertService.ts  # Low-stock check: open or resolve the alert, send low_stock (US-WH-07)
 │   ├── StockCorrectionService.ts # Stock correction with an ADJUSTMENT movement (US-WH-15)
+│   ├── PurchaseOrderService.ts # Purchase orders and the goods receipt, send goods_received (US-WH-09)
 │   ├── partnerClients.ts     # Messages to printing and the control tower
 │   └── index.ts
 └── types/
     └── index.ts              # API shapes
 
 prisma/
-├── schema.prisma             # inventory (with on_product_list), reservations, stock_movements, warehouse_alerts
-├── seed.ts                   # Demo stock and reservations
+├── schema.prisma             # inventory (with on_product_list), reservations, stock_movements, warehouse_alerts, replenishment_orders, replenishment_order_lines
+├── seed.ts                   # Demo stock, reservations and purchase orders
 └── migrations/
 
 tests/                        # Vitest unit tests
@@ -262,6 +298,9 @@ npm run prisma:studio    # Look at the database in the browser
 - `StockAlertService.test.ts` – the low-stock check: opens the alert and sends `low_stock`, nothing while open, resolves when back above, control tower down
 - `stockCorrection.test.ts` – business rule: a stock correction never goes below the reserved stock (US-WH-15)
 - `StockCorrectionService.test.ts` – the stock correction: new quantity and `ADJUSTMENT` movement, nothing when unchanged, refused below reserved, unknown or unlisted SKU
+- `goodsReceipt.test.ts` – business rules: received stock comes off in transit, then Hong Kong; quantity mismatch; the `PO-2026-000045` format (US-WH-09)
+- `PurchaseOrderService.test.ts` – the goods receipt: stock per location, `RECEIPT` movement, `RECEIVED`, `goods_received`, quantity mismatch alert, a line with 0, control tower down, unknown / already received purchase order, missing or wrong lines
+- `purchaseOrders.test.ts` – `GET /api/purchase-orders` and `POST /api/purchase-orders/{po_number}/receipt`: answers and `400` / `409` errors
 - `sku.test.ts` – business rule: the SKU format, e.g. SKU02LW (WH-01, US-WH-02)
 - `productList.test.ts` – business rule: only SKUs on the client's fixed product list reach the web shop (US-WH-12)
 - `stock.test.ts` – business rules: available to promise, quantity owned (US-WH-03), shortfall (US-WH-04), re-order point, shortages per SKU (the same SKU on two lines is added together)
@@ -273,7 +312,7 @@ npm run prisma:studio    # Look at the database in the browser
 
 The tests replace the database and the partners with fakes, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
-`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-07 it proves that dropping below the reorder point opens one alert, another order while below opens no second one, and going back above resolves it. For US-WH-15 it proves that a stock correction shows the new quantity at once and opens the low-stock alert, that a correction below the reserved stock is refused, and that correcting back up resolves the alert. For US-WH-03 it checks that total owned is the three locations added up. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
+`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-07 it proves that dropping below the reorder point opens one alert, another order while below opens no second one, and going back above resolves it. For US-WH-15 it proves that a stock correction shows the new quantity at once and opens the low-stock alert, that a correction below the reserved stock is refused, and that correcting back up resolves the alert. For US-WH-09 it receives an open purchase order and proves that Middelburg and available stock go up by the received quantity while total owned stays the same, that the purchase order is then received, and that receiving it twice or receiving an unknown one is refused; each run receives one purchase order, so reseed after three runs. For US-WH-03 it checks that total owned is the three locations added up. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
 
 ## Environment variables
 

@@ -5,6 +5,7 @@ import { stockRouter } from './routes/stock.js';
 import { reservationsRouter } from './routes/reservations.js';
 import { ordersRouter } from './routes/orders.js';
 import { alertsRouter } from './routes/alerts.js';
+import { purchaseOrdersRouter } from './routes/purchaseOrders.js';
 import { errorHandler } from './middleware/errorHandling.js';
 import { requestLogger } from './middleware/requestLogger.js';
 
@@ -28,5 +29,6 @@ app.use('/api/stock', stockRouter); // stock overview, availability check and st
 app.use('/api/reservations', reservationsRouter); // web shop: reserve, status and release
 app.use('/api/orders', ordersRouter); // the "Sent to print" button
 app.use('/api/alerts', alertsRouter); // low-stock alerts on the warehouse page (US-WH-07)
+app.use('/api/purchase-orders', purchaseOrdersRouter); // purchase orders to Hong Kong and their goods receipt (US-WH-09)
 
 app.use(errorHandler);

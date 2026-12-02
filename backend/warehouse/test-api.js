@@ -36,6 +36,7 @@ let reservationRef;
 let mugAvailableBefore; // available mugs before this run reserves anything (US-WH-05)
 let mugBeforePick; // the mug's stock row just before 'Sent to print' (US-WH-10)
 let animalOnHandBefore; // SKU01MW on hand before the stock correction, to put it back afterwards (US-WH-15)
+let receivedPoNumber; // the purchase order received by the goods receipt test (US-WH-09)
 
 // A POST /api/reservations body for one mug (contracts.md, section 5.1)
 const reservationBody = (orderNumber, quantity) => ({
@@ -69,6 +70,12 @@ const correctionBody = (sku, quantityOnHand) => ({
   meta: { message_type: 'stock_correction', source: 'smoke-test', version: 1 },
   data: { sku, quantity_on_hand: quantityOnHand, operator_id: 'Smoke test' },
 });
+
+// The purchase orders that are not received yet (US-WH-09)
+const openPurchaseOrders = async () => {
+  const res = await request('GET', '/api/purchase-orders?open=true');
+  return res.data.data.purchase_orders;
+};
 
 // The open LOW_STOCK alerts of one SKU right now
 const openLowStockAlerts = async (sku) => {
@@ -307,6 +314,62 @@ const tests = [
     check: (res) => res.data.answer.stock.quantity_on_hand === animalOnHandBefore
       && res.data.answer.low_stock_message_sent === false
       && res.data.alerts.length === 0,
+  },
+  {
+    name: 'Open purchase orders to Hong Kong', expect: 200,
+    fn: () => request('GET', '/api/purchase-orders?open=true'),
+    check: (res) => res.data.data.purchase_orders.every((po) =>
+      /^PO-\d{4}-\d{6}$/.test(po.po_number) && po.status !== 'RECEIVED' && po.lines.length > 0
+      && po.lines.every((line) => line.received_quantity === null)),
+  },
+  {
+    // US-WH-09: receive everything that was ordered; Middelburg and available go up, total owned stays the same
+    // (the stock only moves from in transit / Hong Kong to Middelburg)
+    name: 'Goods receipt raises the stock in Middelburg and the available stock', expect: 200,
+    fn: async () => {
+      const open = await openPurchaseOrders();
+      if (open.length === 0) return { status: 0, data: 'Reseed first: every purchase order is already received' };
+      const po = open.find((p) => p.po_number === 'PO-2026-000046') ?? open[0];
+      receivedPoNumber = po.po_number;
+      const before = await Promise.all(po.lines.map((line) => stockRowOf(line.sku)));
+      const res = await request('POST', `/api/purchase-orders/${po.po_number}/receipt`, {
+        body: {
+          meta: { message_type: 'goods_receipt', source: 'smoke-test', version: 1 },
+          data: {
+            lines: po.lines.map((line) => ({ line_number: line.line_number, sku: line.sku, quantity: line.requested_quantity })),
+            operator_id: 'Smoke test',
+          },
+        },
+      });
+      const after = await Promise.all(po.lines.map((line) => stockRowOf(line.sku)));
+      return { status: res.status, data: { po, before, after, answer: res.data.data ?? res.data } };
+    },
+    check: (res) => res.data.po.lines.every((line, i) => {
+      const { before, after } = { before: res.data.before[i], after: res.data.after[i] };
+      return after.quantity_on_hand === before.quantity_on_hand + line.requested_quantity
+        && after.available_quantity === before.available_quantity + line.requested_quantity
+        && after.quantity_owned === before.quantity_owned;
+    }) && typeof res.data.answer.control_tower_notified === 'boolean' && res.data.answer.quantity_mismatches === 0,
+  },
+  {
+    name: 'A received purchase order is no longer open', expect: 200,
+    fn: () => request('GET', '/api/purchase-orders'),
+    check: (res) => res.data.data.purchase_orders.some((po) => po.po_number === receivedPoNumber && po.status === 'RECEIVED'
+      && po.lines.every((line) => line.received_quantity === line.requested_quantity)),
+  },
+  {
+    name: 'Receiving the same purchase order twice', expect: 409,
+    fn: () => request('POST', `/api/purchase-orders/${receivedPoNumber}/receipt`, {
+      body: { data: { lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 1 }] } },
+    }),
+    check: (res) => res.data.error.code === 'DUPLICATE',
+  },
+  {
+    name: 'Goods receipt for an unknown purchase order', expect: 404,
+    fn: () => request('POST', '/api/purchase-orders/PO-2026-999999/receipt', {
+      body: { data: { lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 1 }] } },
+    }),
+    check: (res) => res.data.error.code === 'NOT_FOUND',
   },
   {
     name: 'Reserve stock for an order to send to print', expect: 201,

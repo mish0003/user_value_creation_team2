@@ -12,7 +12,6 @@ datasource db {
 
 // Tables from the warehouse ERD (products/ERD/entity-relationship-diagram-warehouse).
 // Field names are camelCase in the code; @map keeps the snake_case column names from the ERD and contracts.md.
-// ReplenishmentOrders and ReplenishmentOrderLines are added with the features that use them.
 
 // One row per SKU
 model Inventory {
@@ -39,6 +38,7 @@ model Inventory {
   reservations      Reservation[]
   stockMovements    StockMovement[]
   alerts            WarehouseAlert[]
+  replenishmentLines ReplenishmentOrderLine[]
 
   @@map("inventory")
 }
@@ -62,11 +62,12 @@ model Reservation {
 }
 
 // Every change to quantity_on_hand, so the stock on hand can always be explained.
-// replenishment_id from the ERD is added together with the ReplenishmentOrders table.
 model StockMovement {
-  id             Int       @id @default(autoincrement()) @map("movement_id")
-  stockId        Int       @map("stock_id")
-  stock          Inventory @relation(fields: [stockId], references: [id])
+  id                 Int                 @id @default(autoincrement()) @map("movement_id")
+  stockId            Int                 @map("stock_id")
+  stock              Inventory           @relation(fields: [stockId], references: [id])
+  replenishmentId    Int?                @map("replenishment_id") // set for a RECEIPT from a purchase order (US-WH-09)
+  replenishmentOrder ReplenishmentOrder? @relation(fields: [replenishmentId], references: [id])
   movementType   String    @map("movement_type") // RECEIPT, SHIPMENT, ADJUSTMENT or RETURN
   quantityChange Int       @map("quantity_change") // negative when stock leaves, e.g. -2
   orderNumber    String?   @map("order_number") // set when the movement belongs to an order
@@ -74,6 +75,37 @@ model StockMovement {
   operatorId     String?   @map("operator_id") // free-text name of the warehouse user; the warehouse has no login
 
   @@map("stock_movements")
+}
+
+// A purchase order to the Hong Kong supplier (WH-06, WH-08). po_number is the warehouse's own key, sent to Hong Kong.
+// Status: PENDING -> SENT_TO_SUPPLIER -> IN_TRANSIT -> RECEIVED (the goods receipt, US-WH-09).
+model ReplenishmentOrder {
+  id               Int      @id @default(autoincrement()) @map("replenishment_id")
+  poNumber         String   @unique @map("po_number") // e.g. PO-2026-000045
+  triggerType      String   @map("trigger_type") // AUTO_ROP (nightly job) or MANUAL_OVERRIDE (supervisor)
+  status           String // PENDING, SENT_TO_SUPPLIER, IN_TRANSIT or RECEIVED
+  createdAt        DateTime @default(now()) @map("created_at")
+  expectedDelivery String?  @map("expected_delivery") // YYYY-MM-DD, when known
+
+  lines          ReplenishmentOrderLine[]
+  stockMovements StockMovement[]
+
+  @@map("replenishment_orders")
+}
+
+// One SKU on a purchase order. received_quantity stays empty until the goods arrive (US-WH-09).
+model ReplenishmentOrderLine {
+  id                 Int                @id @default(autoincrement()) @map("line_id")
+  replenishmentId    Int                @map("replenishment_id")
+  replenishmentOrder ReplenishmentOrder @relation(fields: [replenishmentId], references: [id])
+  lineNumber         Int                @map("line_number") // position on the purchase order, starting at 1
+  stockId            Int                @map("stock_id")
+  stock              Inventory          @relation(fields: [stockId], references: [id])
+  requestedQuantity  Int                @map("requested_quantity")
+  receivedQuantity   Int?               @map("received_quantity")
+
+  @@unique([replenishmentId, lineNumber]) // one line per position on a purchase order
+  @@map("replenishment_order_lines")
 }
 
 // Problems the warehouse reports, e.g. a SKU whose available stock dropped below its reorder point (WH-05, US-WH-07).
