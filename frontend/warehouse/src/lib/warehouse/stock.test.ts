@@ -12,6 +12,10 @@ import {
 	sendToPrint,
 	stockStatusLabel,
 	lowStockAlertText,
+	formatChange,
+	replaceStockRow,
+	correctionOutcome,
+	correctStock,
 	type Reservation,
 	type StockRow
 } from './stock.js';
@@ -258,5 +262,100 @@ describe('lowStockAlertText', () => {
 
 	it('is empty when there is no open alert', () => {
 		expect(lowStockAlertText(lowRow)).toBe('');
+	});
+});
+
+// US-WH-15: stock correction for the demo
+describe('stock correction', () => {
+	// SKU01MW corrected from 25 to 5: below its reorder point of 10
+	const corrected: StockRow = {
+		sku: 'SKU01MW', name: 'Stuffed animal', size: 'M', colour: 'White', unit_price_cents: 1995,
+		quantity_on_hand: 5, quantity_reserved: 0, available_quantity: 5, quantity_in_transit: 0,
+		quantity_hong_kong: 0, quantity_owned: 5, reorder_point: 10, reorder_quantity: 100, below_reorder_point: true,
+		on_product_list: true, low_stock_alert_open: true, updated_at: '2026-12-02T10:00:00.000Z'
+	};
+	const answerFor = (changes: object = {}) => ({
+		stock: corrected,
+		previous_quantity_on_hand: 25,
+		quantity_change: -20,
+		low_stock_message_sent: true,
+		warning: null,
+		...changes
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('formats the change with its sign', () => {
+		expect(formatChange(-20)).toBe('−20');
+		expect(formatChange(12)).toBe('+12');
+		expect(formatChange(0)).toBe('no change');
+	});
+
+	it('puts the corrected row in place, so the overview shows the new quantity at once', () => {
+		const other = { ...corrected, sku: 'SKU02LW', quantity_on_hand: 40 };
+		const old = { ...corrected, quantity_on_hand: 25, available_quantity: 25, below_reorder_point: false };
+
+		expect(replaceStockRow([old, other], corrected)).toEqual([corrected, other]);
+	});
+
+	it('says the low-stock message was sent when the correction went below the reorder point', () => {
+		expect(correctionOutcome(answerFor())).toEqual({
+			kind: 'success',
+			message:
+				'SKU01MW corrected from 25 to 5 in Middelburg (−20); 5 available. ' +
+				'Below the reorder point: the low-stock message was sent to the control tower.'
+		});
+	});
+
+	it('says the control tower was already told when the SKU was below before', () => {
+		const outcome = correctionOutcome(answerFor({ low_stock_message_sent: false }));
+
+		expect(outcome.message).toContain('Still below the reorder point; the control tower was already told.');
+	});
+
+	it('shows only the new quantity when the stock stays above the reorder point', () => {
+		const above = { ...corrected, quantity_on_hand: 30, available_quantity: 30, below_reorder_point: false, low_stock_alert_open: false };
+
+		expect(correctionOutcome(answerFor({ stock: above, quantity_change: 5, low_stock_message_sent: false }))).toEqual({
+			kind: 'success',
+			message: 'SKU01MW corrected from 25 to 30 in Middelburg (+5); 30 available.'
+		});
+	});
+
+	it('shows a warning when the stock was corrected but the control tower was not told', () => {
+		const outcome = correctionOutcome(
+			answerFor({ low_stock_message_sent: false, warning: 'Stock corrected, but the control tower was not told about the low stock (fetch failed)' })
+		);
+
+		expect(outcome.kind).toBe('warning');
+	});
+
+	it('posts the SKU, the counted quantity and the operator name', async () => {
+		const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: answerFor() }), { status: 200 }));
+		vi.stubGlobal('fetch', fetchMock);
+
+		const result = await correctStock('SKU01MW', 5, ' Jan de Vries ');
+
+		expect(fetchMock.mock.calls[0][0]).toMatch(/\/warehouse\/api\/stock\/corrections$/);
+		expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+		expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+			data: { sku: 'SKU01MW', quantity_on_hand: 5, operator_id: 'Jan de Vries' }
+		});
+		expect(result.row).toEqual(corrected);
+		expect(result.outcome.kind).toBe('success');
+	});
+
+	it('shows the warehouse error when the correction is refused', async () => {
+		const refused = { error: { code: 'INSUFFICIENT_STOCK', message: 'SKU02LW cannot be corrected to 1: 2 are reserved for orders' } };
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(refused), { status: 409 })));
+
+		const result = await correctStock('SKU02LW', 1, '');
+
+		expect(result).toEqual({
+			outcome: { kind: 'error', message: 'SKU02LW cannot be corrected to 1: 2 are reserved for orders' },
+			row: null
+		});
 	});
 });

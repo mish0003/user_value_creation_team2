@@ -46,6 +46,17 @@ export type SentToPrintOutcome = {
 
 export type ReleaseOutcome = SentToPrintOutcome;
 
+export type StockCorrectionOutcome = SentToPrintOutcome;
+
+// The answer of a stock correction (POST /api/stock/corrections, US-WH-15)
+export type StockCorrectionAnswer = {
+	stock: StockRow; // the corrected row, the same as in the stock overview
+	previous_quantity_on_hand: number;
+	quantity_change: number; // e.g. -22 when 30 became 8
+	low_stock_message_sent: boolean; // true: the control tower got the low-stock message (US-WH-07)
+	warning: string | null; // set when the stock was corrected, but the control tower or the check failed
+};
+
 // The full stock picture. Goes through the API gateway: /warehouse/... -> warehouse service.
 export async function loadStock(): Promise<StockRow[]> {
 	const body = await api('/warehouse/api/stock');
@@ -179,4 +190,62 @@ export async function releaseReservation(line: Reservation): Promise<ReleaseOutc
 		kind: 'success',
 		message: `${line.reservation_ref} released: ${line.quantity} × ${line.sku} is available again.`,
 	};
+}
+
+// Shows the change with its sign, e.g. -22 -> "−22", 12 -> "+12", 0 -> "no change"
+export function formatChange(change: number): string {
+	if (change === 0) return 'no change';
+	return change > 0 ? `+${change}` : `−${-change}`;
+}
+
+// Puts the corrected row in place of the old one, so the overview shows the new quantity at once (US-WH-15)
+export function replaceStockRow(stock: StockRow[], row: StockRow): StockRow[] {
+	return stock.map((current) => (current.sku === row.sku ? row : current));
+}
+
+// The text shown after a stock correction (US-WH-15): the new quantity, and whether the control tower was told
+export function correctionOutcome(answer: StockCorrectionAnswer): StockCorrectionOutcome {
+	const { stock } = answer;
+	const summary =
+		`${stock.sku} corrected from ${answer.previous_quantity_on_hand} to ${stock.quantity_on_hand} in Middelburg ` +
+		`(${formatChange(answer.quantity_change)}); ${stock.available_quantity} available.`;
+
+	if (answer.warning) return { kind: 'warning', message: `${summary} ${answer.warning}.` };
+	if (answer.low_stock_message_sent) {
+		return {
+			kind: 'success',
+			message: `${summary} Below the reorder point: the low-stock message was sent to the control tower.`,
+		};
+	}
+	if (stock.below_reorder_point && stock.low_stock_alert_open) {
+		return { kind: 'success', message: `${summary} Still below the reorder point; the control tower was already told.` };
+	}
+	return { kind: 'success', message: summary };
+}
+
+// The "Save correction" button (US-WH-15): sets the stock on hand of one SKU to the counted quantity.
+// We use fetch here instead of api(), because we need the error message from the answer body.
+// operatorName is optional: the warehouse has no login, so the user types a name for the stock movement.
+export async function correctStock(
+	sku: string,
+	quantityOnHand: number,
+	operatorName: string
+): Promise<{ outcome: StockCorrectionOutcome; row: StockRow | null }> {
+	const name = operatorName.trim();
+	const response = await fetch(`${GATEWAY_URL}/warehouse/api/stock/corrections`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			data: { sku, quantity_on_hand: quantityOnHand, ...(name ? { operator_id: name } : {}) },
+		}),
+	});
+	const body = await response.json().catch(() => null);
+
+	if (!response.ok) {
+		// e.g. 409 INSUFFICIENT_STOCK (below the reserved stock) or 400 VALIDATION_ERROR
+		const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
+		return { outcome: { kind: 'error', message }, row: null };
+	}
+
+	return { outcome: correctionOutcome(body.data), row: body.data.stock };
 }

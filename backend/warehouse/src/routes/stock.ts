@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { inventoryService } from '../services/index.js';
+import { inventoryService, stockAlertService, stockCorrectionService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
@@ -16,6 +16,17 @@ export const stockRouter = Router();
 const availabilityQuerySchema = z.object({
   sku: z.string().refine(isValidSku, SKU_FORMAT_MESSAGE), // WH-01: e.g. SKU02LW
   quantity: z.coerce.number().int().positive(),
+});
+
+// Body of POST /api/stock/corrections in the meta/data format; only "data" is used.
+// quantity_on_hand is the counted stock in Middelburg; 0 is allowed (the shelf is empty).
+// operator_id is optional: the warehouse has no login, so it is the name typed on the page (warehouse ERD).
+const stockCorrectionSchema = z.object({
+  data: z.object({
+    sku: z.string().refine(isValidSku, SKU_FORMAT_MESSAGE), // WH-01: e.g. SKU02LW
+    quantity_on_hand: z.number().int().min(0),
+    operator_id: z.string().trim().min(1).max(100).optional(),
+  }),
 });
 
 // Turns a database row into a row of the stock overview (snake_case, ISO dates)
@@ -76,6 +87,50 @@ stockRouter.get('/availability', asyncHandler(async (req, res) => {
       requested: quantity,
       available_quantity: available,
       shortfall: calculateShortfall(quantity, available),
+    },
+  });
+}));
+
+// POST /api/stock/corrections – stock correction for the demo (WH-16, US-WH-15).
+// Sets the quantity on hand of one SKU, then runs the low-stock check from US-WH-07 straight away:
+// when the available stock drops below the reorder point, the control tower gets the low_stock message.
+// The check is awaited here (not in the background), so the page can say whether the message went out.
+// Answers with the corrected stock row, so the overview shows the new quantity immediately.
+// Our own endpoint for our own page (contracts.md, section 5: services add their own frontend endpoints).
+stockRouter.post('/corrections', asyncHandler(async (req, res) => {
+  const { data } = stockCorrectionSchema.parse(req.body);
+
+  const correction = await stockCorrectionService.correctStock(data.sku, data.quantity_on_hand, data.operator_id ?? null);
+
+  // The correction is already saved; a failing check or an unreachable control tower only gives a warning
+  let lowStockMessageSent = false;
+  let warning: string | null = null;
+  try {
+    const [check] = await stockAlertService.checkLowStock([correction.stockId]);
+    if (check?.action === 'open_alert') {
+      lowStockMessageSent = check.controlTowerNotified === true;
+      if (!lowStockMessageSent) {
+        warning = `Stock corrected, but the control tower was not told about the low stock (${check.controlTowerError})`;
+      }
+    }
+  } catch (error) {
+    console.error('[warehouse] low-stock check after a stock correction failed:', error);
+    warning = 'Stock corrected, but the low-stock check failed';
+  }
+
+  const product = await inventoryService.getStockBySku(data.sku);
+  if (!product) {
+    throw new AppError(404, 'NOT_FOUND', `SKU ${data.sku} is not on the product list`);
+  }
+
+  res.json({
+    meta: createMeta('stock_correction'),
+    data: {
+      stock: toStockRow(product),
+      previous_quantity_on_hand: correction.previousQuantityOnHand,
+      quantity_change: correction.quantityChange,
+      low_stock_message_sent: lowStockMessageSent,
+      warning,
     },
   });
 }));

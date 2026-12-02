@@ -24,7 +24,7 @@ app.get('/health', (_req, res) => {
 
 // All paths start with /api (contracts.md, section 1)
 app.use('/api/products', productsRouter); // web shop: product list
-app.use('/api/stock', stockRouter); // stock overview and availability check
+app.use('/api/stock', stockRouter); // stock overview, availability check and stock correction
 app.use('/api/reservations', reservationsRouter); // web shop: reserve, status and release
 app.use('/api/orders', ordersRouter); // the "Sent to print" button
 app.use('/api/alerts', alertsRouter); // low-stock alerts on the warehouse page (US-WH-07)
