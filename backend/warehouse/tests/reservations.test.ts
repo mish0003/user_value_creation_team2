@@ -4,8 +4,8 @@ import type { AddressInfo } from 'node:net';
 
 // Replace the real services with fake ones, so the endpoint tests need no SQLite database.
 // The service itself is tested in ReservationService.test.ts.
-const { inventoryService, reservationService, stockAlertService } = vi.hoisted(() => ({
-  inventoryService: { getProducts: vi.fn(), getProductBySku: vi.fn() },
+const { inventoryService, reservationService, stockAlertService, stockCorrectionService } = vi.hoisted(() => ({
+  inventoryService: { getProducts: vi.fn(), getProductBySku: vi.fn(), getStockBySku: vi.fn() },
   reservationService: {
     reserveOrder: vi.fn(),
     releaseReservation: vi.fn(),
@@ -13,8 +13,9 @@ const { inventoryService, reservationService, stockAlertService } = vi.hoisted((
     sendOrderToPrint: vi.fn(),
   },
   stockAlertService: { checkLowStock: vi.fn(), getAlerts: vi.fn() },
+  stockCorrectionService: { correctStock: vi.fn() },
 }));
-vi.mock('../src/services/index.js', () => ({ inventoryService, reservationService, stockAlertService }));
+vi.mock('../src/services/index.js', () => ({ inventoryService, reservationService, stockAlertService, stockCorrectionService }));
 
 import { app } from '../src/app.js';
 import { AppError } from '../src/lib/errors.js';
@@ -162,6 +163,107 @@ describe('GET /api/stock/availability', () => {
 
     expect(response.status).toBe(404);
     expect((await response.json()).error.code).toBe('NOT_FOUND');
+  });
+});
+
+describe('POST /api/stock/corrections', () => {
+  // A valid stock correction body: the counted stock of the mugs in Middelburg
+  const correction = (data: Record<string, unknown>) => ({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ meta: { message_type: 'stock_correction', source: 'warehouse' }, data }),
+  });
+
+  beforeEach(() => {
+    stockCorrectionService.correctStock.mockResolvedValue({ stockId: 3, previousQuantityOnHand: 40, quantityOnHand: 20, quantityChange: -20 });
+    stockAlertService.checkLowStock.mockResolvedValue([{ stockId: 3, sku: 'SKU02LW', action: 'open_alert', controlTowerNotified: true }]);
+    inventoryService.getStockBySku.mockResolvedValue({ ...mug, quantityOnHand: 20, alerts: [{ id: 7 }] });
+  });
+
+  it('corrects the stock and answers with the new stock row, so the overview updates at once', async () => {
+    const response = await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 20, operator_id: 'Jan de Vries' }));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.meta.message_type).toBe('stock_correction');
+    expect(stockCorrectionService.correctStock).toHaveBeenCalledWith('SKU02LW', 20, 'Jan de Vries');
+    expect(body.data.stock).toMatchObject({
+      sku: 'SKU02LW', quantity_on_hand: 20, available_quantity: 18, below_reorder_point: true, low_stock_alert_open: true,
+    });
+    expect(body.data).toMatchObject({ previous_quantity_on_hand: 40, quantity_change: -20 });
+  });
+
+  it('runs the low-stock check for the corrected SKU and reports that the message was sent', async () => {
+    const body = await (await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 20 }))).json();
+
+    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([3]);
+    expect(body.data).toMatchObject({ low_stock_message_sent: true, warning: null });
+    expect(stockCorrectionService.correctStock).toHaveBeenCalledWith('SKU02LW', 20, null);
+  });
+
+  it('reports no message when the stock stays at or above the reorder point', async () => {
+    stockAlertService.checkLowStock.mockResolvedValue([{ stockId: 3, sku: 'SKU02LW', action: 'none' }]);
+
+    const body = await (await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 35 }))).json();
+
+    expect(body.data).toMatchObject({ low_stock_message_sent: false, warning: null });
+  });
+
+  it('still answers 200 with a warning when the control tower could not be reached', async () => {
+    stockAlertService.checkLowStock.mockResolvedValue([
+      { stockId: 3, sku: 'SKU02LW', action: 'open_alert', controlTowerNotified: false, controlTowerError: 'connect ECONNREFUSED' },
+    ]);
+
+    const response = await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 20 }));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.data.low_stock_message_sent).toBe(false);
+    expect(body.data.warning).toBe('Stock corrected, but the control tower was not told about the low stock (connect ECONNREFUSED)');
+  });
+
+  it('still answers 200 with a warning when the low-stock check fails', async () => {
+    stockAlertService.checkLowStock.mockRejectedValue(new Error('database is locked'));
+
+    const response = await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 20 }));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.data.warning).toBe('Stock corrected, but the low-stock check failed');
+  });
+
+  it('returns 409 INSUFFICIENT_STOCK from the service when the quantity is below the reserved stock', async () => {
+    stockCorrectionService.correctStock.mockRejectedValue(
+      new AppError(409, 'INSUFFICIENT_STOCK', 'SKU02LW cannot be corrected to 1: 2 are reserved for orders'),
+    );
+
+    const response = await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 1 }));
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.error.code).toBe('INSUFFICIENT_STOCK');
+    expect(stockAlertService.checkLowStock).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 VALIDATION_ERROR for a negative quantity', async () => {
+    const response = await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: -1 }));
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe('VALIDATION_ERROR');
+    expect(stockCorrectionService.correctStock).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 VALIDATION_ERROR for a quantity that is not a whole number', async () => {
+    const response = await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 2.5 }));
+
+    expect(response.status).toBe(400);
+  });
+
+  it('returns 400 VALIDATION_ERROR for a SKU in the wrong format', async () => {
+    const response = await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'mug', quantity_on_hand: 5 }));
+
+    expect(response.status).toBe(400);
+    expect(stockCorrectionService.correctStock).not.toHaveBeenCalled();
   });
 });
 

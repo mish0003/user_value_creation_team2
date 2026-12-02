@@ -35,6 +35,7 @@ const ORDER_G = `ORD-2026-3${run}`;
 let reservationRef;
 let mugAvailableBefore; // available mugs before this run reserves anything (US-WH-05)
 let mugBeforePick; // the mug's stock row just before 'Sent to print' (US-WH-10)
+let animalOnHandBefore; // SKU01MW on hand before the stock correction, to put it back afterwards (US-WH-15)
 
 // A POST /api/reservations body for one mug (contracts.md, section 5.1)
 const reservationBody = (orderNumber, quantity) => ({
@@ -56,6 +57,18 @@ const mugStock = async () => {
   const res = await request('GET', '/api/stock');
   return res.data.data.stock.find((row) => row.sku === 'SKU02LW');
 };
+
+// One SKU's row in the stock overview right now
+const stockRowOf = async (sku) => {
+  const res = await request('GET', '/api/stock');
+  return res.data.data.stock.find((row) => row.sku === sku);
+};
+
+// A POST /api/stock/corrections body: the counted stock on hand of one SKU (US-WH-15)
+const correctionBody = (sku, quantityOnHand) => ({
+  meta: { message_type: 'stock_correction', source: 'smoke-test', version: 1 },
+  data: { sku, quantity_on_hand: quantityOnHand, operator_id: 'Smoke test' },
+});
 
 // The open LOW_STOCK alerts of one SKU right now
 const openLowStockAlerts = async (sku) => {
@@ -247,6 +260,53 @@ const tests = [
       return { status: 204, data: { alerts: await openLowStockAlerts('SKU01SB') } };
     },
     check: (res) => res.data.alerts.length === 0,
+  },
+  {
+    // US-WH-15: the stuffed animal (reorder point 10) is corrected to 5, which is below the reorder point
+    name: 'Stock correction shows the new quantity at once and sends the low-stock message', expect: 200,
+    fn: async () => {
+      const before = await stockRowOf('SKU01MW');
+      animalOnHandBefore = before.quantity_on_hand;
+      if (before.quantity_reserved > 5 || before.available_quantity < 10) {
+        return { status: 0, data: 'Reseed first: SKU01MW needs at least 10 available and at most 5 reserved' };
+      }
+      const res = await request('POST', '/api/stock/corrections', { body: correctionBody('SKU01MW', 5) });
+      const after = await stockRowOf('SKU01MW');
+      return { status: res.status, data: { answer: res.data.data, after, alerts: await openLowStockAlerts('SKU01MW') } };
+    },
+    check: (res) => res.data.answer.stock.quantity_on_hand === 5
+      && res.data.after.quantity_on_hand === 5
+      && res.data.after.below_reorder_point === true
+      && res.data.after.low_stock_alert_open === true
+      && res.data.alerts.length === 1,
+  },
+  {
+    // US-WH-15: a correction below the stock reserved for orders is refused and changes nothing
+    name: 'Stock correction below the reserved stock is refused', expect: 409,
+    fn: async () => {
+      const before = await mugStock();
+      if (before.quantity_reserved === 0) return { status: 0, data: 'Reseed first: SKU02LW needs reserved stock' };
+      const res = await request('POST', '/api/stock/corrections', { body: correctionBody('SKU02LW', before.quantity_reserved - 1) });
+      const after = await mugStock();
+      return { status: res.status, data: { code: res.data.error?.code, before: before.quantity_on_hand, after: after.quantity_on_hand } };
+    },
+    check: (res) => res.data.code === 'INSUFFICIENT_STOCK' && res.data.after === res.data.before,
+  },
+  {
+    name: 'Stock correction with a negative quantity', expect: 400,
+    fn: () => request('POST', '/api/stock/corrections', { body: correctionBody('SKU01MW', -1) }),
+    check: (res) => res.data.error.code === 'VALIDATION_ERROR',
+  },
+  {
+    // Putting the stock back above the reorder point resolves the alert, so repeated runs start the same way
+    name: 'Correcting back up resolves the alert', expect: 200,
+    fn: async () => {
+      const res = await request('POST', '/api/stock/corrections', { body: correctionBody('SKU01MW', animalOnHandBefore) });
+      return { status: res.status, data: { answer: res.data.data, alerts: await openLowStockAlerts('SKU01MW') } };
+    },
+    check: (res) => res.data.answer.stock.quantity_on_hand === animalOnHandBefore
+      && res.data.answer.low_stock_message_sent === false
+      && res.data.alerts.length === 0,
   },
   {
     name: 'Reserve stock for an order to send to print', expect: 201,

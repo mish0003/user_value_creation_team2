@@ -6,6 +6,8 @@
 		loadOrders,
 		sendToPrint,
 		releaseReservation,
+		correctStock,
+		replaceStockRow,
 		canSendToPrint,
 		canRelease,
 		pickConfirmationText,
@@ -32,6 +34,14 @@
 	let busyOrderNumber = $state<string | null>(null);
 	// The reservation line whose Release button is being processed
 	let busyReservationRef = $state<string | null>(null);
+
+	// Stock correction form (US-WH-15): the SKU and the counted quantity on hand in Middelburg
+	let correctionSku = $state('');
+	let correctionQuantity = $state<number | null>(null);
+	let isCorrecting = $state(false);
+	// Only SKUs on the product list can be corrected, like they are the only ones that can be reserved
+	let correctableStock = $derived(stock.filter((row) => row.on_product_list));
+	let correctionRow = $derived(stock.find((row) => row.sku === correctionSku));
 
 	async function refresh() {
 		try {
@@ -70,6 +80,30 @@
 		await refresh();
 	}
 
+	// "Save correction" (US-WH-15): sets the stock on hand of one SKU. The corrected row from the answer replaces
+	// the old one straight away, so the overview shows the new quantity immediately; then both tables reload.
+	async function handleCorrection(event: SubmitEvent) {
+		event.preventDefault();
+		if (!correctionSku) {
+			outcome = { kind: 'error', message: 'Choose the SKU to correct.' };
+			return;
+		}
+		if (correctionQuantity === null || !Number.isInteger(correctionQuantity) || correctionQuantity < 0) {
+			outcome = { kind: 'error', message: 'The corrected quantity must be a whole number of 0 or more.' };
+			return;
+		}
+
+		isCorrecting = true;
+		const result = await correctStock(correctionSku, correctionQuantity, operatorName);
+		isCorrecting = false;
+		outcome = result.outcome;
+		if (result.row) {
+			stock = replaceStockRow(stock, result.row);
+			correctionQuantity = null;
+		}
+		await refresh();
+	}
+
 	// Load when the page opens, and every 5 seconds, so new web shop orders appear by themselves
 	onMount(() => {
 		refresh();
@@ -95,7 +129,36 @@
 	{:else if errorMessage}
 		<p class="error">Could not load the warehouse: {errorMessage}. Is the API gateway running on {GATEWAY_URL}?</p>
 	{:else}
+		<label class="operator">
+			Your name (saved with the stock movement)
+			<input bind:value={operatorName} maxlength="100" placeholder="e.g. Jan de Vries" />
+		</label>
+
 		<h2>Stock</h2>
+		<form class="correction" onsubmit={handleCorrection}>
+			<h3>Stock correction</h3>
+			<label>
+				SKU
+				<select bind:value={correctionSku}>
+					<option value="" disabled>Choose a SKU</option>
+					{#each correctableStock as row (row.sku)}
+						<option value={row.sku}>{row.sku} – {row.name}</option>
+					{/each}
+				</select>
+			</label>
+			<label>
+				Corrected quantity in Middelburg
+				<input type="number" min="0" step="1" bind:value={correctionQuantity} placeholder="e.g. 5" />
+			</label>
+			<button type="submit" disabled={isCorrecting}>Save correction</button>
+			{#if correctionRow}
+				<p class="hint">
+					Now {correctionRow.quantity_on_hand} in Middelburg, {correctionRow.quantity_reserved} reserved, re-order point
+					{correctionRow.reorder_point}. The quantity cannot be lower than the reserved stock.
+				</p>
+			{/if}
+		</form>
+
 		{#if stock.length === 0}
 			<p>There are no products yet.</p>
 		{:else}
@@ -158,10 +221,6 @@
 
 		<h2>Orders with reserved stock</h2>
 		<p class="hint">Orders still to pick are at the top, oldest first.</p>
-		<label class="operator">
-			Your name (saved with the stock movement)
-			<input bind:value={operatorName} maxlength="100" placeholder="e.g. Jan de Vries" />
-		</label>
 
 		{#if orders.length === 0}
 			<p>There are no reservations yet.</p>
@@ -295,9 +354,38 @@
 		margin-bottom: 1rem;
 	}
 
-	input {
+	input,
+	select {
 		padding: 0.4rem;
 		font: inherit;
+	}
+
+	.correction {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: 0.75rem;
+		padding: 0.75rem 1rem;
+		margin-bottom: 1rem;
+		border: 1px solid #ddd;
+		border-radius: 4px;
+	}
+
+	.correction h3 {
+		width: 100%;
+		margin: 0;
+		font-size: 1rem;
+	}
+
+	.correction label {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+	}
+
+	.correction .hint {
+		width: 100%;
+		margin: 0;
 	}
 
 	.outcome {

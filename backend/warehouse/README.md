@@ -46,6 +46,7 @@ All paths start with `/api`. Requests and answers use the `meta` / `data` format
 | GET | `/api/stock` | Full stock picture: stock per location (Middelburg, in transit, Hong Kong), total owned (US-WH-03), reserved, available, re-order point, on the product list or not |
 | GET | `/api/reservations` | All reservations (without `order_number`) |
 | GET | `/api/alerts?open=true` | Warehouse alerts, e.g. open low-stock alerts (US-WH-07) |
+| POST | `/api/stock/corrections` | Stock correction for the demo (US-WH-15): set the stock on hand of one SKU |
 | POST | `/api/orders/{order_number}/sent-to-print` | The *Sent to print* button (T17, WH-09, US-WH-10); the page asks to confirm the pick first |
 | GET | `/health` | Health check |
 
@@ -73,6 +74,22 @@ When the available stock of a SKU drops below its reorder point, the warehouse s
 - **Control tower down:** the alert is still saved, so the drop is recorded and not reported again for every order; the error is logged.
 - The warehouse page shows *Control tower alerted* next to *Below reorder point*.
 - The seed has no alert. SKU03MP starts below its reorder point, so its first stock check opens one.
+
+### Stock correction (US-WH-15)
+
+For the demo: the *Stock correction* form on the warehouse page sets the stock on hand in Middelburg of one SKU to a counted quantity (WH-16), to show a stock shortage on the dashboard.
+
+```json
+"meta": { "message_type": "stock_correction", "…": "…" },
+"data": { "sku": "SKU01MW", "quantity_on_hand": 5, "operator_id": "Jan de Vries" }
+```
+
+- **The quantity replaces the stock on hand** in Middelburg, like a recount of the shelf. Available stock follows from it (on hand − reserved). `0` is allowed.
+- **Not below the reserved stock:** those blanks are promised to orders, so `409 INSUFFICIENT_STOCK` refuses it and nothing changes.
+- **Every change is explained:** an `ADJUSTMENT` stock movement saves the difference (e.g. `-20`) and the name typed on the page.
+- **Low-stock message:** right after the correction, the low-stock check from US-WH-07 runs. When the available stock drops below the reorder point, the control tower gets `low_stock` (once per drop, like after an order). Correcting back up resolves the alert.
+- **Shown immediately:** the answer contains the corrected stock row, which the page puts in the overview straight away. `low_stock_message_sent` says whether the control tower was told; `warning` is set when the stock was corrected but the control tower or the check failed.
+- Only SKUs on the product list can be corrected (`404 NOT_FOUND` otherwise).
 
 ### Reserve stock
 
@@ -133,7 +150,7 @@ Errors use `meta` + `error` instead of `data`:
 | --- | --- | --- |
 | 400 | `VALIDATION_ERROR` | Missing or wrong field, e.g. a SKU that is not like SKU02LW, a wrong order number, quantity 0, a line number twice, an unknown SKU in an order |
 | 404 | `NOT_FOUND` | Unknown SKU, reservation or order |
-| 409 | `INSUFFICIENT_STOCK` | Not enough stock; `details` lists the shortage per SKU |
+| 409 | `INSUFFICIENT_STOCK` | Not enough stock; `details` lists the shortage per SKU. Also a stock correction below the reserved stock |
 | 409 | `DUPLICATE` | Order already reserved, or already sent to print |
 | 409 | `INVALID_STATUS` | Releasing a line that was already sent to print (same code as printing uses) |
 | 500 | `INTERNAL_ERROR` | Anything unexpected |
@@ -190,13 +207,14 @@ src/
 │   ├── productList.ts        # Business rule: only SKUs on the fixed product list (US-WH-12)
 │   ├── sku.ts                # Business rule: SKU format SKU + product number + size + colour (US-WH-02)
 │   ├── lowStock.ts           # Business rule: one low-stock message per drop below the reorder point (US-WH-07)
+│   ├── stockCorrection.ts    # Business rule: a stock correction never goes below the reserved stock (US-WH-15)
 │   └── stock.ts              # Business rules: available to promise, shortfall, re-order point, shortages (no split orders)
 ├── middleware/
 │   ├── errorHandling.ts      # Turns errors into the contract error format
 │   └── requestLogger.ts      # Logs every request
 ├── routes/
 │   ├── products.ts           # GET /api/products
-│   ├── stock.ts              # GET /api/stock, GET /api/stock/availability
+│   ├── stock.ts              # GET /api/stock, GET /api/stock/availability, POST /api/stock/corrections
 │   ├── reservations.ts       # POST, GET, DELETE /api/reservations
 │   ├── orders.ts             # POST /api/orders/{order_number}/sent-to-print
 │   └── alerts.ts             # GET /api/alerts
@@ -204,6 +222,7 @@ src/
 │   ├── InventoryService.ts   # Reads the stock
 │   ├── ReservationService.ts # Reserve, release, Sent to print (database transactions)
 │   ├── StockAlertService.ts  # Low-stock check: open or resolve the alert, send low_stock (US-WH-07)
+│   ├── StockCorrectionService.ts # Stock correction with an ADJUSTMENT movement (US-WH-15)
 │   ├── partnerClients.ts     # Messages to printing and the control tower
 │   └── index.ts
 └── types/
@@ -241,6 +260,8 @@ npm run prisma:studio    # Look at the database in the browser
 
 - `lowStock.test.ts` – business rule: one low-stock message per drop below the reorder point (US-WH-07)
 - `StockAlertService.test.ts` – the low-stock check: opens the alert and sends `low_stock`, nothing while open, resolves when back above, control tower down
+- `stockCorrection.test.ts` – business rule: a stock correction never goes below the reserved stock (US-WH-15)
+- `StockCorrectionService.test.ts` – the stock correction: new quantity and `ADJUSTMENT` movement, nothing when unchanged, refused below reserved, unknown or unlisted SKU
 - `sku.test.ts` – business rule: the SKU format, e.g. SKU02LW (WH-01, US-WH-02)
 - `productList.test.ts` – business rule: only SKUs on the client's fixed product list reach the web shop (US-WH-12)
 - `stock.test.ts` – business rules: available to promise, quantity owned (US-WH-03), shortfall (US-WH-04), re-order point, shortages per SKU (the same SKU on two lines is added together)
@@ -252,7 +273,7 @@ npm run prisma:studio    # Look at the database in the browser
 
 The tests replace the database and the partners with fakes, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
-`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-07 it proves that dropping below the reorder point opens one alert, another order while below opens no second one, and going back above resolves it. For US-WH-03 it checks that total owned is the three locations added up. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
+`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-07 it proves that dropping below the reorder point opens one alert, another order while below opens no second one, and going back above resolves it. For US-WH-15 it proves that a stock correction shows the new quantity at once and opens the low-stock alert, that a correction below the reserved stock is refused, and that correcting back up resolves the alert. For US-WH-03 it checks that total owned is the three locations added up. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
 
 ## Environment variables
 
