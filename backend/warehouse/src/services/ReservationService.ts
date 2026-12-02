@@ -112,15 +112,16 @@ export class ReservationService {
     }
   }
 
-  // DELETE /api/reservations/{reservation_ref} (WH-04): gives the stock of one order line back
-  async releaseReservation(reservationRef: string): Promise<void> {
-    await prisma.$transaction(async (tx) => {
+  // DELETE /api/reservations/{reservation_ref} (WH-04): gives the stock of one order line back.
+  // Returns the stock_id whose available stock went up, or null when nothing changed.
+  async releaseReservation(reservationRef: string): Promise<number | null> {
+    return prisma.$transaction(async (tx) => {
       const reservation = await tx.reservation.findUnique({ where: { reservationRef } });
       if (!reservation) {
         throw new AppError(404, 'NOT_FOUND', `Reservation ${reservationRef} does not exist`);
       }
       // Releasing twice is not an error: the result is the same
-      if (reservation.status === 'released') return;
+      if (reservation.status === 'released') return null;
       // Picked blanks already left for printing; their stock cannot come back this way
       if (reservation.status === 'picked') {
         throw new AppError(
@@ -136,6 +137,7 @@ export class ReservationService {
         where: { id: reservation.stockId },
         data: { quantityReserved: { decrement: reservation.quantity } },
       });
+      return reservation.stockId;
     });
   }
 

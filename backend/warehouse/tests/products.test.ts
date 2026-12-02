@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 // Replace the real service with a fake one, so the test does not need the SQLite database.
 // vi.hoisted makes the fake function exist before vi.mock runs.
 const { getProducts } = vi.hoisted(() => ({ getProducts: vi.fn() }));
-vi.mock('../src/services/index.js', () => ({ inventoryService: { getProducts }, reservationService: {} }));
+vi.mock('../src/services/index.js', () => ({ inventoryService: { getProducts }, reservationService: {}, stockAlertService: {} }));
 
 import { app } from '../src/app.js';
 

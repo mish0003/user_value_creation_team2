@@ -45,6 +45,7 @@ All paths start with `/api`. Requests and answers use the `meta` / `data` format
 | --- | --- | --- |
 | GET | `/api/stock` | Full stock picture: stock per location (Middelburg, in transit, Hong Kong), total owned (US-WH-03), reserved, available, re-order point, on the product list or not |
 | GET | `/api/reservations` | All reservations (without `order_number`) |
+| GET | `/api/alerts?open=true` | Warehouse alerts, e.g. open low-stock alerts (US-WH-07) |
 | POST | `/api/orders/{order_number}/sent-to-print` | The *Sent to print* button (T17, WH-09, US-WH-10); the page asks to confirm the pick first |
 | GET | `/health` | Health check |
 
@@ -57,6 +58,21 @@ The web shop only shows, checks and reserves SKUs from the client's fixed produc
 - `GET /api/products` leaves out every SKU that is not on the list.
 - `GET /api/stock/availability` answers `404 NOT_FOUND`, and `POST /api/reservations` answers `400 VALIDATION_ERROR`, for a SKU that is not on the list.
 - The warehouse page still shows every SKU, with an *On product list* column, so the warehouse sees what the shop hides.
+
+### Low-stock message (US-WH-07)
+
+When the available stock of a SKU drops below its reorder point, the warehouse sends the `low_stock` event to the control tower (WH-05). The control tower turns it into a low-stock alert with a reorder task (US-CT-03).
+
+```json
+"meta": { "message_type": "low_stock", "source": "warehouse", "…": "…" },
+"data": { "sku": "SKU02LW", "available_quantity": 19, "reorder_point": 20, "reorder_quantity": 200 }
+```
+
+- **Once per drop, not after every order:** the warehouse saves a `LOW_STOCK` alert in `warehouse_alerts`. While that alert is open, no new message is sent. When the available stock is back at or above the reorder point (e.g. after a release), the alert is resolved, so the next drop is reported again.
+- **The web shop never waits:** the check runs right after the reservation's answer is sent.
+- **Control tower down:** the alert is still saved, so the drop is recorded and not reported again for every order; the error is logged.
+- The warehouse page shows *Control tower alerted* next to *Below reorder point*.
+- The seed has no alert. SKU03MP starts below its reorder point, so its first stock check opens one.
 
 ### Reserve stock
 
@@ -124,17 +140,18 @@ Errors use `meta` + `error` instead of `data`:
 
 ## Database
 
-Three tables from the warehouse ERD (`products/ERD/entity-relationship-diagram-warehouse.md`):
+Four tables from the warehouse ERD (`products/ERD/entity-relationship-diagram-warehouse.md`):
 
 | Table | Holds |
 | --- | --- |
 | `inventory` | One row per SKU: price, `on_product_list`, stock per location (`quantity_on_hand` in Middelburg, `quantity_in_transit`, `quantity_hong_kong`), `quantity_reserved`, `reorder_point`, `reorder_quantity` |
 | `reservations` | One row per reserved order line: `reservation_ref` (unique), `order_number` + `line_number` (unique together), `stock_id`, `quantity`, `status` (`reserved`, `picked`, `released`) |
+| `warehouse_alerts` | Problems the warehouse reports: `alert_type` (`LOW_STOCK`, …), `severity`, `message`, `is_resolved`, `stock_id` |
 | `stock_movements` | Every change to the stock on hand: `movement_type` (`RECEIPT`, `SHIPMENT`, `ADJUSTMENT`, `RETURN`), `quantity_change`, `order_number`, `operator_id` |
 
 Available to promise = `quantity_on_hand − quantity_reserved`. Quantity owned = `quantity_on_hand + quantity_in_transit + quantity_hong_kong` (WH-02, US-WH-03). Both are calculated, not stored.
 
-`ReplenishmentOrders`, `ReplenishmentOrderLines` and `WarehouseAlerts` from the ERD are added with the re-order and alert features.
+`ReplenishmentOrders` and `ReplenishmentOrderLines` from the ERD are added with the re-order features.
 
 The Prisma client is generated into `src/generated/prisma` and is not committed. Run `npm run prisma:generate` after changing `prisma/schema.prisma`.
 
@@ -172,6 +189,7 @@ src/
 │   ├── reservations.ts       # Business rule: RES-000001
 │   ├── productList.ts        # Business rule: only SKUs on the fixed product list (US-WH-12)
 │   ├── sku.ts                # Business rule: SKU format SKU + product number + size + colour (US-WH-02)
+│   ├── lowStock.ts           # Business rule: one low-stock message per drop below the reorder point (US-WH-07)
 │   └── stock.ts              # Business rules: available to promise, shortfall, re-order point, shortages (no split orders)
 ├── middleware/
 │   ├── errorHandling.ts      # Turns errors into the contract error format
@@ -180,17 +198,19 @@ src/
 │   ├── products.ts           # GET /api/products
 │   ├── stock.ts              # GET /api/stock, GET /api/stock/availability
 │   ├── reservations.ts       # POST, GET, DELETE /api/reservations
-│   └── orders.ts             # POST /api/orders/{order_number}/sent-to-print
+│   ├── orders.ts             # POST /api/orders/{order_number}/sent-to-print
+│   └── alerts.ts             # GET /api/alerts
 ├── services/
 │   ├── InventoryService.ts   # Reads the stock
 │   ├── ReservationService.ts # Reserve, release, Sent to print (database transactions)
+│   ├── StockAlertService.ts  # Low-stock check: open or resolve the alert, send low_stock (US-WH-07)
 │   ├── partnerClients.ts     # Messages to printing and the control tower
 │   └── index.ts
 └── types/
     └── index.ts              # API shapes
 
 prisma/
-├── schema.prisma             # inventory (with on_product_list), reservations, stock_movements
+├── schema.prisma             # inventory (with on_product_list), reservations, stock_movements, warehouse_alerts
 ├── seed.ts                   # Demo stock and reservations
 └── migrations/
 
@@ -219,6 +239,8 @@ npm run prisma:studio    # Look at the database in the browser
 
 `npm test` runs the Vitest tests in `tests/`:
 
+- `lowStock.test.ts` – business rule: one low-stock message per drop below the reorder point (US-WH-07)
+- `StockAlertService.test.ts` – the low-stock check: opens the alert and sends `low_stock`, nothing while open, resolves when back above, control tower down
 - `sku.test.ts` – business rule: the SKU format, e.g. SKU02LW (WH-01, US-WH-02)
 - `productList.test.ts` – business rule: only SKUs on the client's fixed product list reach the web shop (US-WH-12)
 - `stock.test.ts` – business rules: available to promise, quantity owned (US-WH-03), shortfall (US-WH-04), re-order point, shortages per SKU (the same SKU on two lines is added together)
@@ -230,7 +252,7 @@ npm run prisma:studio    # Look at the database in the browser
 
 The tests replace the database and the partners with fakes, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
-`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-03 it checks that total owned is the three locations added up. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
+`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-07 it proves that dropping below the reorder point opens one alert, another order while below opens no second one, and going back above resolves it. For US-WH-03 it checks that total owned is the three locations added up. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
 
 ## Environment variables
 

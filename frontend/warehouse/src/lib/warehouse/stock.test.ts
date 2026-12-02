@@ -11,6 +11,7 @@ import {
 	releaseReservation,
 	sendToPrint,
 	stockStatusLabel,
+	lowStockAlertText,
 	type Reservation,
 	type StockRow
 } from './stock.js';
@@ -180,7 +181,7 @@ describe('stockStatusLabel', () => {
 		sku: 'SKU03MP', name: 'T-shirt', size: 'M', colour: 'Pink', unit_price_cents: 1795,
 		quantity_on_hand: 8, quantity_reserved: 0, available_quantity: 8, quantity_in_transit: 50,
 		quantity_hong_kong: 0, quantity_owned: 58, reorder_point: 15, reorder_quantity: 50, below_reorder_point: true,
-		on_product_list: true, updated_at: '2026-11-30T10:00:00.000Z'
+		on_product_list: true, low_stock_alert_open: false, updated_at: '2026-11-30T10:00:00.000Z'
 	};
 
 	it("says 'Below reorder point' for a SKU below its reorder point", () => {
@@ -239,5 +240,23 @@ describe('orderStatusLabel', () => {
 		const [order] = groupByOrder([line('ORD-2026-000101', 1, status)]);
 
 		expect(orderStatusLabel(order)).toBe(label);
+	});
+});
+
+// US-WH-07: the page shows whether the control tower got the low-stock message
+describe('lowStockAlertText', () => {
+	const lowRow: StockRow = {
+		sku: 'SKU03MP', name: 'T-shirt', size: 'M', colour: 'Pink', unit_price_cents: 1795,
+		quantity_on_hand: 8, quantity_reserved: 0, available_quantity: 8, quantity_in_transit: 50,
+		quantity_hong_kong: 0, quantity_owned: 58, reorder_point: 15, reorder_quantity: 50, below_reorder_point: true,
+		on_product_list: true, low_stock_alert_open: false, updated_at: '2026-12-02T10:00:00.000Z'
+	};
+
+	it("says 'Control tower alerted' when the SKU has an open low-stock alert", () => {
+		expect(lowStockAlertText({ ...lowRow, low_stock_alert_open: true })).toBe('Control tower alerted');
+	});
+
+	it('is empty when there is no open alert', () => {
+		expect(lowStockAlertText(lowRow)).toBe('');
 	});
 });

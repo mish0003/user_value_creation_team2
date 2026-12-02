@@ -12,7 +12,7 @@ datasource db {
 
 // Tables from the warehouse ERD (products/ERD/entity-relationship-diagram-warehouse).
 // Field names are camelCase in the code; @map keeps the snake_case column names from the ERD and contracts.md.
-// ReplenishmentOrders, ReplenishmentOrderLines and WarehouseAlerts are added with the features that use them.
+// ReplenishmentOrders and ReplenishmentOrderLines are added with the features that use them.
 
 // One row per SKU
 model Inventory {
@@ -38,6 +38,7 @@ model Inventory {
 
   reservations      Reservation[]
   stockMovements    StockMovement[]
+  alerts            WarehouseAlert[]
 
   @@map("inventory")
 }
@@ -73,4 +74,20 @@ model StockMovement {
   operatorId     String?   @map("operator_id") // free-text name of the warehouse user; the warehouse has no login
 
   @@map("stock_movements")
+}
+
+// Problems the warehouse reports, e.g. a SKU whose available stock dropped below its reorder point (WH-05, US-WH-07).
+// An open LOW_STOCK alert means the control tower was already told about this drop, so it is not told again;
+// the alert is resolved when the available stock is back at or above the reorder point.
+model WarehouseAlert {
+  id         Int        @id @default(autoincrement()) @map("alert_id")
+  stockId    Int?       @map("stock_id") // null for a system-wide alert without a SKU
+  stock      Inventory? @relation(fields: [stockId], references: [id])
+  alertType  String     @map("alert_type") // STOCKOUT, LOW_STOCK, QUANTITY_MISMATCH or QUALITY_ISSUE
+  severity   String // INFO, WARNING or CRITICAL
+  message    String
+  isResolved Boolean    @default(false) @map("is_resolved")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  @@map("warehouse_alerts")
 }

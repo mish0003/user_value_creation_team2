@@ -30,6 +30,8 @@ const ORDER_B = `ORD-2026-8${run}`;
 const ORDER_C = `ORD-2026-7${run}`;
 const ORDER_D = `ORD-2026-6${run}`;
 const ORDER_E = `ORD-2026-5${run}`;
+const ORDER_F = `ORD-2026-4${run}`;
+const ORDER_G = `ORD-2026-3${run}`;
 let reservationRef;
 let mugAvailableBefore; // available mugs before this run reserves anything (US-WH-05)
 let mugBeforePick; // the mug's stock row just before 'Sent to print' (US-WH-10)
@@ -54,6 +56,15 @@ const mugStock = async () => {
   const res = await request('GET', '/api/stock');
   return res.data.data.stock.find((row) => row.sku === 'SKU02LW');
 };
+
+// The open LOW_STOCK alerts of one SKU right now
+const openLowStockAlerts = async (sku) => {
+  const res = await request('GET', '/api/alerts?open=true');
+  return res.data.data.alerts.filter((alert) => alert.sku === sku && alert.alert_type === 'LOW_STOCK');
+};
+
+// The low-stock check runs just after the answer, so give it a moment
+const settle = () => new Promise((resolve) => setTimeout(resolve, 500));
 
 // The available quantity of one SKU right now
 const availableOf = async (sku) => {
@@ -200,6 +211,42 @@ const tests = [
       return { status: res.status, data: { code: res.data.error?.code, before, after } };
     },
     check: (res) => res.data.code === 'INSUFFICIENT_STOCK' && res.data.after === res.data.before,
+  },
+  {
+    // US-WH-07: an order that takes the stuffed animal (reorder point 10) from 10 or more to 9 opens one alert
+    name: 'Dropping below the reorder point opens one low-stock alert', expect: 201,
+    fn: async () => {
+      const available = await availableOf('SKU01SB');
+      if (available < 11) return { status: 0, data: 'Reseed first: SKU01SB needs at least 11 available' };
+      const res = await request('POST', '/api/reservations', { body: multiLineBody(ORDER_F, [['SKU01SB', available - 9]]) });
+      await settle();
+      return { status: res.status, data: { alerts: await openLowStockAlerts('SKU01SB') } };
+    },
+    check: (res) => res.data.alerts.length === 1
+      && res.data.alerts[0].message === 'Available stock of SKU01SB (9) is below its reorder point (10)',
+  },
+  {
+    // US-WH-07: "sent once per drop below the reorder point, not after every order"
+    name: 'Another order while below opens no second alert', expect: 201,
+    fn: async () => {
+      const res = await request('POST', '/api/reservations', { body: multiLineBody(ORDER_G, [['SKU01SB', 1]]) });
+      await settle();
+      return { status: res.status, data: { alerts: await openLowStockAlerts('SKU01SB') } };
+    },
+    check: (res) => res.data.alerts.length === 1,
+  },
+  {
+    // Releasing both orders brings the stock back above the reorder point, so the alert is resolved
+    name: 'Back above the reorder point resolves the alert', expect: 204,
+    fn: async () => {
+      for (const order of [ORDER_F, ORDER_G]) {
+        const status = await request('GET', `/api/reservations?order_number=${order}`);
+        for (const line of status.data.data.reservations) await request('DELETE', `/api/reservations/${line.reservation_ref}`);
+      }
+      await settle();
+      return { status: 204, data: { alerts: await openLowStockAlerts('SKU01SB') } };
+    },
+    check: (res) => res.data.alerts.length === 0,
   },
   {
     name: 'Reserve stock for an order to send to print', expect: 201,

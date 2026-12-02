@@ -11,7 +11,9 @@ async function main() {
   console.log('Starting database seed...');
 
   // Start from empty tables, so the demo data is the same on every run.
-  // Movements and reservations first, because they point to inventory.
+  // Alerts, movements and reservations first, because they point to inventory.
+  // No low-stock alert is seeded: SKU03MP starts below its reorder point, so its first stock check opens one.
+  await prisma.warehouseAlert.deleteMany();
   await prisma.stockMovement.deleteMany();
   await prisma.reservation.deleteMany();
   await prisma.inventory.deleteMany();

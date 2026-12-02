@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 
 // Replace the real services with fake ones, so the endpoint tests need no SQLite database.
 // The service itself is tested in ReservationService.test.ts.
-const { inventoryService, reservationService } = vi.hoisted(() => ({
+const { inventoryService, reservationService, stockAlertService } = vi.hoisted(() => ({
   inventoryService: { getProducts: vi.fn(), getProductBySku: vi.fn() },
   reservationService: {
     reserveOrder: vi.fn(),
@@ -12,8 +12,9 @@ const { inventoryService, reservationService } = vi.hoisted(() => ({
     getReservations: vi.fn(),
     sendOrderToPrint: vi.fn(),
   },
+  stockAlertService: { checkLowStock: vi.fn(), getAlerts: vi.fn() },
 }));
-vi.mock('../src/services/index.js', () => ({ inventoryService, reservationService }));
+vi.mock('../src/services/index.js', () => ({ inventoryService, reservationService, stockAlertService }));
 
 import { app } from '../src/app.js';
 import { AppError } from '../src/lib/errors.js';
@@ -25,7 +26,7 @@ const mug = {
   reorderPoint: 20, reorderQuantity: 200, updatedAt: new Date('2026-11-29T10:00:00Z'),
 };
 const reservation = {
-  reservationRef: 'RES-000001', orderNumber: 'ORD-2026-000101', lineNumber: 1, quantity: 2, status: 'reserved',
+  reservationRef: 'RES-000001', orderNumber: 'ORD-2026-000101', lineNumber: 1, stockId: 3, quantity: 2, status: 'reserved',
   updatedAt: new Date('2026-11-29T10:00:00Z'), stock: { sku: 'SKU02LW' },
 };
 
@@ -78,6 +79,15 @@ describe('GET /api/stock', () => {
       quantity_in_transit: 0, quantity_hong_kong: 200, quantity_owned: 240, reorder_point: 20, below_reorder_point: false, on_product_list: true,
     });
     expect(body.data.stock[1]).toMatchObject({ sku: 'SKU03MP', available_quantity: 8, below_reorder_point: true });
+    expect(body.data.stock[0].low_stock_alert_open).toBe(false);
+  });
+
+  it('marks a SKU with an open low-stock alert (US-WH-07)', async () => {
+    inventoryService.getProducts.mockResolvedValue([{ ...mug, alerts: [{ id: 7 }] }]);
+
+    const body = await (await fetch(`${baseUrl}/api/stock`)).json();
+
+    expect(body.data.stock[0].low_stock_alert_open).toBe(true);
   });
   it('shows SKUs that are not on the product list too, marked as such', async () => {
     inventoryService.getProducts.mockResolvedValue([{ ...mug, sku: 'SKU09XX', onProductList: false }]);
@@ -171,6 +181,29 @@ describe('POST /api/reservations', () => {
     });
   });
 
+  // US-WH-07: after the answer, the reserved SKUs get the low-stock check
+  it('runs the low-stock check for the reserved SKUs after answering', async () => {
+    reservationService.reserveOrder.mockResolvedValue([reservation]);
+    stockAlertService.checkLowStock.mockResolvedValue([]);
+
+    const response = await post('/api/reservations', reservationRequest);
+
+    expect(response.status).toBe(201);
+    await vi.waitFor(() => expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([3]));
+  });
+
+  it('still answers 201 when the low-stock check fails', async () => {
+    reservationService.reserveOrder.mockResolvedValue([reservation]);
+    stockAlertService.checkLowStock.mockRejectedValue(new Error('database is locked'));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await post('/api/reservations', reservationRequest);
+
+    expect(response.status).toBe(201);
+    await vi.waitFor(() => expect(consoleError).toHaveBeenCalled());
+    consoleError.mockRestore();
+  });
+
   it('returns 409 INSUFFICIENT_STOCK with the shortage per SKU (contracts.md 2)', async () => {
     reservationService.reserveOrder.mockRejectedValue(
       new AppError(409, 'INSUFFICIENT_STOCK', 'Not enough stock for SKU02LW', [{ sku: 'SKU02LW', requested: 50, available: 38 }]),
@@ -240,13 +273,32 @@ describe('GET /api/reservations', () => {
 
 describe('DELETE /api/reservations/:reservation_ref', () => {
   it('returns 204 without a body', async () => {
-    reservationService.releaseReservation.mockResolvedValue(undefined);
+    reservationService.releaseReservation.mockResolvedValue(3);
 
     const response = await fetch(`${baseUrl}/api/reservations/RES-000001`, { method: 'DELETE' });
 
     expect(response.status).toBe(204);
     expect(await response.text()).toBe('');
     expect(reservationService.releaseReservation).toHaveBeenCalledWith('RES-000001');
+  });
+
+  // US-WH-07: released stock may bring the SKU back above its reorder point, which resolves the alert
+  it('runs the low-stock check for the released SKU', async () => {
+    reservationService.releaseReservation.mockResolvedValue(3);
+    stockAlertService.checkLowStock.mockResolvedValue([]);
+
+    await fetch(`${baseUrl}/api/reservations/RES-000001`, { method: 'DELETE' });
+
+    await vi.waitFor(() => expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([3]));
+  });
+
+  it('runs no check when nothing was released (already released before)', async () => {
+    reservationService.releaseReservation.mockResolvedValue(null);
+
+    await fetch(`${baseUrl}/api/reservations/RES-000001`, { method: 'DELETE' });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stockAlertService.checkLowStock).not.toHaveBeenCalled();
   });
 
   it('returns 409 INVALID_STATUS when the blanks were already picked', async () => {
@@ -305,5 +357,40 @@ describe('POST /api/orders/:order_number/sent-to-print', () => {
 
     expect(response.status).toBe(409);
     expect((await response.json()).error.code).toBe('DUPLICATE');
+  });
+});
+
+describe('GET /api/alerts', () => {
+  const alert = {
+    id: 7, alertType: 'LOW_STOCK', severity: 'WARNING', isResolved: false,
+    message: 'Available stock of SKU02LW (19) is below its reorder point (20)',
+    createdAt: new Date('2026-12-02T18:00:00Z'), stock: { sku: 'SKU02LW' },
+  };
+
+  it('returns the alerts in snake_case', async () => {
+    stockAlertService.getAlerts.mockResolvedValue([alert]);
+
+    const body = await (await fetch(`${baseUrl}/api/alerts`)).json();
+
+    expect(stockAlertService.getAlerts).toHaveBeenCalledWith(false);
+    expect(body.data.alerts).toEqual([{
+      alert_id: 7, sku: 'SKU02LW', alert_type: 'LOW_STOCK', severity: 'WARNING',
+      message: 'Available stock of SKU02LW (19) is below its reorder point (20)',
+      is_resolved: false, created_at: '2026-12-02T18:00:00.000Z',
+    }]);
+  });
+
+  it('returns only open alerts with ?open=true', async () => {
+    stockAlertService.getAlerts.mockResolvedValue([]);
+
+    await fetch(`${baseUrl}/api/alerts?open=true`);
+
+    expect(stockAlertService.getAlerts).toHaveBeenCalledWith(true);
+  });
+
+  it('returns 400 VALIDATION_ERROR for a wrong open value', async () => {
+    const response = await fetch(`${baseUrl}/api/alerts?open=maybe`);
+
+    expect(response.status).toBe(400);
   });
 });

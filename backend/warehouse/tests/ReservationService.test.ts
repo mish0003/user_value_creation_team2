@@ -116,8 +116,9 @@ describe('releaseReservation', () => {
   it('releases a reserved line and lowers quantity_reserved', async () => {
     tx.reservation.findUnique.mockResolvedValue({ id: 5, stockId: mug.id, quantity: 2, status: 'reserved' });
 
-    await service.releaseReservation('RES-000005');
+    const stockId = await service.releaseReservation('RES-000005');
 
+    expect(stockId).toBe(mug.id); // the low-stock check runs for this SKU
     expect(tx.reservation.update).toHaveBeenCalledWith({ where: { id: 5 }, data: { status: 'released' } });
     expect(tx.inventory.update).toHaveBeenCalledWith({ where: { id: mug.id }, data: { quantityReserved: { decrement: 2 } } });
   });
@@ -125,7 +126,7 @@ describe('releaseReservation', () => {
   it('does nothing when the line was already released', async () => {
     tx.reservation.findUnique.mockResolvedValue({ id: 5, stockId: mug.id, quantity: 2, status: 'released' });
 
-    await service.releaseReservation('RES-000005');
+    expect(await service.releaseReservation('RES-000005')).toBeNull();
 
     expect(tx.inventory.update).not.toHaveBeenCalled();
   });

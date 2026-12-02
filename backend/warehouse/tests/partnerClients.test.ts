@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { sendBlanksReady, sendSentToPrintEvent } from '../src/services/partnerClients.js';
+import { sendBlanksReady, sendLowStockEvent, sendSentToPrintEvent } from '../src/services/partnerClients.js';
 
 // Replace fetch with a fake that answers like a partner service and remembers what we sent
 function fakeFetch(status: number, answer: object | null) {
@@ -60,5 +60,26 @@ describe('sendSentToPrintEvent', () => {
     fakeFetch(500, null);
 
     await expect(sendSentToPrintEvent('ORD-2026-000101')).rejects.toThrow('500');
+  });
+});
+
+describe('sendLowStockEvent', () => {
+  it('sends low_stock to the control tower with the fields of US-CT-03', async () => {
+    const fetchMock = fakeFetch(202, { data: { event_id: 2 } });
+
+    await sendLowStockEvent({ sku: 'SKU02LW', available_quantity: 19, reorder_point: 20, reorder_quantity: 200 });
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3006/api/events');
+    const body = sentBody(fetchMock);
+    expect(body.meta.message_type).toBe('low_stock');
+    expect(body.meta.source).toBe('warehouse');
+    expect(body.data).toEqual({ sku: 'SKU02LW', available_quantity: 19, reorder_point: 20, reorder_quantity: 200 });
+  });
+
+  it('throws when the control tower refuses the message', async () => {
+    fakeFetch(400, { error: { code: 'VALIDATION_ERROR', message: 'Unknown event type' } });
+
+    await expect(sendLowStockEvent({ sku: 'SKU02LW', available_quantity: 19, reorder_point: 20, reorder_quantity: 200 }))
+      .rejects.toThrow('400 Unknown event type');
   });
 });

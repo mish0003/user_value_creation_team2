@@ -37,3 +37,16 @@ export async function sendBlanksReady(orderNumber: string): Promise<void> {
 export async function sendSentToPrintEvent(orderNumber: string): Promise<void> {
   await postMessage(`${getControlTowerUrl()}/events`, 'sent_to_print', { order_number: orderNumber });
 }
+
+// The fields of the low_stock event (contracts: control tower README, US-CT-03)
+export interface LowStockData {
+  sku: string;
+  available_quantity: number;
+  reorder_point: number;
+  reorder_quantity: number;
+}
+
+// Event "low_stock" to the control tower (WH-05, US-WH-07): opens a low-stock alert with a reorder task
+export async function sendLowStockEvent(data: LowStockData): Promise<void> {
+  await postMessage(`${getControlTowerUrl()}/events`, 'low_stock', data);
+}
