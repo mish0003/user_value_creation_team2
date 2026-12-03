@@ -25,49 +25,65 @@ export async function loadPrintJobs(): Promise<PrintJob[]> {
 	return body.data.print_jobs;
 }
 
-// The "Printed / ready to ship" button (T18): books DHL and tells the control tower.
-// We use fetch here instead of api(), because we need the error message from the answer body.
-export async function markPrinted(printJob: PrintJob): Promise<MarkPrintedOutcome> {
-	const response = await fetch(`${GATEWAY_URL}/printing/api/print-jobs/${printJob.print_job_id}/printed`, {
-		method: 'POST',
-	});
-	const body = await response.json().catch(() => null);
+// Shown when printing (or the gateway) cannot be reached at all
+export const NOT_REACHABLE_MESSAGE = 'Printing could not be reached. Nothing was changed. Please try again.';
 
-	if (!response.ok) {
-		// e.g. 502 BOOKING_FAILED (DHL not reachable) or 409 INVALID_STATUS
-		const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
-		return { kind: 'error', message };
+type PostResult = { ok: true; data: any } | { ok: false; message: string };
+
+// Sends one button action to the printing API. It never throws: a failed network call or an error answer
+// becomes { ok: false, message }, so the page can always show a message and free the button again.
+// We use fetch here instead of api(), because we need the error message from the answer body.
+export async function postToPrinting(path: string, data?: object): Promise<PostResult> {
+	let response: Response;
+	try {
+		response = await fetch(`${GATEWAY_URL}/printing/api/print-jobs${path}`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: data ? JSON.stringify({ data }) : undefined
+		});
+	} catch {
+		return { ok: false, message: NOT_REACHABLE_MESSAGE };
 	}
 
-	const shipmentId = body.data.print_job.shipment_id;
-	if (!body.data.control_tower_notified) {
+	const body = await response.json().catch(() => null);
+	if (!response.ok) {
+		// e.g. 502 BOOKING_FAILED (DHL not reachable) or 409 INVALID_STATUS
+		return { ok: false, message: body?.error?.message ?? `${response.status} ${response.statusText}` };
+	}
+	return { ok: true, data: body?.data };
+}
+
+// The "Printed / ready to ship" button (T18): books DHL and tells the control tower
+export async function markPrinted(printJob: PrintJob): Promise<MarkPrintedOutcome> {
+	const result = await postToPrinting(`/${printJob.print_job_id}/printed`);
+	if (!result.ok) {
+		return { kind: 'error', message: result.message };
+	}
+
+	if (!result.data.control_tower_notified) {
 		// E3: the booking worked, but the control tower was not reachable
-		return { kind: 'warning', message: body.data.warning };
+		return { kind: 'warning', message: result.data.warning };
 	}
 	return {
 		kind: 'success',
-		message: `Order ${printJob.order_number} line ${printJob.line_number} is ready to ship (DHL shipment ${shipmentId}).`,
+		message: `Order ${printJob.order_number} line ${printJob.line_number} is ready to ship (DHL shipment ${result.data.print_job.shipment_id}).`
 	};
 }
 
 // The "Start printing" button (US-PR-05): ready_to_print -> started, and tells the control tower
 export async function startPrinting(printJob: PrintJob): Promise<MarkPrintedOutcome> {
-	const response = await fetch(`${GATEWAY_URL}/printing/api/print-jobs/${printJob.print_job_id}/start`, {
-		method: 'POST',
-	});
-	const body = await response.json().catch(() => null);
-
-	if (!response.ok) {
-		const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
-		return { kind: 'error', message };
+	const result = await postToPrinting(`/${printJob.print_job_id}/start`);
+	if (!result.ok) {
+		return { kind: 'error', message: result.message };
 	}
-	if (!body.data.control_tower_notified) {
+
+	if (!result.data.control_tower_notified) {
 		// The job is started, but the control tower was not reachable
-		return { kind: 'warning', message: body.data.warning };
+		return { kind: 'warning', message: result.data.warning };
 	}
 	return {
 		kind: 'success',
-		message: `Printing started for order ${printJob.order_number} line ${printJob.line_number}.`,
+		message: `Printing started for order ${printJob.order_number} line ${printJob.line_number}.`
 	};
 }
 
@@ -96,29 +112,32 @@ export function defaultRepairTime(now = new Date()): string {
 	);
 }
 
+// True when the date-time field holds a real time. An empty field would make toISOString() crash (review of #228).
+export function isValidRepairTime(repairTime: string): boolean {
+	return repairTime !== '' && !Number.isNaN(new Date(repairTime).getTime());
+}
+
 // "Report machine breakdown" (US-PR-07): the chosen jobs get status machine_breakdown, and the control tower is told.
 // repairTime is the value of the date-time field (local time); toISOString() turns it into UTC for the API.
 export async function reportBreakdown(printJobIds: number[], repairTime: string): Promise<MarkPrintedOutcome> {
 	if (printJobIds.length === 0) {
 		return { kind: 'error', message: 'Choose at least one affected print job.' };
 	}
-
-	const response = await fetch(`${GATEWAY_URL}/printing/api/print-jobs/breakdown`, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({
-			data: { print_job_ids: printJobIds, expected_repair_at: new Date(repairTime).toISOString() }
-		})
-	});
-	const body = await response.json().catch(() => null);
-
-	if (!response.ok) {
-		// e.g. 400 repair time in the past, or 409 a job that is already printed
-		const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
-		return { kind: 'error', message };
+	if (!isValidRepairTime(repairTime)) {
+		return { kind: 'error', message: 'Choose the expected repair time.' };
 	}
-	if (!body.data.control_tower_notified) {
-		return { kind: 'warning', message: body.data.warning };
+
+	const result = await postToPrinting('/breakdown', {
+		print_job_ids: printJobIds,
+		expected_repair_at: new Date(repairTime).toISOString()
+	});
+	if (!result.ok) {
+		// e.g. 400 repair time in the past, or 409 a job that is already printed
+		return { kind: 'error', message: result.message };
+	}
+
+	if (!result.data.control_tower_notified) {
+		return { kind: 'warning', message: result.data.warning };
 	}
 	return {
 		kind: 'success',
