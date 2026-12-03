@@ -5,6 +5,8 @@ export class AppError extends Error {
     public readonly status: number,
     public readonly code: string,
     message: string,
+    // Optional extra information for the caller, e.g. the po_number of a duplicate purchase order
+    public readonly details?: Record<string, unknown>[],
   ) {
     super(message);
   }

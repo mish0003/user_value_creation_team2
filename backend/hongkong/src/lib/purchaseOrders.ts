@@ -11,6 +11,22 @@ export function isValidPurchaseOrderStatus(value: string): value is PurchaseOrde
   return (PURCHASE_ORDER_STATUSES as readonly string[]).includes(value);
 }
 
+// Default lead time: 3 weeks (HK-05), the same as the default in the settings table.
+// Used when settings has no row yet, because seeding is optional in Docker (SEED_DATABASE).
+export const DEFAULT_LEAD_TIME_DAYS = 21;
+
+// Business rule BR1 (use case "Receive purchase order"): a line_number is unique within one purchase order.
+// Returns the position of every line that repeats the line_number of an earlier line, so the error can name that line.
+export function findRepeatedLines(lines: { line_number: number }[]): number[] {
+  const seen = new Set<number>();
+  const repeated: number[] = [];
+  lines.forEach((line, index) => {
+    if (seen.has(line.line_number)) repeated.push(index);
+    seen.add(line.line_number);
+  });
+  return repeated;
+}
+
 // Business rule BR2 (use case "Receive purchase order", HK-02 and HK-05):
 // planned dispatch date = date received + lead time in days, as YYYY-MM-DD.
 // Works in UTC, so the result does not depend on the time zone of the computer.

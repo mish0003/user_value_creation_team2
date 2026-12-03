@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { calculateEta, formatAsnNumber, getTransitDays } from '../lib/dispatch.js';
+import { calculatePlannedDispatchDate, DEFAULT_LEAD_TIME_DAYS } from '../lib/purchaseOrders.js';
 import { sendPoDispatched } from './partnerClients.js';
 
 // Lines in line order and shipments newest first, so the latest ETA is shipments[0]
@@ -22,7 +23,60 @@ export interface DispatchResult {
   controlTowerError?: string;
 }
 
+// A new purchase order from the warehouse (create_purchase_order, contracts.md 5.4), already checked by the route
+export interface NewPurchaseOrder {
+  messageId: string;
+  source: string;
+  poNumber: string;
+  lines: { lineNumber: number; sku: string; quantity: number }[];
+}
+
+// Prisma's error code for a unique constraint violation (here: the same message_id or po_number twice)
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2002';
+}
+
 export class PurchaseOrderService {
+  // POST /api/purchase-orders: a purchase order from the warehouse (US-HK-02, use case "Receive purchase order").
+  // A message_id or po_number that was already processed gets 409 DUPLICATE, e.g. when the warehouse
+  // tries again after a timeout (BR4). Planned dispatch date = date received + lead time from settings (BR2).
+  // The order, its lines and the message_id are saved in one transaction, so an error saves nothing.
+  async receivePurchaseOrder(input: NewPurchaseOrder, now = new Date()) {
+    const details = [{ po_number: input.poNumber }];
+    const alreadyReceived = new AppError(409, 'DUPLICATE', `Purchase order ${input.poNumber} was already received`, details);
+
+    try {
+      return await prisma.$transaction(async (tx) => {
+        if (await tx.processedMessage.findUnique({ where: { messageId: input.messageId } })) {
+          throw new AppError(409, 'DUPLICATE', `Message ${input.messageId} was already processed`, details);
+        }
+        if (await tx.purchaseOrder.findUnique({ where: { poNumber: input.poNumber } })) {
+          throw alreadyReceived;
+        }
+
+        const setting = await tx.setting.findUnique({ where: { id: 1 } });
+        const leadTimeDays = setting?.leadTimeDays ?? DEFAULT_LEAD_TIME_DAYS;
+
+        await tx.processedMessage.create({
+          data: { messageId: input.messageId, messageType: 'create_purchase_order', source: input.source },
+        });
+        return tx.purchaseOrder.create({
+          data: {
+            poNumber: input.poNumber,
+            status: 'received',
+            receivedAt: now,
+            plannedDispatchDate: calculatePlannedDispatchDate(now, leadTimeDays),
+            lines: { create: input.lines },
+          },
+        });
+      });
+    } catch (error) {
+      // Two copies at the same moment: the database's unique key stops the second one
+      if (isUniqueViolation(error)) throw alreadyReceived;
+      throw error;
+    }
+  }
+
   // All purchase orders for the supplier's list (HK-03), newest first
   async getPurchaseOrders() {
     return prisma.purchaseOrder.findMany({

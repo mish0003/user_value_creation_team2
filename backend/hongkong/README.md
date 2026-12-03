@@ -27,13 +27,48 @@ npm run test:api       # smoke test against the running server (npm run dev firs
 |---|---|---|---|
 | `GET` | `/health` | Health check | – |
 | `GET` | `/api/purchase-orders` | All purchase orders with their lines, newest first (for our own page) | HK-03 |
+| `POST` | `/api/purchase-orders` | A new purchase order from the warehouse; answers with the planned dispatch date | HK-01, HK-02 (US-HK-02) |
 | `GET` | `/api/purchase-orders/{po_number}` | Status of one purchase order: `status`, `eta`, `planned_dispatch_date`, `lines` | HK-08 |
 | `POST` | `/api/purchase-orders/{po_number}/dispatch` | The *Dispatch* button: ships every line in full and sends `po_dispatched` to the control tower | HK-03 |
 | `POST` | `/api/purchase-orders/{po_number}/dispatch-notice` | The *Resend* button: sends `po_dispatched` again when the control tower was down | HK-03 |
 
-Errors use the contract format (`meta` + `error`): `400 VALIDATION_ERROR` for a badly formatted `po_number`, `404 NOT_FOUND` for an unknown one, `409 DUPLICATE` when dispatching a purchase order twice, `409 INVALID_STATUS` when resending for one that is not dispatched, `500 INTERNAL_ERROR` for anything else.
+Errors use the contract format (`meta` + `error`): `400 VALIDATION_ERROR` for a badly formatted `po_number` or a missing or wrong field, `404 NOT_FOUND` for an unknown one, `409 DUPLICATE` when a purchase order is received or dispatched twice, `409 INVALID_STATUS` when resending for one that is not dispatched, `500 INTERNAL_ERROR` for anything else.
 
 `GET` answers include `dispatch_notice_sent`: `true` when the control tower got the dispatch notice, `false` when it still has to be resent, `null` while the purchase order is not dispatched.
+
+## Receive purchase orders (US-HK-02)
+
+The warehouse sends its purchase orders to `POST /api/purchase-orders` (contracts.md, section 5.4). Steps and rules follow the use case specification *Receive Purchase Order*:
+
+1. The `meta` and `data` fields are checked. `meta.message_type` must be `create_purchase_order` and `meta.version` must be `1`. The `po_number` must look like `PO-2026-000045`, and the order needs at least one line. Every line needs a `line_number` of 1 or more that appears only once in the order, a `sku`, and a `quantity` above 0. A wrong field gives `400 VALIDATION_ERROR`, and `error.details` names each field, e.g. `data.lines.1.line_number`.
+2. A `meta.message_id` or `po_number` that was received before gives `409 DUPLICATE` with the `po_number` in `error.details`. The warehouse can resend after a timeout without creating the order twice.
+3. Planned dispatch date = date received + `lead_time_days` from the `settings` table. Without a settings row the default is 21 days (3 weeks, HK-05).
+4. The order (status `received`), its lines and the `message_id` (`processed_messages`) are saved in one transaction. After an error nothing is saved, so the same message can be sent again.
+
+The order then shows in the list on our page, and its status can be requested with `GET /api/purchase-orders/{po_number}`.
+
+Request from the warehouse:
+
+```json
+{
+  "meta": { "message_id": "7c1e4b2a-9d3f-4a8e-b6c5-2f1d0e9a8b7c", "message_type": "create_purchase_order", "source": "warehouse", "sent_at": "2026-12-03T02:00:00Z", "version": 1 },
+  "data": {
+    "po_number": "PO-2026-000047",
+    "lines": [{ "line_number": 1, "sku": "SKU02LW", "quantity": 200 }, { "line_number": 2, "sku": "SKU03MP", "quantity": 50 }]
+  }
+}
+```
+
+Answer `201`, the order acknowledgement (HK-02):
+
+```json
+{
+  "meta": { "message_id": "…", "message_type": "purchase_order_received", "source": "hongkong", "sent_at": "2026-12-03T02:00:00.120Z", "version": 1 },
+  "data": { "po_number": "PO-2026-000047", "status": "received", "planned_dispatch_date": "2026-12-24" }
+}
+```
+
+`planned_dispatch_date` is not in contracts.md v1.1 yet (the contract only has `data.status`). It is an extra field, so a sender that only reads `status` keeps working.
 
 ## Dispatch (T20)
 
