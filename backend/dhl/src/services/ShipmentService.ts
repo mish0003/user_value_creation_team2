@@ -39,6 +39,13 @@ export class ShipmentService {
     const count = await prisma.shipment.count();
     const shipmentId = `SHP-${String(count + 301).padStart(6, '0')}`;
     const eta = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    const capacityDate = new Date().toISOString().slice(0, 10);
+
+    await prisma.dailyCapacity.upsert({
+      where: { capacityDate },
+      update: { usedSlots: { increment: 1 } },
+      create: { capacityDate, maxSlots: 20, usedSlots: 1 },
+    });
 
     return prisma.shipment.create({
       data: {
@@ -51,6 +58,7 @@ export class ShipmentService {
         pickupAddress: JSON.stringify(input.pickupAddress),
         deliveryAddress: JSON.stringify(input.deliveryAddress),
         eta,
+        capacityDate,
         logs: {
           create: {
             messageId: randomUUID(),
@@ -103,5 +111,72 @@ export class ShipmentService {
         },
       },
     });
+  }
+
+  async getActiveShortages() {
+    const openLogs = await prisma.shipmentLog.findMany({
+      where: { eventType: 'capacity_shortage', resolved: false },
+      include: { shipment: true },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const byDate = new Map<
+      string,
+      {
+        capacity_date: string;
+        reason: string;
+        affected_shipments: { shipment_id: string; order_number: string; status: string }[];
+      }
+    >();
+
+    for (const log of openLogs) {
+      const date = log.shipment.capacityDate ?? 'unknown';
+      const existing = byDate.get(date);
+      const entry = {
+        shipment_id: log.shipment.shipmentId,
+        order_number: log.shipment.orderNumber,
+        status: log.shipment.status,
+      };
+
+      if (!existing) {
+        byDate.set(date, {
+          capacity_date: date,
+          reason: log.reason ?? 'Vans available, no drivers',
+          affected_shipments: [entry],
+        });
+      } else if (!existing.affected_shipments.some((s) => s.shipment_id === entry.shipment_id)) {
+        existing.affected_shipments.push(entry);
+      }
+    }
+
+    return Array.from(byDate.values());
+  }
+
+  async reportCapacityShortage(capacityDate: string, reason: string) {
+    const affected = await prisma.shipment.findMany({
+      where: {
+        capacityDate,
+        status: { not: 'delivered' },
+      },
+      orderBy: { id: 'asc' },
+    });
+
+    if (affected.length === 0) {
+      return [];
+    }
+
+    for (const shipment of affected) {
+      await prisma.shipmentLog.create({
+        data: {
+          shipmentId: shipment.id,
+          messageId: randomUUID(),
+          eventType: 'capacity_shortage',
+          reason,
+          resolved: false,
+        },
+      });
+    }
+
+    return affected;
   }
 }

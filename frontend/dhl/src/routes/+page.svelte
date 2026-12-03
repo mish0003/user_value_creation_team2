@@ -39,7 +39,17 @@
 		logs: ShipmentLog[];
 	};
 
+	type ActiveShortage = {
+		capacity_date: string;
+		reason: string;
+		affected_shipments: { shipment_id: string; order_number: string; status: string }[];
+	};
+
 	let shipments = $state<Shipment[]>([]);
+	let shortages = $state<ActiveShortage[]>([]);
+	let shortageDate = $state('2026-11-28');
+	let shortageReason = $state('Vans available, no drivers');
+	let reportingShortage = $state(false);
 	let selectedShipment = $state<ShipmentDetail | null>(null);
 	let loadingDetail = $state(false);
 	let isLoading = $state(true);
@@ -168,7 +178,52 @@
 		}
 	}
 
-	onMount(loadShipments);
+	async function loadShortages() {
+		try {
+			const body = await api('/dhl/api/capacity/shortages');
+			shortages = body.data.shortages;
+		} catch {
+			// Keep the page usable even if shortages could not be loaded
+		}
+	}
+
+	async function reportShortage() {
+		if (!shortageDate) return;
+		reportingShortage = true;
+		feedback = '';
+		warning = '';
+		errorMessage = '';
+
+		try {
+			const body = await api('/dhl/api/capacity/shortage', {
+				method: 'POST',
+				body: JSON.stringify({
+					capacity_date: shortageDate,
+					reason: shortageReason.trim() || 'Vans available, no drivers',
+				}),
+			});
+
+			await loadShortages();
+			if (selectedShipment) {
+				await openDetail(selectedShipment.shipment_id);
+			}
+
+			if (body.data.warning) {
+				warning = body.data.warning;
+			} else {
+				feedback = `Capacity shortage reported for ${shortageDate} (${body.data.affected_shipments.length} shipment(s) affected).`;
+			}
+		} catch (error) {
+			errorMessage = error instanceof Error ? error.message : 'Could not report capacity shortage';
+		} finally {
+			reportingShortage = false;
+		}
+	}
+
+	onMount(() => {
+		loadShipments();
+		loadShortages();
+	});
 </script>
 
 <svelte:head>
@@ -327,6 +382,42 @@
 			{/if}
 		</section>
 	{/if}
+
+	<section class="shortage-card">
+		<h2>Capacity shortage (Demo)</h2>
+		<p>Report a driver or van shortage for a date to flag affected shipments and notify the control tower.</p>
+
+		<div class="shortage-form">
+			<label>
+				Date
+				<input type="date" bind:value={shortageDate} />
+			</label>
+			<label>
+				Reason
+				<input type="text" bind:value={shortageReason} placeholder="Vans available, no drivers" />
+			</label>
+			<button
+				class="danger"
+				disabled={reportingShortage || !shortageDate}
+				onclick={reportShortage}
+			>
+				Report capacity shortage
+			</button>
+		</div>
+
+		{#if shortages.length > 0}
+			<h3>Active capacity shortages</h3>
+			<ul class="shortage-list">
+				{#each shortages as shortage}
+					<li>
+						<strong>{shortage.capacity_date}</strong> — {shortage.reason}
+						(affected:
+						{shortage.affected_shipments.map((s) => `${s.shipment_id} / ${s.order_number}`).join(', ')})
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
 </main>
 
 <style>
@@ -446,5 +537,36 @@
 		padding: 0.1rem 0.4rem;
 		border-radius: 3px;
 		margin-left: 0.25rem;
+	}
+
+	.shortage-card {
+		margin-top: 2rem;
+		padding: 1rem 1.25rem;
+		border: 1px solid #ccc;
+		border-radius: 6px;
+		background: #fff8f8;
+	}
+
+	.shortage-card h2 {
+		margin-top: 0;
+	}
+
+	.shortage-form {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem;
+		align-items: flex-end;
+	}
+
+	.shortage-form label {
+		display: flex;
+		flex-direction: column;
+		gap: 0.2rem;
+		font-size: 0.85rem;
+	}
+
+	.shortage-list {
+		padding-left: 1.25rem;
+		margin: 0.5rem 0 0;
 	}
 </style>
