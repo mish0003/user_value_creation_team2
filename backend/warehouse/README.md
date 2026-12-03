@@ -37,7 +37,7 @@ All paths start with `/api`. Requests and answers use the `meta` / `data` format
 | GET | `/api/stock/availability?sku=SKU02LW&quantity=5` | Check availability; reserves nothing; `404` for a SKU that is not on the product list (WH-03) |
 | POST | `/api/reservations` | Reserve stock for an order: all lines together, or none (WH-04) |
 | DELETE | `/api/reservations/{reservation_ref}` | Release a reservation; `204` without a body (WH-04). Also used by the *Release* button on the warehouse page (US-WH-06) |
-| GET | `/api/reservations?order_number=ORD-2026-000123` | Reservation status of an order (WH-15) |
+| GET | `/api/reservations?order_number=ORD-2026-000123` | Reservation status of an order, per line `reserved`, `picked` or `released` (WH-15, US-WH-14); the control tower's order page asks it with *Check reservation* |
 
 ### For our own page
 
