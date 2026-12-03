@@ -7,6 +7,9 @@
 		canMarkPrinted,
 		startPrinting,
 		canStartPrinting,
+		canBeAffectedByBreakdown,
+		defaultRepairTime,
+		reportBreakdown,
 		type PrintJob,
 		type MarkPrintedOutcome
 	} from '#lib/printing/printJobs.js';
@@ -45,6 +48,28 @@
 		await refreshPrintJobs();
 	}
 
+	// US-PR-07: the jobs ticked as affected by a machine breakdown, and the expected repair time
+	let affectedIds = $state<number[]>([]);
+	let repairTime = $state(defaultRepairTime());
+	let isReportingBreakdown = $state(false);
+
+	function toggleAffected(printJobId: number) {
+		affectedIds = affectedIds.includes(printJobId)
+			? affectedIds.filter((id) => id !== printJobId)
+			: [...affectedIds, printJobId];
+	}
+
+	async function handleReportBreakdown() {
+		isReportingBreakdown = true;
+		outcome = await reportBreakdown(affectedIds, repairTime);
+		isReportingBreakdown = false;
+		// After a successful report the ticks are cleared, so the next breakdown starts fresh
+		if (outcome.kind !== 'error') {
+			affectedIds = [];
+		}
+		await refreshPrintJobs();
+	}
+
 	// Load the queue when the page opens in the browser
 	onMount(refreshPrintJobs);
 </script>
@@ -71,9 +96,22 @@
 	{:else if printJobs.length === 0}
 		<p>There are no print jobs yet.</p>
 	{:else}
+		<section class="breakdown">
+			<h2>Report machine breakdown</h2>
+			<p>Tick the affected print jobs in the "Affected" column, choose the expected repair time, and report it.</p>
+			<label>
+				Expected repair time
+				<input type="datetime-local" bind:value={repairTime} />
+			</label>
+			<button onclick={handleReportBreakdown} disabled={isReportingBreakdown || affectedIds.length === 0}>
+				Report machine breakdown ({affectedIds.length} job{affectedIds.length === 1 ? '' : 's'})
+			</button>
+		</section>
+
 		<table>
 			<thead>
 				<tr>
+					<th>Affected</th>
 					<th>Print number</th>
 					<th>Order number</th>
 					<th>Line</th>
@@ -87,11 +125,26 @@
 			<tbody>
 				{#each printJobs as printJob (printJob.print_job_id)}
 					<tr>
+						<td>
+							{#if canBeAffectedByBreakdown(printJob)}
+								<input
+									type="checkbox"
+									aria-label="{printJob.print_number} is affected by the breakdown"
+									checked={affectedIds.includes(printJob.print_job_id)}
+									onchange={() => toggleAffected(printJob.print_job_id)}
+								/>
+							{/if}
+						</td>
 						<td>{printJob.print_number}</td>
 						<td>{printJob.order_number}</td>
 						<td>{printJob.line_number}</td>
 						<td>{printJob.sku}</td>
-						<td>{printJob.status}</td>
+						<td>
+							{printJob.status}
+							{#if printJob.status === 'machine_breakdown' && printJob.expected_repair_at}
+								<br /><small>repair expected {formatDate(printJob.expected_repair_at)}</small>
+							{/if}
+						</td>
 						<td>{printJob.shipment_id ?? '-'}</td>
 						<td>{formatDate(printJob.updated_at)}</td>
 						<td>
@@ -159,5 +212,22 @@
 
 	.outcome.error {
 		background: #fdecea;
+	}
+
+	.breakdown {
+		margin: 1rem 0;
+		padding: 0.75rem 1rem;
+		border: 1px solid #f0c36d;
+		border-radius: 4px;
+		background: #fffaf0;
+	}
+
+	.breakdown h2 {
+		margin: 0 0 0.25rem;
+		font-size: 1.05rem;
+	}
+
+	.breakdown label {
+		margin-right: 1rem;
 	}
 </style>

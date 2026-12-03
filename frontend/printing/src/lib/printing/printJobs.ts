@@ -9,6 +9,7 @@ export type PrintJob = {
 	sku: string;
 	status: string;
 	shipment_id: string | null;
+	expected_repair_at: string | null; // only during a machine breakdown (US-PR-07)
 	updated_at: string;
 };
 
@@ -78,4 +79,49 @@ export function canStartPrinting(printJob: PrintJob): boolean {
 // The button is only useful for a job that is being printed, or a printed job whose DHL booking failed (E2 retry)
 export function canMarkPrinted(printJob: PrintJob): boolean {
 	return printJob.status === 'started' || (printJob.status === 'printed' && printJob.shipment_id === null);
+}
+
+// US-PR-07: a broken machine delays every job that is not printed yet
+export function canBeAffectedByBreakdown(printJob: PrintJob): boolean {
+	return ['waiting_for_blanks', 'ready_to_print', 'started'].includes(printJob.status);
+}
+
+// The repair time field starts at "now + 2 hours", in the local format the date-time field uses (2026-12-03T14:00)
+export function defaultRepairTime(now = new Date()): string {
+	const later = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+	const twoDigits = (value: number) => String(value).padStart(2, '0');
+	return (
+		`${later.getFullYear()}-${twoDigits(later.getMonth() + 1)}-${twoDigits(later.getDate())}` +
+		`T${twoDigits(later.getHours())}:${twoDigits(later.getMinutes())}`
+	);
+}
+
+// "Report machine breakdown" (US-PR-07): the chosen jobs get status machine_breakdown, and the control tower is told.
+// repairTime is the value of the date-time field (local time); toISOString() turns it into UTC for the API.
+export async function reportBreakdown(printJobIds: number[], repairTime: string): Promise<MarkPrintedOutcome> {
+	if (printJobIds.length === 0) {
+		return { kind: 'error', message: 'Choose at least one affected print job.' };
+	}
+
+	const response = await fetch(`${GATEWAY_URL}/printing/api/print-jobs/breakdown`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			data: { print_job_ids: printJobIds, expected_repair_at: new Date(repairTime).toISOString() }
+		})
+	});
+	const body = await response.json().catch(() => null);
+
+	if (!response.ok) {
+		// e.g. 400 repair time in the past, or 409 a job that is already printed
+		const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
+		return { kind: 'error', message };
+	}
+	if (!body.data.control_tower_notified) {
+		return { kind: 'warning', message: body.data.warning };
+	}
+	return {
+		kind: 'success',
+		message: `Machine breakdown reported for ${printJobIds.length} print job(s). The control tower is informed.`
+	};
 }
