@@ -8,8 +8,10 @@
 		startPrinting,
 		canStartPrinting,
 		canBeAffectedByBreakdown,
+		canBeRepaired,
 		defaultRepairTime,
 		reportBreakdown,
+		reportRepaired,
 		type PrintJob,
 		type MarkPrintedOutcome
 	} from '#lib/printing/printJobs.js';
@@ -48,24 +50,33 @@
 		await refreshPrintJobs();
 	}
 
-	// US-PR-07: the jobs ticked as affected by a machine breakdown, and the expected repair time
-	let affectedIds = $state<number[]>([]);
+	// US-PR-07 / US-PR-08: the ticked jobs, and the expected repair time for a breakdown
+	let selectedIds = $state<number[]>([]);
 	let repairTime = $state(defaultRepairTime());
-	let isReportingBreakdown = $state(false);
+	let isReporting = $state(false);
 
-	function toggleAffected(printJobId: number) {
-		affectedIds = affectedIds.includes(printJobId)
-			? affectedIds.filter((id) => id !== printJobId)
-			: [...affectedIds, printJobId];
+	// Of the ticked jobs: the ones a breakdown can affect, and the broken ones that can be repaired
+	let breakdownIds = $derived(
+		printJobs.filter((job) => selectedIds.includes(job.print_job_id) && canBeAffectedByBreakdown(job)).map((job) => job.print_job_id)
+	);
+	let repairIds = $derived(
+		printJobs.filter((job) => selectedIds.includes(job.print_job_id) && canBeRepaired(job)).map((job) => job.print_job_id)
+	);
+
+	function toggleSelected(printJobId: number) {
+		selectedIds = selectedIds.includes(printJobId)
+			? selectedIds.filter((id) => id !== printJobId)
+			: [...selectedIds, printJobId];
 	}
 
-	async function handleReportBreakdown() {
-		isReportingBreakdown = true;
-		outcome = await reportBreakdown(affectedIds, repairTime);
-		isReportingBreakdown = false;
-		// After a successful report the ticks are cleared, so the next breakdown starts fresh
+	// Runs the breakdown or the repair, shows its result and reloads the queue
+	async function runMachineAction(action: () => Promise<MarkPrintedOutcome>) {
+		isReporting = true;
+		outcome = await action();
+		isReporting = false;
+		// After a successful report the ticks are cleared, so the next report starts fresh
 		if (outcome.kind !== 'error') {
-			affectedIds = [];
+			selectedIds = [];
 		}
 		await refreshPrintJobs();
 	}
@@ -97,21 +108,33 @@
 		<p>There are no print jobs yet.</p>
 	{:else}
 		<section class="breakdown">
-			<h2>Report machine breakdown</h2>
-			<p>Tick the affected print jobs in the "Affected" column, choose the expected repair time, and report it.</p>
+			<h2>Machine breakdown</h2>
+			<p>
+				Tick print jobs in the "Select" column. Jobs that are not printed yet can get a breakdown; jobs with a
+				breakdown can be reported as repaired.
+			</p>
 			<label>
 				Expected repair time
 				<input type="datetime-local" bind:value={repairTime} />
 			</label>
-			<button onclick={handleReportBreakdown} disabled={isReportingBreakdown || affectedIds.length === 0}>
-				Report machine breakdown ({affectedIds.length} job{affectedIds.length === 1 ? '' : 's'})
+			<button
+				onclick={() => runMachineAction(() => reportBreakdown(breakdownIds, repairTime))}
+				disabled={isReporting || breakdownIds.length === 0}
+			>
+				Report machine breakdown ({breakdownIds.length})
+			</button>
+			<button
+				onclick={() => runMachineAction(() => reportRepaired(repairIds))}
+				disabled={isReporting || repairIds.length === 0}
+			>
+				Machine repaired ({repairIds.length})
 			</button>
 		</section>
 
 		<table>
 			<thead>
 				<tr>
-					<th>Affected</th>
+					<th>Select</th>
 					<th>Print number</th>
 					<th>Order number</th>
 					<th>Line</th>
@@ -126,12 +149,12 @@
 				{#each printJobs as printJob (printJob.print_job_id)}
 					<tr>
 						<td>
-							{#if canBeAffectedByBreakdown(printJob)}
+							{#if canBeAffectedByBreakdown(printJob) || canBeRepaired(printJob)}
 								<input
 									type="checkbox"
-									aria-label="{printJob.print_number} is affected by the breakdown"
-									checked={affectedIds.includes(printJob.print_job_id)}
-									onchange={() => toggleAffected(printJob.print_job_id)}
+									aria-label="Select {printJob.print_number}"
+									checked={selectedIds.includes(printJob.print_job_id)}
+									onchange={() => toggleSelected(printJob.print_job_id)}
 								/>
 							{/if}
 						</td>

@@ -86,6 +86,37 @@ export function canBeAffectedByBreakdown(printJob: PrintJob): boolean {
 	return ['waiting_for_blanks', 'ready_to_print', 'started'].includes(printJob.status);
 }
 
+// US-PR-08: only a job with a machine breakdown can be repaired
+export function canBeRepaired(printJob: PrintJob): boolean {
+	return printJob.status === 'machine_breakdown';
+}
+
+// "Machine repaired" (US-PR-08): the chosen jobs go back to their old status, and the control tower is told
+export async function reportRepaired(printJobIds: number[]): Promise<MarkPrintedOutcome> {
+	if (printJobIds.length === 0) {
+		return { kind: 'error', message: 'Choose at least one repaired print job.' };
+	}
+
+	const response = await fetch(`${GATEWAY_URL}/printing/api/print-jobs/repaired`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ data: { print_job_ids: printJobIds } })
+	});
+	const body = await response.json().catch(() => null);
+
+	if (!response.ok) {
+		const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
+		return { kind: 'error', message };
+	}
+	if (!body.data.control_tower_notified) {
+		return { kind: 'warning', message: body.data.warning };
+	}
+	return {
+		kind: 'success',
+		message: `Machine repaired for ${printJobIds.length} print job(s). They are back in the queue.`
+	};
+}
+
 // The repair time field starts at "now + 2 hours", in the local format the date-time field uses (2026-12-03T14:00)
 export function defaultRepairTime(now = new Date()): string {
 	const later = new Date(now.getTime() + 2 * 60 * 60 * 1000);
