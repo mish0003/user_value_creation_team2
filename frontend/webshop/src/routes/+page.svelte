@@ -6,6 +6,7 @@
 		placeOrder,
 		productLabel,
 		emptyAddress,
+		addressFor,
 		type Product,
 		type PlaceOrderOutcome
 	} from '#lib/webshop/orders.js';
@@ -76,13 +77,14 @@
 
 	let selectedProduct = $derived(products.find((p) => p.sku === sku));
 
-	// Fill in the recipient name once per logged-in customer; after that the customer can change or clear it freely
+	// Fill in the customer's name and saved address once per logged-in customer;
+	// after that the customer can change or clear any field freely
 	let prefilledFor = '';
 	$effect(() => {
 		const customer = session.customer;
 		if (customer && customer.email !== prefilledFor) {
 			prefilledFor = customer.email;
-			address.recipient_name = `${customer.first_name} ${customer.last_name}`;
+			address = addressFor(customer);
 		}
 	});
 

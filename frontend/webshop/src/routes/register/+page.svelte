@@ -10,7 +10,12 @@
 		email: '',
 		password: '',
 		account_type: 'personal',
-		company_name: ''
+		company_name: '',
+		street: '',
+		house_number: '',
+		postal_code: '',
+		city: '',
+		country: 'NL'
 	});
 	let fieldErrors = $state<Record<string, string>>({});
 	let errorMessage = $state('');
@@ -92,6 +97,32 @@
 		<span class="hint">At least {MIN_PASSWORD_LENGTH} characters.</span>
 		{#if fieldErrors.password}<span class="error">{fieldErrors.password}</span>{/if}
 	</label>
+
+	<fieldset>
+		<legend>Address (optional)</legend>
+		<p class="hint">We fill this in for you when you place an order. You can change it per order.</p>
+		<label>
+			Street
+			<input autocomplete="address-line1" bind:value={form.street} />
+		</label>
+		<label>
+			House number
+			<input bind:value={form.house_number} />
+		</label>
+		<label>
+			Postal code
+			<input autocomplete="postal-code" bind:value={form.postal_code} />
+		</label>
+		<label>
+			City
+			<input autocomplete="address-level2" bind:value={form.city} />
+		</label>
+		<label>
+			Country (2 letters)
+			<input autocomplete="country" maxlength="2" bind:value={form.country} aria-invalid={!!fieldErrors.country} />
+			{#if fieldErrors.country}<span class="error">{fieldErrors.country}</span>{/if}
+		</label>
+	</fieldset>
 
 	{#if errorMessage}
 		<p class="error" role="alert">{errorMessage}</p>

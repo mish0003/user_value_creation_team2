@@ -22,6 +22,13 @@ model User {
   lastName     String   @map("last_name")
   accountType  String   @map("account_type") // personal | business
   companyName  String?  @map("company_name") // only filled when account_type = business
+
+  // Optional address from the registration form (US-WS-01). It fills in the order form; every order still stores its own address.
+  street       String?
+  houseNumber  String?  @map("house_number")
+  postalCode   String?  @map("postal_code")
+  city         String?
+  country      String? // 2-letter code, e.g. NL
   createdAt    DateTime @default(now()) @map("created_at")
 
   orders   Order[]

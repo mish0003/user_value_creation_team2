@@ -42,6 +42,11 @@ async function main() {
       firstName: 'Fiona',
       lastName: 'de Vries',
       accountType: 'personal',
+      street: demoAddress.street,
+      houseNumber: demoAddress.houseNumber,
+      postalCode: demoAddress.postalCode,
+      city: demoAddress.city,
+      country: demoAddress.country,
     },
   });
 

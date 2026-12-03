@@ -26,7 +26,15 @@ function name(missing: string) {
     .max(100, 'A name can have at most 100 characters.');
 }
 
-// US-WS-01: name, email address, password and account type.
+// An optional text field: spaces are trimmed and an empty field becomes null
+const optionalText = z
+  .string()
+  .trim()
+  .max(100, 'This field can have at most 100 characters.')
+  .nullish()
+  .transform((value) => (value ? value : null));
+
+// US-WS-01: name, email address, password and account type, plus an optional address.
 // The company name is checked in AuthService, because it is only required for a business account.
 const registerSchema = z.object({
   first_name: name('Please enter your first name.'),
@@ -37,6 +45,13 @@ const registerSchema = z.object({
     .min(MIN_PASSWORD_LENGTH, `Your password needs at least ${MIN_PASSWORD_LENGTH} characters.`),
   account_type: z.enum(ACCOUNT_TYPES, { errorMap: () => ({ message: 'Please choose a personal or a business account.' }) }),
   company_name: z.string().max(100, 'A company name can have at most 100 characters.').nullish(),
+  street: optionalText,
+  house_number: optionalText,
+  postal_code: optionalText,
+  city: optionalText,
+  country: optionalText
+    .refine((value) => value === null || /^[A-Za-z]{2}$/.test(value), 'Please enter a 2-letter country code, for example NL.')
+    .transform((value) => value?.toUpperCase() ?? null),
 });
 
 // US-WS-02: email address and password
@@ -53,6 +68,13 @@ export function toAccountSummary(customer: Customer): AccountSummary {
     account_type: customer.accountType,
     company_name: customer.companyName,
     customer_type: customerTypeFor(customer.accountType),
+    address: {
+      street: customer.street,
+      house_number: customer.houseNumber,
+      postal_code: customer.postalCode,
+      city: customer.city,
+      country: customer.country,
+    },
   };
 }
 

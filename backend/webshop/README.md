@@ -92,7 +92,8 @@ Login is only needed in the web shop (SYS-02). It is built into this service; th
 {
   "first_name": "Jan", "last_name": "Bakker",
   "email": "orders@zeelandevents.example", "password": "supersecret1",
-  "account_type": "business", "company_name": "Zeeland Events"
+  "account_type": "business", "company_name": "Zeeland Events",
+  "street": "Edisonweg", "house_number": "4", "postal_code": "4382 NW", "city": "Vlissingen", "country": "NL"
 }
 ```
 
@@ -100,9 +101,10 @@ Login is only needed in the web shop (SYS-02). It is built into this service; th
 - A business account needs a `company_name`; a personal account never stores one.
 - Each email address can be registered once. Capitals and spaces do not count: `Fiona@Example.com ` is the same as `fiona@example.com`.
 - The password needs at least 8 characters. Only a bcrypt hash (cost 10) is stored (`src/lib/password.ts`).
+- The address fields (`street`, `house_number`, `postal_code`, `city`, `country`) are optional. Empty fields are stored as `null`; `country` must be a 2-letter code. The frontend uses the saved address to fill in the order form; every order still stores its own delivery address.
 - Registering logs the customer in straight away.
 
-**Log in** (`POST /api/auth/login`, US-WS-02) with `{ "email": "...", "password": "..." }`. A wrong email address and a wrong password give the same answer, `401 INVALID_CREDENTIALS` "The email address or the password is not correct.", so the answer never says which one was wrong. An unknown email address is still compared against a bcrypt hash, so the answer time does not give it away either.
+**Log in** (`POST /api/auth/login`, US-WS-02) with `{ "email": "...", "password": "..." }`. A wrong email address and a wrong password give the same answer, `401 INVALID_CREDENTIALS` "Email or password is incorrect.", so the answer never says which one was wrong. An unknown email address is still compared against a bcrypt hash, so the answer time does not give it away either.
 
 Register and login both answer with:
 
@@ -114,7 +116,8 @@ Register and login both answer with:
     "expires_at": "2026-12-10T10:00:00.000Z",
     "customer": {
       "email": "orders@zeelandevents.example", "first_name": "Jan", "last_name": "Bakker",
-      "account_type": "business", "company_name": "Zeeland Events", "customer_type": "B2B"
+      "account_type": "business", "company_name": "Zeeland Events", "customer_type": "B2B",
+      "address": { "street": "Edisonweg", "house_number": "4", "postal_code": "4382 NW", "city": "Vlissingen", "country": "NL" }
     }
   }
 }
@@ -191,7 +194,7 @@ These rules live in `src/lib/` and have unit tests:
 
 The tables from the web shop ERD (`products/ERD/entity-relationship-diagram-webshop.md`):
 
-- `users`: customers; `company_name` is only filled for business accounts; `email` is unique
+- `users`: customers; `company_name` is only filled for business accounts; `email` is unique; the optional address (`street`, `house_number`, `postal_code`, `city`, `country`) fills in the order form
 - `sessions`: one row per login; the id is the `jti` of the JWT. Logging out deletes the row.
 - `orders`: one row per order with the delivery address and the two delivery dates; `order_number` is unique
 - `order_items`: one row per order line, `UNIQUE (order_id, line_number)`; personalisation (photo, text) is optional

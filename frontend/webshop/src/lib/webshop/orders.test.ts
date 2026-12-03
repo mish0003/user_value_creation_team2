@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { emptyAddress, placeOrder, productLabel, type OrderForm } from './orders';
+import { addressFor, emptyAddress, placeOrder, productLabel, type OrderForm } from './orders';
+import type { Customer } from './auth';
 
 const address = { ...emptyAddress('Fiona de Vries'), street: 'Edisonweg', house_number: '4', postal_code: '4382 NW', city: 'Vlissingen' };
 const form: OrderForm = { sku: 'SKU02LW', quantity: 2, delivery_address: address, required_delivery_date: '' };
@@ -91,6 +92,27 @@ describe('emptyAddress', () => {
 	it('starts with the recipient name and the Netherlands', () => {
 		expect(emptyAddress('Fiona de Vries')).toEqual({
 			recipient_name: 'Fiona de Vries', street: '', house_number: '', postal_code: '', city: '', country: 'NL'
+		});
+	});
+});
+
+describe('addressFor', () => {
+	const fiona: Customer = {
+		email: 'fiona@example.com', first_name: 'Fiona', last_name: 'de Vries',
+		account_type: 'personal', company_name: null, customer_type: 'B2C',
+		address: { street: 'Edisonweg', house_number: '4', postal_code: '4382 NW', city: 'Vlissingen', country: 'NL' }
+	};
+
+	it('fills in the name and the saved address', () => {
+		expect(addressFor(fiona)).toEqual({
+			recipient_name: 'Fiona de Vries', street: 'Edisonweg', house_number: '4', postal_code: '4382 NW', city: 'Vlissingen', country: 'NL'
+		});
+	});
+
+	it('leaves fields empty that were not saved, with NL as country', () => {
+		const noAddress = { ...fiona, address: { street: null, house_number: null, postal_code: null, city: 'Middelburg', country: null } };
+		expect(addressFor(noAddress)).toEqual({
+			recipient_name: 'Fiona de Vries', street: '', house_number: '', postal_code: '', city: 'Middelburg', country: 'NL'
 		});
 	});
 });

@@ -18,17 +18,20 @@ function answer(status: number, body: unknown) {
 
 const fiona: Customer = {
 	email: 'fiona@example.com', first_name: 'Fiona', last_name: 'de Vries',
-	account_type: 'personal', company_name: null, customer_type: 'B2C'
+	account_type: 'personal', company_name: null, customer_type: 'B2C',
+	address: { street: null, house_number: null, postal_code: null, city: null, country: null }
 };
 const jan: Customer = {
 	email: 'orders@zeelandevents.example', first_name: 'Jan', last_name: 'Bakker',
-	account_type: 'business', company_name: 'Zeeland Events', customer_type: 'B2B'
+	account_type: 'business', company_name: 'Zeeland Events', customer_type: 'B2B',
+	address: { street: null, house_number: null, postal_code: null, city: null, country: null }
 };
 const loginResult = { token: 't1', expires_at: '2026-12-10T10:00:00.000Z', customer: fiona };
 
 const personalForm: RegisterForm = {
 	first_name: 'Fiona', last_name: 'de Vries', email: ' fiona@example.com ', password: 'supersecret1',
-	account_type: 'personal', company_name: 'left over from switching'
+	account_type: 'personal', company_name: 'left over from switching',
+	street: '', house_number: '', postal_code: '', city: '', country: 'NL'
 };
 
 describe('checkRegisterForm (US-WS-01)', () => {
@@ -47,6 +50,14 @@ describe('checkRegisterForm (US-WS-01)', () => {
 			company_name: 'Please enter the name of your company.'
 		});
 		expect(checkRegisterForm({ ...personalForm, account_type: 'personal', company_name: '' })).toEqual({});
+	});
+
+	it('leaves the address optional, but a filled-in country must be a 2-letter code', () => {
+		expect(checkRegisterForm({ ...personalForm, country: '' })).toEqual({});
+		expect(checkRegisterForm({ ...personalForm, street: 'Edisonweg', city: 'Vlissingen', country: 'be' })).toEqual({});
+		expect(checkRegisterForm({ ...personalForm, country: 'Netherlands' })).toEqual({
+			country: 'Please enter a 2-letter country code, for example NL.'
+		});
 	});
 });
 
@@ -88,7 +99,7 @@ describe('login (US-WS-02)', () => {
 	});
 
 	it('shows the one general message of the API when the login fails', async () => {
-		const error = { code: 'INVALID_CREDENTIALS', message: 'The email address or the password is not correct.' };
+		const error = { code: 'INVALID_CREDENTIALS', message: 'Email or password is incorrect.' };
 		const request = vi.fn().mockReturnValue(answer(401, { error }));
 		expect(await login('x@example.com', 'wrong', request)).toEqual({ ok: false, message: error.message, fields: {} });
 	});

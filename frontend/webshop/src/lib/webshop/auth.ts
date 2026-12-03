@@ -8,6 +8,16 @@ export type Customer = {
 	account_type: 'personal' | 'business';
 	company_name: string | null;
 	customer_type: 'B2C' | 'B2B';
+	address: SavedAddress;
+};
+
+// The optional address a customer saved when registering. Every field can be null.
+export type SavedAddress = {
+	street: string | null;
+	house_number: string | null;
+	postal_code: string | null;
+	city: string | null;
+	country: string | null;
 };
 
 // What register and login return: a signed JWT that lasts 7 days, and the customer
@@ -25,6 +35,12 @@ export type RegisterForm = {
 	password: string;
 	account_type: 'personal' | 'business';
 	company_name: string;
+	// Optional address: fills in the order form later
+	street: string;
+	house_number: string;
+	postal_code: string;
+	city: string;
+	country: string;
 };
 
 // What a form shows after submitting: the login, or a message with the fields to fix
@@ -75,6 +91,10 @@ export function checkRegisterForm(form: RegisterForm): Record<string, string> {
 	}
 	if (form.account_type === 'business' && !form.company_name.trim()) {
 		fields.company_name = 'Please enter the name of your company.';
+	}
+	const country = form.country.trim();
+	if (country !== '' && !/^[A-Za-z]{2}$/.test(country)) {
+		fields.country = 'Please enter a 2-letter country code, for example NL.';
 	}
 	return fields;
 }

@@ -1,5 +1,5 @@
 import { api, GATEWAY_URL } from '#lib/api.js';
-import { authHeader, type LoginReason } from './auth';
+import { authHeader, type Customer, type LoginReason } from './auth';
 
 // One product as the warehouse API returns it (contracts.md, section 5.1)
 export type Product = {
@@ -40,6 +40,20 @@ export type PlaceOrderOutcome = {
 // The form starts with the logged-in customer's name as recipient and the Netherlands as country
 export function emptyAddress(recipientName = ''): Address {
 	return { recipient_name: recipientName, street: '', house_number: '', postal_code: '', city: '', country: 'NL' };
+}
+
+// The order form filled in with the customer's name and the address they saved when registering.
+// Fields they left empty stay empty; the country is NL when none was saved.
+export function addressFor(customer: Customer): Address {
+	const saved = customer.address;
+	return {
+		recipient_name: `${customer.first_name} ${customer.last_name}`,
+		street: saved?.street ?? '',
+		house_number: saved?.house_number ?? '',
+		postal_code: saved?.postal_code ?? '',
+		city: saved?.city ?? '',
+		country: saved?.country ?? 'NL'
+	};
 }
 
 // The products for the dropdown, straight from the warehouse. Goes through the API gateway: /warehouse/... -> warehouse.

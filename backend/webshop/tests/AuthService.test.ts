@@ -45,6 +45,16 @@ describe('AuthService.register (US-WS-01)', () => {
     expect(await verifyPassword('supersecret1', data.passwordHash)).toBe(true);
   });
 
+  it('stores the optional address, and null for the fields that were left empty', async () => {
+    await service.register({ ...personal, street: 'Edisonweg', house_number: '4', postal_code: null, city: 'Vlissingen', country: 'NL' });
+    expect(db.user.create.mock.calls[0][0].data).toMatchObject({
+      street: 'Edisonweg', houseNumber: '4', postalCode: null, city: 'Vlissingen', country: 'NL',
+    });
+
+    await service.register(business);
+    expect(db.user.create.mock.calls[1][0].data).toMatchObject({ street: null, houseNumber: null, postalCode: null, city: null, country: null });
+  });
+
   it('stores a business account with its company name', async () => {
     await service.register(business);
     expect(db.user.create.mock.calls[0][0].data).toMatchObject({ accountType: 'business', companyName: 'Zeeland Events' });

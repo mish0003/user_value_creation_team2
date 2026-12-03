@@ -14,6 +14,12 @@ export interface RegisterInput {
   password: string;
   account_type: AccountType;
   company_name?: string | null;
+  // Optional address (US-WS-01); empty fields are stored as null
+  street?: string | null;
+  house_number?: string | null;
+  postal_code?: string | null;
+  city?: string | null;
+  country?: string | null;
 }
 
 export interface LoginResult {
@@ -23,10 +29,11 @@ export interface LoginResult {
 }
 
 // One message for every failed login, so it never reveals whether the email address or the password was wrong (US-WS-02)
-export const INVALID_CREDENTIALS_MESSAGE = 'The email address or the password is not correct.';
+export const INVALID_CREDENTIALS_MESSAGE = 'Email or password is incorrect.';
 
 const customerFields = {
   id: true, email: true, firstName: true, lastName: true, accountType: true, companyName: true,
+  street: true, houseNumber: true, postalCode: true, city: true, country: true,
 } as const;
 
 // Prisma's error code for a UNIQUE constraint, here users.email
@@ -65,6 +72,11 @@ export class AuthService {
           lastName: input.last_name,
           accountType: input.account_type,
           companyName,
+          street: input.street ?? null,
+          houseNumber: input.house_number ?? null,
+          postalCode: input.postal_code ?? null,
+          city: input.city ?? null,
+          country: input.country ?? null,
         },
         select: customerFields,
       });

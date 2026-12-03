@@ -17,6 +17,7 @@ import { app } from '../src/app.js';
 
 const zeelandEvents = {
   id: 2, email: 'orders@zeelandevents.example', firstName: 'Jan', lastName: 'Bakker', accountType: 'business', companyName: 'Zeeland Events',
+  street: 'Edisonweg', houseNumber: '4', postalCode: '4382 NW', city: 'Vlissingen', country: 'NL',
 };
 const session = { customer: zeelandEvents, token: 'new-token', expiresAt: new Date('2026-12-10T10:00:00Z') };
 const sessionData = {
@@ -25,6 +26,7 @@ const sessionData = {
   customer: {
     email: 'orders@zeelandevents.example', first_name: 'Jan', last_name: 'Bakker',
     account_type: 'business', company_name: 'Zeeland Events', customer_type: 'B2B',
+    address: { street: 'Edisonweg', house_number: '4', postal_code: '4382 NW', city: 'Vlissingen', country: 'NL' },
   },
 };
 
@@ -68,8 +70,33 @@ describe('POST /api/auth/register (US-WS-01)', () => {
     expect(response.status).toBe(201);
     expect(body.meta).toMatchObject({ message_type: 'account_registered', source: 'webshop', version: 1 });
     expect(body.data).toEqual(sessionData);
-    // The email address is trimmed and put in lower case before it reaches the service
-    expect(register).toHaveBeenCalledWith({ ...form, email: 'orders@zeelandevents.example' });
+    // The email address is trimmed and put in lower case before it reaches the service; no address means null
+    expect(register).toHaveBeenCalledWith({
+      ...form, email: 'orders@zeelandevents.example',
+      street: null, house_number: null, postal_code: null, city: null, country: null,
+    });
+  });
+
+  it('accepts an optional address: trimmed, empty fields become null, country in capitals', async () => {
+    register.mockResolvedValue(session);
+
+    const response = await post('/register', {
+      ...form, street: ' Edisonweg ', house_number: '4', postal_code: '', city: 'Vlissingen', country: 'nl',
+    });
+
+    expect(response.status).toBe(201);
+    expect(register.mock.calls[0][0]).toMatchObject({
+      street: 'Edisonweg', house_number: '4', postal_code: null, city: 'Vlissingen', country: 'NL',
+    });
+  });
+
+  it('rejects a country that is not a 2-letter code', async () => {
+    const response = await post('/register', { ...form, country: 'Netherlands' });
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.error.details).toEqual([{ field: 'country', message: 'Please enter a 2-letter country code, for example NL.' }]);
+    expect(register).not.toHaveBeenCalled();
   });
 
   it('asks for name, email address, password and account type', async () => {
@@ -131,13 +158,13 @@ describe('POST /api/auth/login (US-WS-02)', () => {
   });
 
   it('returns one general 401 error when the login fails', async () => {
-    login.mockRejectedValue(new AppError(401, 'INVALID_CREDENTIALS', 'The email address or the password is not correct.'));
+    login.mockRejectedValue(new AppError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.'));
 
     const response = await post('/login', { email: 'orders@zeelandevents.example', password: 'wrong' });
     const body = await response.json();
 
     expect(response.status).toBe(401);
-    expect(body.error).toEqual({ code: 'INVALID_CREDENTIALS', message: 'The email address or the password is not correct.' });
+    expect(body.error).toEqual({ code: 'INVALID_CREDENTIALS', message: 'Email or password is incorrect.' });
   });
 
   it('returns 400 when a field is empty, without trying to log in', async () => {
