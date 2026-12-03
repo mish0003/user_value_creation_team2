@@ -2,6 +2,23 @@
 	import { onMount } from 'svelte';
 	import { api, GATEWAY_URL } from '#lib/api.js';
 
+	type Address = {
+		recipient_name: string;
+		street: string;
+		house_number: string;
+		postal_code: string;
+		city: string;
+		country: string;
+	};
+
+	type ShipmentLog = {
+		event_type: string;
+		reason: string | null;
+		next_attempt_date: string | null;
+		resolved: boolean;
+		created_at: string;
+	};
+
 	type Shipment = {
 		shipment_id: string;
 		order_number: string;
@@ -10,7 +27,21 @@
 		updated_at: string;
 	};
 
+	type ShipmentDetail = Shipment & {
+		leg: string;
+		product_type: string;
+		size: string;
+		weight_kg: number;
+		pickup_address: Address;
+		delivery_address: Address;
+		delivered_at: string | null;
+		capacity_date: string | null;
+		logs: ShipmentLog[];
+	};
+
 	let shipments = $state<Shipment[]>([]);
+	let selectedShipment = $state<ShipmentDetail | null>(null);
+	let loadingDetail = $state(false);
 	let isLoading = $state(true);
 	let errorMessage = $state('');
 	let feedback = $state('');
@@ -23,6 +54,10 @@
 		return new Date(iso).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' });
 	}
 
+	function formatAddress(addr: Address): string {
+		return `${addr.recipient_name}, ${addr.street} ${addr.house_number}, ${addr.postal_code} ${addr.city} (${addr.country})`;
+	}
+
 	async function loadShipments() {
 		try {
 			const body = await api('/dhl/api/shipments');
@@ -31,6 +66,19 @@
 			errorMessage = error instanceof Error ? error.message : 'Could not load shipments';
 		} finally {
 			isLoading = false;
+		}
+	}
+
+	async function openDetail(shipmentId: string) {
+		loadingDetail = true;
+		errorMessage = '';
+		try {
+			const body = await api(`/dhl/api/shipments/${shipmentId}`);
+			selectedShipment = body.data.shipment;
+		} catch (error) {
+			errorMessage = error instanceof Error ? error.message : 'Could not load shipment details';
+		} finally {
+			loadingDetail = false;
 		}
 	}
 
@@ -53,6 +101,9 @@
 
 			const updated: Shipment = body.data.shipment;
 			shipments = shipments.map((s) => (s.shipment_id === shipmentId ? updated : s));
+			if (selectedShipment?.shipment_id === shipmentId) {
+				await openDetail(shipmentId);
+			}
 
 			if (body.data.warning) {
 				warning = body.data.warning;
@@ -106,7 +157,11 @@
 			<tbody>
 				{#each shipments as shipment (shipment.shipment_id)}
 					<tr>
-						<td>{shipment.shipment_id}</td>
+						<td>
+							<button class="link-btn" onclick={() => openDetail(shipment.shipment_id)}>
+								{shipment.shipment_id}
+							</button>
+						</td>
 						<td>{shipment.order_number}</td>
 						<td>{shipment.status}</td>
 						<td>{formatDate(shipment.eta)}</td>
@@ -151,6 +206,48 @@
 				{/each}
 			</tbody>
 		</table>
+	{/if}
+
+	{#if loadingDetail}
+		<p>Loading shipment details...</p>
+	{:else if selectedShipment}
+		<section class="detail-card">
+			<div class="detail-header">
+				<h2>Shipment {selectedShipment.shipment_id}</h2>
+				<button onclick={() => (selectedShipment = null)}>Close</button>
+			</div>
+
+			<div class="detail-grid">
+				<div>
+					<p><strong>Order:</strong> {selectedShipment.order_number}</p>
+					<p><strong>Status:</strong> {selectedShipment.status}</p>
+					<p><strong>Route (leg):</strong> {selectedShipment.leg}</p>
+					<p><strong>Product:</strong> {selectedShipment.product_type} ({selectedShipment.size}), {selectedShipment.weight_kg} kg</p>
+				</div>
+				<div>
+					<p><strong>Pickup:</strong> {formatAddress(selectedShipment.pickup_address)}</p>
+					<p><strong>Delivery:</strong> {formatAddress(selectedShipment.delivery_address)}</p>
+					<p><strong>ETA:</strong> {formatDate(selectedShipment.eta)}</p>
+					<p><strong>Delivered at:</strong> {formatDate(selectedShipment.delivered_at)}</p>
+				</div>
+			</div>
+
+			<h3>Event history</h3>
+			{#if selectedShipment.logs.length === 0}
+				<p>No events logged yet.</p>
+			{:else}
+				<ul class="log-list">
+					{#each selectedShipment.logs as log}
+						<li>
+							<strong>{log.event_type}</strong> — {formatDate(log.created_at)}
+							{#if log.reason} ({log.reason}){/if}
+							{#if log.next_attempt_date} — next attempt: {log.next_attempt_date}{/if}
+							{#if !log.resolved} <span class="open-tag">open</span>{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
 	{/if}
 </main>
 
@@ -210,5 +307,58 @@
 
 	.error {
 		color: #b00020;
+	}
+
+	.link-btn {
+		background: none;
+		border: none;
+		color: #0b57d0;
+		text-decoration: underline;
+		cursor: pointer;
+		padding: 0;
+		font-size: inherit;
+	}
+
+	.detail-card {
+		margin-top: 1.5rem;
+		padding: 1rem 1.25rem;
+		border: 1px solid #ccc;
+		border-radius: 6px;
+		background: #fafafa;
+	}
+
+	.detail-header {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 0.75rem;
+	}
+
+	.detail-header h2 {
+		margin: 0;
+	}
+
+	.detail-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+		gap: 0.5rem 1.5rem;
+	}
+
+	.detail-grid p {
+		margin: 0.25rem 0;
+	}
+
+	.log-list {
+		padding-left: 1.25rem;
+		margin: 0.5rem 0 0;
+	}
+
+	.open-tag {
+		background: #b00020;
+		color: white;
+		font-size: 0.75rem;
+		padding: 0.1rem 0.4rem;
+		border-radius: 3px;
+		margin-left: 0.25rem;
 	}
 </style>

@@ -5,7 +5,7 @@ import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { isValidOrderNumber } from '../lib/orderNumber.js';
 import { sendControlTowerEvent } from '../lib/controlTower.js';
-import { FAILED_DELIVERY_REASONS, type ShipmentSummary } from '../types/index.js';
+import { FAILED_DELIVERY_REASONS, type Address, type ShipmentDetail, type ShipmentSummary } from '../types/index.js';
 
 export const shipmentsRouter = Router();
 
@@ -43,6 +43,48 @@ function toShipmentSummary(row: {
   };
 }
 
+function toShipmentDetail(row: {
+  shipmentId: string;
+  orderNumber: string;
+  leg: string;
+  productType: string;
+  size: string;
+  weightKg: number;
+  status: string;
+  pickupAddress: string;
+  deliveryAddress: string;
+  eta: Date | null;
+  deliveredAt: Date | null;
+  capacityDate: string | null;
+  updatedAt: Date;
+  logs: {
+    eventType: string;
+    reason: string | null;
+    nextAttemptDate: string | null;
+    resolved: boolean;
+    createdAt: Date;
+  }[];
+}): ShipmentDetail {
+  return {
+    ...toShipmentSummary(row),
+    leg: row.leg,
+    product_type: row.productType,
+    size: row.size,
+    weight_kg: row.weightKg,
+    pickup_address: JSON.parse(row.pickupAddress) as Address,
+    delivery_address: JSON.parse(row.deliveryAddress) as Address,
+    delivered_at: row.deliveredAt ? row.deliveredAt.toISOString() : null,
+    capacity_date: row.capacityDate,
+    logs: row.logs.map((log) => ({
+      event_type: log.eventType,
+      reason: log.reason,
+      next_attempt_date: log.nextAttemptDate,
+      resolved: log.resolved,
+      created_at: log.createdAt.toISOString(),
+    })),
+  };
+}
+
 function defaultNextAttemptDate(): string {
   const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
   return tomorrow.toISOString().slice(0, 10);
@@ -56,6 +98,24 @@ shipmentsRouter.get('/', asyncHandler(async (req, res) => {
   res.json({
     meta: createMeta('shipment_list'),
     data: { shipments: shipments.map(toShipmentSummary) },
+  });
+}));
+
+// GET /api/shipments/:shipmentId - full shipment details and event history (US-LSP-04)
+shipmentsRouter.get('/:shipmentId', asyncHandler(async (req, res) => {
+  const shipment = await shipmentService.getShipmentById(String(req.params.shipmentId));
+
+  if (!shipment) {
+    res.status(404).json({
+      meta: createMeta('error'),
+      error: { code: 'NOT_FOUND', message: 'Shipment not found' },
+    });
+    return;
+  }
+
+  res.json({
+    meta: createMeta('shipment_detail'),
+    data: { shipment: toShipmentDetail(shipment) },
   });
 }));
 

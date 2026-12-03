@@ -2,8 +2,9 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-const { getShipments, updateStatus } = vi.hoisted(() => ({
+const { getShipments, getShipmentById, updateStatus } = vi.hoisted(() => ({
   getShipments: vi.fn(),
+  getShipmentById: vi.fn(),
   updateStatus: vi.fn(),
 }));
 const { sendControlTowerEvent } = vi.hoisted(() => ({
@@ -11,7 +12,7 @@ const { sendControlTowerEvent } = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/services/index.js', () => ({
-  shipmentService: { getShipments, updateStatus },
+  shipmentService: { getShipments, getShipmentById, updateStatus },
 }));
 vi.mock('../src/lib/controlTower.js', () => ({
   sendControlTowerEvent,
@@ -44,6 +45,7 @@ afterAll(() => {
 
 beforeEach(() => {
   getShipments.mockReset();
+  getShipmentById.mockReset();
   updateStatus.mockReset();
   sendControlTowerEvent.mockReset();
 });
@@ -87,6 +89,68 @@ describe('GET /api/shipments', () => {
     expect(body.error.code).toBe('VALIDATION_ERROR');
     expect(body.error.details[0].field).toBe('order_number');
     expect(getShipments).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/shipments/:shipmentId', () => {
+  it('returns full shipment details with parsed addresses and logs', async () => {
+    const address = {
+      recipient_name: 'Fiona de Vries',
+      street: 'Edisonweg',
+      house_number: '4',
+      postal_code: '4382 NW',
+      city: 'Vlissingen',
+      country: 'NL',
+    };
+
+    getShipmentById.mockResolvedValue({
+      ...sampleShipment,
+      leg: 'print_to_customer',
+      productType: 'Mug',
+      size: 'L',
+      weightKg: 0.8,
+      pickupAddress: JSON.stringify(address),
+      deliveryAddress: JSON.stringify(address),
+      capacityDate: '2026-11-28',
+      logs: [
+        {
+          eventType: 'in_transit',
+          reason: null,
+          nextAttemptDate: null,
+          resolved: true,
+          createdAt: new Date('2026-11-28T09:12:00Z'),
+        },
+      ],
+    });
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312`);
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.meta.message_type).toBe('shipment_detail');
+    expect(body.data.shipment.shipment_id).toBe('SHP-000312');
+    expect(body.data.shipment.product_type).toBe('Mug');
+    expect(body.data.shipment.pickup_address).toEqual(address);
+    expect(body.data.shipment.delivery_address).toEqual(address);
+    expect(body.data.shipment.logs).toEqual([
+      {
+        event_type: 'in_transit',
+        reason: null,
+        next_attempt_date: null,
+        resolved: true,
+        created_at: '2026-11-28T09:12:00.000Z',
+      },
+    ]);
+  });
+
+  it('returns 404 when shipment does not exist', async () => {
+    getShipmentById.mockResolvedValue(null);
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-999999`);
+    const body = await res.json();
+
+    expect(res.status).toBe(404);
+    expect(body.error.code).toBe('NOT_FOUND');
   });
 });
 

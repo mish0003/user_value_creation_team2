@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import type { FailedDeliveryReason, ShipmentStatus } from '../types/index.js';
 
@@ -24,6 +25,15 @@ export class ShipmentService {
     });
   }
 
+  async getShipmentById(shipmentId: string) {
+    return prisma.shipment.findUnique({
+      where: { shipmentId },
+      include: {
+        logs: { orderBy: { createdAt: 'desc' } },
+      },
+    });
+  }
+
   async createBooking(input: CreateBookingInput) {
     const count = await prisma.shipment.count();
     const shipmentId = `SHP-${String(count + 301).padStart(6, '0')}`;
@@ -40,6 +50,12 @@ export class ShipmentService {
         pickupAddress: JSON.stringify(input.pickupAddress),
         deliveryAddress: JSON.stringify(input.deliveryAddress),
         eta,
+        logs: {
+          create: {
+            messageId: randomUUID(),
+            eventType: 'booked',
+          },
+        },
       },
     });
   }
@@ -49,12 +65,23 @@ export class ShipmentService {
     if (!existing) return null;
 
     const now = new Date();
+    const eventType = input.status === 'failed_delivery' ? 'delivery_failed' : input.status;
+
     return prisma.shipment.update({
       where: { shipmentId },
       data: {
         status: input.status,
         deliveredAt: input.status === 'delivered' ? now : existing.deliveredAt,
         eta: existing.eta ?? new Date(now.getTime() + 24 * 60 * 60 * 1000),
+        logs: {
+          create: {
+            messageId: randomUUID(),
+            eventType,
+            reason: input.reason ?? null,
+            nextAttemptDate: input.nextAttemptDate ?? null,
+            resolved: input.status !== 'failed_delivery',
+          },
+        },
       },
     });
   }
