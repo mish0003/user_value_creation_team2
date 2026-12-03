@@ -13,6 +13,7 @@ export interface CreateBookingInput {
 
 export interface UpdateStatusInput {
   status: Exclude<ShipmentStatus, 'booked'>;
+  eta?: Date;
   reason?: FailedDeliveryReason;
   nextAttemptDate?: string;
 }
@@ -72,7 +73,7 @@ export class ShipmentService {
       data: {
         status: input.status,
         deliveredAt: input.status === 'delivered' ? now : existing.deliveredAt,
-        eta: existing.eta ?? new Date(now.getTime() + 24 * 60 * 60 * 1000),
+        eta: input.eta ?? existing.eta ?? new Date(now.getTime() + 24 * 60 * 60 * 1000),
         logs: {
           create: {
             messageId: randomUUID(),

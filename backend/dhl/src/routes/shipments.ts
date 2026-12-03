@@ -19,6 +19,7 @@ const shipmentQuerySchema = z.object({
 const updateStatusSchema = z
   .object({
     status: z.enum(['picked_up', 'in_transit', 'delivered', 'failed_delivery']),
+    eta: z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }).optional(),
     reason: z.enum(FAILED_DELIVERY_REASONS).optional(),
     next_attempt_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
   })
@@ -124,6 +125,7 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
   const body = updateStatusSchema.parse(req.body);
   const shipment = await shipmentService.updateStatus(String(req.params.shipmentId), {
     status: body.status,
+    eta: body.eta ? new Date(body.eta) : undefined,
     reason: body.reason,
     nextAttemptDate: body.next_attempt_date,
   });

@@ -175,6 +175,57 @@ describe('POST /api/shipments/:shipmentId/status', () => {
     });
   });
 
+  it('updates status to in_transit with custom eta and notifies control tower', async () => {
+    const customEta = new Date('2026-12-05T15:30:00Z');
+    updateStatus.mockResolvedValue({ ...sampleShipment, status: 'in_transit', eta: customEta });
+    sendControlTowerEvent.mockResolvedValue({ sent: true });
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        status: 'in_transit',
+        eta: '2026-12-05T15:30:00Z',
+      }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.shipment.eta).toBe('2026-12-05T15:30:00.000Z');
+    expect(updateStatus).toHaveBeenCalledWith('SHP-000312', {
+      status: 'in_transit',
+      eta: customEta,
+      reason: undefined,
+      nextAttemptDate: undefined,
+    });
+    expect(sendControlTowerEvent).toHaveBeenCalledWith('in_transit', {
+      order_number: 'ORD-2026-000123',
+      shipment_id: 'SHP-000312',
+      eta: '2026-12-05T15:30:00.000Z',
+    });
+  });
+
+  it('updates status to delivered and sends delivered_at to control tower', async () => {
+    const deliveredAt = new Date('2026-12-03T12:00:00Z');
+    updateStatus.mockResolvedValue({ ...sampleShipment, status: 'delivered', deliveredAt });
+    sendControlTowerEvent.mockResolvedValue({ sent: true });
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'delivered' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.shipment.status).toBe('delivered');
+    expect(sendControlTowerEvent).toHaveBeenCalledWith('delivered', {
+      order_number: 'ORD-2026-000123',
+      shipment_id: 'SHP-000312',
+      delivered_at: '2026-12-03T12:00:00.000Z',
+    });
+  });
+
   it('sends delivery_failed event with reason and next_attempt_date', async () => {
     updateStatus.mockResolvedValue({ ...sampleShipment, status: 'failed_delivery' });
     sendControlTowerEvent.mockResolvedValue({ sent: true });

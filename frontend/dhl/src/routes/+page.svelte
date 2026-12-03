@@ -48,6 +48,13 @@
 	let warning = $state('');
 	let busyId = $state('');
 	let failedReasons = $state<Record<string, string>>({});
+	let nextAttemptDates = $state<Record<string, string>>({});
+	let transitEtas = $state<Record<string, string>>({});
+
+	function defaultTomorrowDate(): string {
+		const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+		return tomorrow.toISOString().slice(0, 10);
+	}
 
 	function formatDate(iso: string | null): string {
 		if (!iso) return '-';
@@ -90,8 +97,12 @@
 
 		try {
 			const payload: Record<string, string> = { status };
+			if (status === 'in_transit' && transitEtas[shipmentId]) {
+				payload.eta = new Date(transitEtas[shipmentId]).toISOString();
+			}
 			if (status === 'failed_delivery') {
 				payload.reason = failedReasons[shipmentId] || 'customer_not_home';
+				payload.next_attempt_date = nextAttemptDates[shipmentId] || defaultTomorrowDate();
 			}
 
 			const body = await api(`/dhl/api/shipments/${shipmentId}/status`, {
@@ -173,19 +184,27 @@
 							>
 								Picked up
 							</button>
-							<button
-								disabled={busyId === shipment.shipment_id}
-								onclick={() => setStatus(shipment.shipment_id, 'in_transit')}
-							>
-								In transit
-							</button>
+							<span class="action-group">
+								<input
+									type="datetime-local"
+									aria-label="Expected delivery time"
+									value={transitEtas[shipment.shipment_id] || ''}
+									onchange={(e) => (transitEtas[shipment.shipment_id] = e.currentTarget.value)}
+								/>
+								<button
+									disabled={busyId === shipment.shipment_id}
+									onclick={() => setStatus(shipment.shipment_id, 'in_transit')}
+								>
+									In transit
+								</button>
+							</span>
 							<button
 								disabled={busyId === shipment.shipment_id}
 								onclick={() => setStatus(shipment.shipment_id, 'delivered')}
 							>
 								Delivered
 							</button>
-							<span class="fail-group">
+							<span class="action-group">
 								<select
 									value={failedReasons[shipment.shipment_id] || 'customer_not_home'}
 									onchange={(e) => (failedReasons[shipment.shipment_id] = e.currentTarget.value)}
@@ -193,6 +212,12 @@
 									<option value="customer_not_home">Not home</option>
 									<option value="incorrect_address">Wrong address</option>
 								</select>
+								<input
+									type="date"
+									aria-label="Next attempt date"
+									value={nextAttemptDates[shipment.shipment_id] || defaultTomorrowDate()}
+									onchange={(e) => (nextAttemptDates[shipment.shipment_id] = e.currentTarget.value)}
+								/>
 								<button
 									class="danger"
 									disabled={busyId === shipment.shipment_id}
@@ -278,13 +303,15 @@
 		align-items: center;
 	}
 
-	.fail-group {
+	.action-group {
 		display: inline-flex;
 		gap: 0.25rem;
+		align-items: center;
 	}
 
 	button,
-	select {
+	select,
+	input {
 		padding: 0.25rem 0.5rem;
 		font-size: 0.85rem;
 	}
