@@ -5,10 +5,14 @@
 		loadProducts,
 		placeOrder,
 		productLabel,
-		DEMO_ADDRESS,
+		emptyAddress,
+		addressFor,
 		type Product,
 		type PlaceOrderOutcome
 	} from '#lib/webshop/orders.js';
+	import { goto } from '$app/navigation';
+	import { displayName, loginUrl } from '#lib/webshop/auth.js';
+	import { session } from '#lib/webshop/session.svelte.js';
 
 	// One order line and one order as the web shop API returns them (GET /api/orders)
 	type OrderLine = {
@@ -66,12 +70,23 @@
 	let productError = $state('');
 	let sku = $state('');
 	let quantity = $state(1);
-	let address = $state({ ...DEMO_ADDRESS });
+	let address = $state(emptyAddress());
 	let requiredDeliveryDate = $state('');
 	let isPlacing = $state(false);
 	let outcome = $state<PlaceOrderOutcome | null>(null);
 
 	let selectedProduct = $derived(products.find((p) => p.sku === sku));
+
+	// Fill in the customer's name and saved address once per logged-in customer;
+	// after that the customer can change or clear any field freely
+	let prefilledFor = '';
+	$effect(() => {
+		const customer = session.customer;
+		if (customer && customer.email !== prefilledFor) {
+			prefilledFor = customer.email;
+			address = addressFor(customer);
+		}
+	});
 
 	async function refreshProducts() {
 		try {
@@ -86,13 +101,17 @@
 	async function handlePlaceOrder(event: SubmitEvent) {
 		event.preventDefault();
 		isPlacing = true;
-		outcome = await placeOrder({
-			sku,
-			quantity,
-			delivery_address: address,
-			required_delivery_date: requiredDeliveryDate
-		});
+		outcome = await placeOrder(
+			{ sku, quantity, delivery_address: address, required_delivery_date: requiredDeliveryDate },
+			session.token
+		);
 		isPlacing = false;
+		// The token was refused (expired, invalid or logged out): log in again and come back here
+		if (outcome.loginRequired) {
+			session.end();
+			await goto(loginUrl(outcome.loginRequired, '/'));
+			return;
+		}
 		// Show the new order in the list, and the new available stock in the dropdown
 		await Promise.all([loadOrders(), refreshProducts()]);
 	}
@@ -108,16 +127,18 @@
 	<title>Web shop – orders</title>
 </svelte:head>
 
-<main>
+<div class="page">
 	<h1>Web shop (GIFTS-4-U)</h1>
 
 	<section class="order-form">
 		<h2>Place an order</h2>
-		<p class="hint">Ordering as Fiona de Vries (B2C). Login is not built yet.</p>
-
-		{#if productError}
+		{#if !session.customer}
+			<!-- US-WS-02: orders can only be placed while logged in -->
+			<p><a href="/login">Log in</a> or <a href="/register">register</a> to place an order.</p>
+		{:else if productError}
 			<p class="error">Could not load the products from the warehouse: {productError}.</p>
 		{:else}
+			<p class="hint">Ordering as {displayName(session.customer)}, {session.customer.customer_type} customer.</p>
 			<form onsubmit={handlePlaceOrder}>
 				<label>
 					Product
@@ -203,16 +224,9 @@
 			</tbody>
 		</table>
 	{/if}
-</main>
+</div>
 
 <style>
-	main {
-		font-family: system-ui, sans-serif;
-		max-width: 900px;
-		margin: 2rem auto;
-		padding: 0 1rem;
-	}
-
 	table {
 		width: 100%;
 		border-collapse: collapse;

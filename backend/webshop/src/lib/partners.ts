@@ -16,12 +16,3 @@ export function getPrintingUrl(): string {
 export function getControlTowerUrl(): string {
   return baseUrl('CONTROLTOWER_URL', 'http://localhost:3006/api');
 }
-
-// Login is not built yet: every order is placed by the demo customer Fiona (B2C), as agreed for the prototype
-export const DEMO_CUSTOMER = {
-  email: 'fiona@example.com',
-  firstName: 'Fiona',
-  lastName: 'de Vries',
-  accountType: 'personal',
-  customerType: 'B2C',
-} as const;

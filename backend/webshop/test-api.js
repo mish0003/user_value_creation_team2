@@ -13,10 +13,18 @@ import 'dotenv/config';
 
 const BASE = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3001}`;
 
-async function request(method, path, { body } = {}) {
+// Unique per run, so registering never collides with an earlier run
+const email = `smoke-${Date.now()}@example.com`;
+const password = 'supersecret1';
+let token;
+
+async function request(method, path, { body, token } = {}) {
   const res = await fetch(`${BASE}${path}`, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: {
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
@@ -40,6 +48,42 @@ const tests = [
     fn: () => request('GET', '/api/orders?order_number=hello'),
     check: (res) => res.data?.error?.code === 'VALIDATION_ERROR',
   },
+  {
+    name: 'Register a business account', expect: 201,
+    fn: () => request('POST', '/api/auth/register', {
+      body: { first_name: 'Smoke', last_name: 'Test', email, password, account_type: 'business', company_name: 'Smoke BV' },
+    }),
+    check: (res) => res.data?.data?.customer?.customer_type === 'B2B' && typeof res.data?.data?.token === 'string',
+  },
+  {
+    name: 'Same email again gives DUPLICATE', expect: 409,
+    fn: () => request('POST', '/api/auth/register', {
+      body: { first_name: 'Smoke', last_name: 'Test', email: email.toUpperCase(), password, account_type: 'personal' },
+    }),
+  },
+  {
+    name: 'Business account without company name', expect: 400,
+    fn: () => request('POST', '/api/auth/register', {
+      body: { first_name: 'Smoke', last_name: 'Test', email: `x-${email}`, password, account_type: 'business' },
+    }),
+  },
+  {
+    name: 'Log in', expect: 200,
+    fn: () => request('POST', '/api/auth/login', { body: { email, password } }),
+    after: (res) => { token = res.data?.data?.token; },
+  },
+  {
+    name: 'Wrong password gives the general error', expect: 401,
+    fn: () => request('POST', '/api/auth/login', { body: { email, password: 'wrong-password' } }),
+    check: (res) => res.data?.error?.code === 'INVALID_CREDENTIALS',
+  },
+  { name: 'Who is logged in', expect: 200, fn: () => request('GET', '/api/auth/me', { token }) },
+  {
+    name: 'Placing an order without login gives 401', expect: 401,
+    fn: () => request('POST', '/api/orders', { body: { sku: 'SKU02LW', quantity: 1 } }),
+  },
+  { name: 'Log out', expect: 204, fn: () => request('POST', '/api/auth/logout', { token }) },
+  { name: 'Token no longer works after logout', expect: 401, fn: () => request('GET', '/api/auth/me', { token }) },
 ];
 
 async function runTests() {
@@ -54,6 +98,7 @@ async function runTests() {
       if (!ok) failed++;
       console.log(`${ok ? 'OK  ' : 'FAIL'} ${test.name} (got ${result.status}, expected ${test.expect})`);
       if (!ok) console.log(`     ${JSON.stringify(result.data)}`);
+      test.after?.(result);
     } catch (error) {
       console.log(`\nConnection error: ${error.cause?.code || error.message}`);
       console.log(`Make sure the server is running at ${BASE} (npm run dev)\n`);

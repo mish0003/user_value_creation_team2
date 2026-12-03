@@ -22,11 +22,33 @@ model User {
   lastName     String   @map("last_name")
   accountType  String   @map("account_type") // personal | business
   companyName  String?  @map("company_name") // only filled when account_type = business
+
+  // Optional address from the registration form (US-WS-01). It fills in the order form; every order still stores its own address.
+  street       String?
+  houseNumber  String?  @map("house_number")
+  postalCode   String?  @map("postal_code")
+  city         String?
+  country      String? // 2-letter code, e.g. NL
   createdAt    DateTime @default(now()) @map("created_at")
 
-  orders Order[]
+  orders   Order[]
+  sessions Session[]
 
   @@map("users")
+}
+
+// One login (US-WS-02). The id is the "jti" claim inside the customer's JWT. Logging out deletes the row,
+// so the token stops working at once, even though the JWT itself is still valid until it expires.
+model Session {
+  id        String   @id // UUID, the jti claim of the JWT
+  userId    Int      @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  expiresAt DateTime @map("expires_at") // the same as the exp claim of the JWT
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
 }
 
 model Order {

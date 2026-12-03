@@ -1,4 +1,5 @@
 import { api, GATEWAY_URL } from '#lib/api.js';
+import { authHeader, type Customer, type LoginReason } from './auth';
 
 // One product as the warehouse API returns it (contracts.md, section 5.1)
 export type Product = {
@@ -28,21 +29,32 @@ export type OrderForm = {
 	required_delivery_date: string; // YYYY-MM-DD, or empty for the promised date
 };
 
-// What the page shows after "Place order"
+// What the page shows after "Place order".
+// loginRequired is set when the web shop refused the token: the page then sends the customer to the login page.
 export type PlaceOrderOutcome = {
 	kind: 'success' | 'warning' | 'error';
 	message: string;
+	loginRequired?: LoginReason;
 };
 
-// Login is not built yet: every order is placed by the demo customer Fiona, so the form starts with her address
-export const DEMO_ADDRESS: Address = {
-	recipient_name: 'Fiona de Vries',
-	street: 'Edisonweg',
-	house_number: '4',
-	postal_code: '4382 NW',
-	city: 'Vlissingen',
-	country: 'NL',
-};
+// The form starts with the logged-in customer's name as recipient and the Netherlands as country
+export function emptyAddress(recipientName = ''): Address {
+	return { recipient_name: recipientName, street: '', house_number: '', postal_code: '', city: '', country: 'NL' };
+}
+
+// The order form filled in with the customer's name and the address they saved when registering.
+// Fields they left empty stay empty; the country is NL when none was saved.
+export function addressFor(customer: Customer): Address {
+	const saved = customer.address;
+	return {
+		recipient_name: `${customer.first_name} ${customer.last_name}`,
+		street: saved?.street ?? '',
+		house_number: saved?.house_number ?? '',
+		postal_code: saved?.postal_code ?? '',
+		city: saved?.city ?? '',
+		country: saved?.country ?? 'NL'
+	};
+}
 
 // The products for the dropdown, straight from the warehouse. Goes through the API gateway: /warehouse/... -> warehouse.
 export async function loadProducts(): Promise<Product[]> {
@@ -57,12 +69,13 @@ export function productLabel(product: Product): string {
 }
 
 // The "Place order" button. We use fetch here instead of api(), because we need the error details from the answer.
-export async function placeOrder(form: OrderForm, request: typeof fetch = fetch): Promise<PlaceOrderOutcome> {
+// Only a logged-in customer can order (US-WS-02), so the token goes with the request.
+export async function placeOrder(form: OrderForm, token: string | null, request: typeof fetch = fetch): Promise<PlaceOrderOutcome> {
 	let response: Response;
 	try {
 		response = await request(`${GATEWAY_URL}/webshop/api/orders`, {
 			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
+			headers: { 'Content-Type': 'application/json', ...authHeader(token) },
 			body: JSON.stringify(form),
 		});
 	} catch {
@@ -72,6 +85,15 @@ export async function placeOrder(form: OrderForm, request: typeof fetch = fetch)
 
 	if (!response.ok) {
 		const error = body?.error;
+		if (response.status === 401) {
+			// TOKEN_EXPIRED: the 7 days are over. Otherwise the token is missing, invalid or logged out.
+			const expired = error?.code === 'TOKEN_EXPIRED';
+			return {
+				kind: 'error',
+				message: error?.message ?? 'Please log in to continue.',
+				loginRequired: expired ? 'expired' : 'login'
+			};
+		}
 		if (error?.code === 'INSUFFICIENT_STOCK') {
 			// contracts.md, section 4: show the available quantity
 			const line = error.details?.find((d: { sku: string }) => d.sku === form.sku) ?? error.details?.[0];
