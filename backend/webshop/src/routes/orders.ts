@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { orderService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
+import { currentCustomer, requireLogin } from '../middleware/auth.js';
 import { createMeta } from '../lib/messages.js';
 import { isValidOrderNumber } from '../lib/orderNumber.js';
 import type { OrderSummary } from '../types/index.js';
@@ -77,12 +78,13 @@ ordersRouter.get('/', asyncHandler(async (req, res) => {
 }));
 
 // POST /api/orders – place an order (T16). Our own endpoint for our own page (contracts.md, section 5).
+// Only for logged-in customers (US-WS-02); without a valid login the answer is 401 UNAUTHORIZED.
 // 201: the order is stored. data.messages says whether printing and the control tower got their message;
 // a message that did not get through is resent automatically.
-ordersRouter.post('/', asyncHandler(async (req, res) => {
+ordersRouter.post('/', requireLogin, asyncHandler(async (req, res) => {
   const input = placeOrderSchema.parse(req.body);
 
-  const result = await orderService.placeOrder(input);
+  const result = await orderService.placeOrder(input, currentCustomer(res));
 
   res.status(201).json({
     meta: createMeta('order_placed'),

@@ -4,8 +4,16 @@ import type { AddressInfo } from 'node:net';
 
 // Replace the real service with a fake one, so the test does not need the SQLite database.
 // vi.hoisted makes the fake function exist before vi.mock runs.
-const { getOrders, placeOrder } = vi.hoisted(() => ({ getOrders: vi.fn(), placeOrder: vi.fn() }));
-vi.mock('../src/services/index.js', () => ({ orderService: { getOrders, placeOrder } }));
+// The fake auth service knows one session: "fiona-session" belongs to Fiona (user 1).
+// The JWTs are real: vitest.config.ts sets JWT_SECRET=test-secret.
+const { getOrders, placeOrder, findCustomerBySession } = vi.hoisted(() => ({
+  getOrders: vi.fn(), placeOrder: vi.fn(), findCustomerBySession: vi.fn(),
+}));
+vi.mock('../src/services/index.js', () => ({
+  orderService: { getOrders, placeOrder },
+  authService: { findCustomerBySession },
+}));
+import { signToken } from '../src/lib/token.js';
 import { AppError } from '../src/lib/errors.js';
 
 import { app } from '../src/app.js';
@@ -36,9 +44,14 @@ afterAll(() => {
   server.close();
 });
 
+const fiona = { id: 1, email: 'fiona@example.com', firstName: 'Fiona', lastName: 'de Vries', accountType: 'personal', companyName: null };
+
 beforeEach(() => {
   getOrders.mockReset();
   placeOrder.mockReset();
+  findCustomerBySession.mockReset();
+  findCustomerBySession.mockImplementation((sessionId: string, userId: number) =>
+    Promise.resolve(sessionId === 'fiona-session' && userId === 1 ? fiona : null));
 });
 
 describe('GET /api/orders', () => {
@@ -94,11 +107,34 @@ describe('POST /api/orders', () => {
     postal_code: '4382 NW', city: 'Vlissingen', country: 'nl',
   };
 
-  function post(body: unknown) {
+  const fionaToken = signToken(1, 'personal', 'fiona-session').token;
+
+  function post(body: unknown, token: string | null = fionaToken) {
     return fetch(`${baseUrl}/api/orders`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
     });
   }
+
+  it('returns 401 without a login and places nothing (US-WS-02)', async () => {
+    const response = await post({ sku: 'SKU02LW', quantity: 2, delivery_address: address }, null);
+    const body = await response.json();
+
+    expect(response.status).toBe(401);
+    expect(body.meta.message_type).toBe('error');
+    expect(body.error.code).toBe('TOKEN_MISSING_OR_INVALID');
+    expect(placeOrder).not.toHaveBeenCalled();
+  });
+
+  it('returns 401 for a forged or logged-out token', async () => {
+    const loggedOut = signToken(1, 'personal', 'logged-out-session').token;
+    for (const token of ['not-a-jwt', loggedOut]) {
+      const response = await post({ sku: 'SKU02LW', quantity: 2, delivery_address: address }, token);
+      expect(response.status).toBe(401);
+    }
+    expect(placeOrder).not.toHaveBeenCalled();
+  });
 
   it('places the order and returns 201 with the order and the message status', async () => {
     const deliveries = [
@@ -115,7 +151,8 @@ describe('POST /api/orders', () => {
     expect(body.data.order.order_number).toBe('ORD-2026-000104');
     expect(body.data.messages).toEqual(deliveries);
     // The country code is cleaned up before it reaches the service
-    expect(placeOrder).toHaveBeenCalledWith({ sku: 'SKU02LW', quantity: 2, delivery_address: { ...address, country: 'NL' } });
+    // The order is placed for the logged-in customer
+    expect(placeOrder).toHaveBeenCalledWith({ sku: 'SKU02LW', quantity: 2, delivery_address: { ...address, country: 'NL' } }, fiona);
   });
 
   it('returns 400 VALIDATION_ERROR listing the wrong fields', async () => {

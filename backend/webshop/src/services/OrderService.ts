@@ -3,9 +3,10 @@ import { AppError } from '../lib/errors.js';
 import { createMeta } from '../lib/messages.js';
 import { nextOrderNumber } from '../lib/orderNumber.js';
 import { calculatePromisedDeliveryDate, isRequiredDateAllowed } from '../lib/deliveryDate.js';
-import { DEMO_CUSTOMER } from '../lib/partners.js';
+import { customerTypeFor } from '../lib/accounts.js';
 import { fetchProducts, releaseReservation, reserveStock, type Shortfall } from './partnerClients.js';
 import { outboxService, type DeliveryResult } from './OutboxService.js';
+import type { Customer, CustomerType } from '../types/index.js';
 
 // The delivery address as the customer enters it (the Address object from contracts.md, section 2)
 export interface AddressInput {
@@ -52,7 +53,10 @@ export class OrderService {
   // Place order (T16, contracts.md section 4, steps 1–2):
   // 1. look up the product at the warehouse, 2. reserve the stock, 3. store the order with its outgoing messages,
   // 4. send one print job per line to printing and order_created to the control tower.
-  async placeOrder(input: PlaceOrderInput, now = new Date()): Promise<PlaceOrderResult> {
+  // The order belongs to the logged-in customer: a personal account orders B2C, a business account B2B (US-WS-01).
+  async placeOrder(input: PlaceOrderInput, customer: Customer, now = new Date()): Promise<PlaceOrderResult> {
+    const customerType = customerTypeFor(customer.accountType);
+
     // Step 1: product and price come from the warehouse (WH-13); the price is copied into the order
     const products = await fetchProducts();
     const product = products.find((p) => p.sku === input.sku);
@@ -88,7 +92,7 @@ export class OrderService {
       reservationRef = reservations[0].reservation_ref;
     } catch (error) {
       if (error instanceof AppError && error.code === 'INSUFFICIENT_STOCK') {
-        await this.reportRejectedDemand(toShortfalls(error.details, product.sku, input.quantity));
+        await this.reportRejectedDemand(customerType, toShortfalls(error.details, product.sku, input.quantity));
       }
       throw error;
     }
@@ -98,23 +102,11 @@ export class OrderService {
     let created;
     try {
       created = await prisma.$transaction(async (tx) => {
-        const customer = await tx.user.upsert({
-          where: { email: DEMO_CUSTOMER.email },
-          update: {},
-          create: {
-            email: DEMO_CUSTOMER.email,
-            passwordHash: 'not-set',
-            firstName: DEMO_CUSTOMER.firstName,
-            lastName: DEMO_CUSTOMER.lastName,
-            accountType: DEMO_CUSTOMER.accountType,
-          },
-        });
-
         const order = await tx.order.create({
           data: {
             orderNumber,
             userId: customer.id,
-            customerType: DEMO_CUSTOMER.customerType,
+            customerType,
             recipientName: address.recipient_name,
             street: address.street,
             houseNumber: address.house_number,
@@ -158,7 +150,7 @@ export class OrderService {
           meta: createMeta('order_created'),
           data: {
             order_number: orderNumber,
-            customer_type: DEMO_CUSTOMER.customerType,
+            customer_type: customerType,
             lines: [{ ...lines[0], unit_price_cents: product.unit_price_cents }],
             delivery_address: address,
             required_delivery_date: requiredDeliveryDate,
@@ -186,11 +178,11 @@ export class OrderService {
   }
 
   // rejected_demand to the control tower (contracts.md, section 6). No order is stored, so orderId stays null.
-  private async reportRejectedDemand(shortfalls: Shortfall[]): Promise<void> {
+  private async reportRejectedDemand(customerType: CustomerType, shortfalls: Shortfall[]): Promise<void> {
     const envelope = {
       meta: createMeta('rejected_demand'),
       data: {
-        customer_type: DEMO_CUSTOMER.customerType,
+        customer_type: customerType,
         lines: shortfalls.map((s) => ({ sku: s.sku, requested: s.requested, available: s.available })),
       },
     };

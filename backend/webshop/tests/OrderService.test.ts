@@ -5,7 +5,6 @@ import { AppError } from '../src/lib/errors.js';
 const { db, partners, deliver } = vi.hoisted(() => ({
   db: {
     order: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
-    user: { upsert: vi.fn() },
     outboxMessage: { create: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -26,6 +25,9 @@ const address = {
   postal_code: '4382 NW', city: 'Vlissingen', country: 'NL',
 };
 const input = { sku: 'SKU02LW', quantity: 2, delivery_address: address };
+// The logged-in customers: a personal account orders B2C, a business account B2B
+const fiona = { id: 1, email: 'fiona@example.com', firstName: 'Fiona', lastName: 'de Vries', accountType: 'personal', companyName: null };
+const zeelandEvents = { id: 2, email: 'orders@zeelandevents.example', firstName: 'Jan', lastName: 'Bakker', accountType: 'business', companyName: 'Zeeland Events' };
 const mug = { sku: 'SKU02LW', name: 'Mug', size: 'L', colour: 'White', unit_price_cents: 1295, available_quantity: 40 };
 
 function payloadOf(call: number) {
@@ -38,7 +40,6 @@ beforeEach(() => {
   partners.fetchProducts.mockResolvedValue([mug]);
   partners.reserveStock.mockResolvedValue([{ line_number: 1, reservation_ref: 'RES-000881', sku: 'SKU02LW', quantity: 2 }]);
   db.order.findFirst.mockResolvedValue({ orderNumber: 'ORD-2026-000103' });
-  db.user.upsert.mockResolvedValue({ id: 1 });
   db.order.create.mockImplementation(({ data }: { data: { orderNumber: string } }) => Promise.resolve({ id: 10, orderNumber: data.orderNumber, items: [] }));
   db.outboxMessage.create.mockImplementation(({ data }: { data: object }) => Promise.resolve({ id: db.outboxMessage.create.mock.calls.length, ...data }));
   deliver.mockResolvedValue([]);
@@ -46,14 +47,13 @@ beforeEach(() => {
 
 describe('OrderService.placeOrder', () => {
   it('reserves the stock with the next order number', async () => {
-    await service.placeOrder(input, NOW);
+    await service.placeOrder(input, fiona, NOW);
     expect(partners.reserveStock).toHaveBeenCalledWith('ORD-2026-000104', [{ line_number: 1, sku: 'SKU02LW', quantity: 2 }]);
   });
 
-  it('stores the order for Fiona (B2C) with the warehouse price, the reservation and both dates', async () => {
-    await service.placeOrder(input, NOW);
+  it('stores the order for the logged-in customer (B2C) with the warehouse price, the reservation and both dates', async () => {
+    await service.placeOrder(input, fiona, NOW);
 
-    expect(db.user.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'fiona@example.com' } }));
     const data = db.order.create.mock.calls[0][0].data;
     expect(data).toMatchObject({
       orderNumber: 'ORD-2026-000104', userId: 1, customerType: 'B2C', recipientName: 'Fiona de Vries', city: 'Vlissingen',
@@ -63,12 +63,12 @@ describe('OrderService.placeOrder', () => {
   });
 
   it('keeps a required delivery date after the promised date', async () => {
-    await service.placeOrder({ ...input, required_delivery_date: '2026-12-10' }, NOW);
+    await service.placeOrder({ ...input, required_delivery_date: '2026-12-10' }, fiona, NOW);
     expect(db.order.create.mock.calls[0][0].data.requiredDeliveryDate).toBe('2026-12-10');
   });
 
   it('stores a print job for printing and order_created for the control tower, then sends them', async () => {
-    const result = await service.placeOrder(input, NOW);
+    const result = await service.placeOrder(input, fiona, NOW);
 
     expect(db.outboxMessage.create.mock.calls.map((c) => c[0].data.target)).toEqual(['printing', 'controltower']);
 
@@ -91,20 +91,33 @@ describe('OrderService.placeOrder', () => {
     expect(result.order.orderNumber).toBe('ORD-2026-000104');
   });
 
+  it('places a business account\'s order as B2B, also towards the control tower', async () => {
+    await service.placeOrder(input, zeelandEvents, NOW);
+
+    expect(db.order.create.mock.calls[0][0].data).toMatchObject({ userId: 2, customerType: 'B2B' });
+    expect(payloadOf(1).data.customer_type).toBe('B2B');
+  });
+
+  it('reports rejected_demand with the customer type of the logged-in customer', async () => {
+    partners.reserveStock.mockRejectedValue(new AppError(409, 'INSUFFICIENT_STOCK', 'Not enough stock', [{ sku: 'SKU02LW', requested: 2, available: 0 }]));
+    await service.placeOrder(input, zeelandEvents, NOW).catch(() => undefined);
+    expect(payloadOf(0).data.customer_type).toBe('B2B');
+  });
+
   it('starts at 000001 when there are no orders this year', async () => {
     db.order.findFirst.mockResolvedValue(null);
-    await service.placeOrder(input, NOW);
+    await service.placeOrder(input, fiona, NOW);
     expect(partners.reserveStock.mock.calls[0][0]).toBe('ORD-2026-000001');
   });
 
   it('rejects an unknown product without reserving anything', async () => {
-    const error = await service.placeOrder({ ...input, sku: 'SKU99XX' }, NOW).catch((e) => e);
+    const error = await service.placeOrder({ ...input, sku: 'SKU99XX' }, fiona, NOW).catch((e) => e);
     expect(error).toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
     expect(partners.reserveStock).not.toHaveBeenCalled();
   });
 
   it('rejects a required delivery date before the promised date', async () => {
-    const error = await service.placeOrder({ ...input, required_delivery_date: '2026-12-01' }, NOW).catch((e) => e);
+    const error = await service.placeOrder({ ...input, required_delivery_date: '2026-12-01' }, fiona, NOW).catch((e) => e);
     expect(error).toMatchObject({ status: 400, details: [expect.objectContaining({ field: 'required_delivery_date' })] });
     expect(partners.reserveStock).not.toHaveBeenCalled();
   });
@@ -113,7 +126,7 @@ describe('OrderService.placeOrder', () => {
     const details = [{ sku: 'SKU02LW', requested: 2, available: 1 }];
     partners.reserveStock.mockRejectedValue(new AppError(409, 'INSUFFICIENT_STOCK', 'Not enough stock for SKU02LW', details));
 
-    const error = await service.placeOrder(input, NOW).catch((e) => e);
+    const error = await service.placeOrder(input, fiona, NOW).catch((e) => e);
 
     expect(error).toMatchObject({ status: 409, code: 'INSUFFICIENT_STOCK', details });
     expect(db.order.create).not.toHaveBeenCalled();
@@ -126,14 +139,14 @@ describe('OrderService.placeOrder', () => {
 
   it('stores nothing and sends nothing when the warehouse is down', async () => {
     partners.reserveStock.mockRejectedValue(new AppError(502, 'WAREHOUSE_UNAVAILABLE', 'The warehouse could not be reached'));
-    await expect(service.placeOrder(input, NOW)).rejects.toMatchObject({ status: 502 });
+    await expect(service.placeOrder(input, fiona, NOW)).rejects.toMatchObject({ status: 502 });
     expect(db.order.create).not.toHaveBeenCalled();
     expect(db.outboxMessage.create).not.toHaveBeenCalled();
   });
 
   it('releases the reservation when the order cannot be stored', async () => {
     db.$transaction.mockRejectedValue(new Error('disk full'));
-    await expect(service.placeOrder(input, NOW)).rejects.toThrow('disk full');
+    await expect(service.placeOrder(input, fiona, NOW)).rejects.toThrow('disk full');
     expect(partners.releaseReservation).toHaveBeenCalledWith('RES-000881');
     expect(deliver).not.toHaveBeenCalled();
   });

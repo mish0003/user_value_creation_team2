@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 import { calculatePromisedDeliveryDate } from '../src/lib/deliveryDate.js';
+import { hashPassword } from '../src/lib/password.js';
 
 const adapter = new PrismaBetterSqlite3({
   url: process.env.DATABASE_URL || 'file:./data/database.sqlite',
@@ -18,23 +19,26 @@ const demoAddress = {
   country: 'NL',
 };
 
-// Login is not built yet, so the demo users get a placeholder instead of a real password hash
-const NO_PASSWORD = 'not-set';
+// Both demo users log in with this password (US-WS-02). Demo data only; never use it for a real account.
+const DEMO_PASSWORD = 'gifts4u-demo';
 
 async function main() {
   console.log('Starting database seed...');
 
   // Start from empty tables, so the demo data is the same on every run (children first)
+  await prisma.session.deleteMany();
   await prisma.outboxMessage.deleteMany();
   await prisma.return.deleteMany();
   await prisma.orderItem.deleteMany();
   await prisma.order.deleteMany();
   await prisma.user.deleteMany();
 
+  const passwordHash = await hashPassword(DEMO_PASSWORD);
+
   const fiona = await prisma.user.create({
     data: {
       email: 'fiona@example.com',
-      passwordHash: NO_PASSWORD,
+      passwordHash,
       firstName: 'Fiona',
       lastName: 'de Vries',
       accountType: 'personal',
@@ -44,7 +48,7 @@ async function main() {
   const company = await prisma.user.create({
     data: {
       email: 'orders@zeelandevents.example',
-      passwordHash: NO_PASSWORD,
+      passwordHash,
       firstName: 'Jan',
       lastName: 'Bakker',
       accountType: 'business',
@@ -116,6 +120,7 @@ async function main() {
 
   console.log('Database seeded successfully.');
   console.log('Created 2 users and 3 orders.');
+  console.log(`Demo logins: fiona@example.com (B2C) and orders@zeelandevents.example (B2B), password "${DEMO_PASSWORD}".`);
 }
 
 main()
