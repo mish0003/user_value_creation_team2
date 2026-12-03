@@ -42,11 +42,15 @@
 		}
 	}
 
-	// Runs one button action (start or printed), shows its result and reloads the queue
+	// Runs one button action (start or printed), shows its result and reloads the queue.
+	// finally: the button is always freed again, even if something unexpected goes wrong (review of #228).
 	async function runAction(printJob: PrintJob, action: (job: PrintJob) => Promise<MarkPrintedOutcome>) {
 		busyPrintJobId = printJob.print_job_id;
-		outcome = await action(printJob);
-		busyPrintJobId = null;
+		try {
+			outcome = await action(printJob);
+		} finally {
+			busyPrintJobId = null;
+		}
 		await refreshPrintJobs();
 	}
 
@@ -69,14 +73,18 @@
 			: [...selectedIds, printJobId];
 	}
 
-	// Runs the breakdown or the repair, shows its result and reloads the queue
+	// Runs the breakdown or the repair, shows its result and reloads the queue.
+	// finally: the buttons are always freed again, even if something unexpected goes wrong (review of #228).
 	async function runMachineAction(action: () => Promise<MarkPrintedOutcome>) {
 		isReporting = true;
-		outcome = await action();
-		isReporting = false;
-		// After a successful report the ticks are cleared, so the next report starts fresh
-		if (outcome.kind !== 'error') {
-			selectedIds = [];
+		try {
+			outcome = await action();
+			// After a successful report the ticks are cleared, so the next report starts fresh
+			if (outcome.kind !== 'error') {
+				selectedIds = [];
+			}
+		} finally {
+			isReporting = false;
 		}
 		await refreshPrintJobs();
 	}

@@ -1,10 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
 	canStartPrinting,
 	canMarkPrinted,
 	canBeAffectedByBreakdown,
 	canBeRepaired,
 	defaultRepairTime,
+	isValidRepairTime,
+	reportBreakdown,
+	markPrinted,
+	NOT_REACHABLE_MESSAGE,
 	type PrintJob
 } from './printJobs';
 
@@ -69,5 +73,36 @@ describe('machine repaired (US-PR-08)', () => {
 	it('can only repair a job with a machine breakdown', () => {
 		expect(canBeRepaired(printJob({ status: 'machine_breakdown' }))).toBe(true);
 		expect(canBeRepaired(printJob({ status: 'started' }))).toBe(false);
+	});
+});
+
+// Review of #228: an empty repair time or a failed network call must give a message, never a crash
+describe('buttons never get stuck', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('only accepts a real repair time', () => {
+		expect(isValidRepairTime('2026-12-03T14:00')).toBe(true);
+		expect(isValidRepairTime('')).toBe(false);
+		expect(isValidRepairTime('tomorrow')).toBe(false);
+	});
+
+	it('gives a message instead of crashing when the repair time field is empty', async () => {
+		const fetchMock = vi.fn();
+		vi.stubGlobal('fetch', fetchMock);
+
+		const outcome = await reportBreakdown([4], '');
+
+		expect(outcome).toEqual({ kind: 'error', message: 'Choose the expected repair time.' });
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('gives a message instead of crashing when printing cannot be reached', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+
+		const outcome = await markPrinted(printJob({ status: 'started' }));
+
+		expect(outcome).toEqual({ kind: 'error', message: NOT_REACHABLE_MESSAGE });
 	});
 });
