@@ -50,10 +50,18 @@
 	let failedReasons = $state<Record<string, string>>({});
 	let nextAttemptDates = $state<Record<string, string>>({});
 	let transitEtas = $state<Record<string, string>>({});
+	let editEtaValue = $state('');
 
 	function defaultTomorrowDate(): string {
 		const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
 		return tomorrow.toISOString().slice(0, 10);
+	}
+
+	function toLocalDateTimeInput(iso: string | null): string {
+		if (!iso) return '';
+		const d = new Date(iso);
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 	}
 
 	function formatDate(iso: string | null): string {
@@ -82,10 +90,42 @@
 		try {
 			const body = await api(`/dhl/api/shipments/${shipmentId}`);
 			selectedShipment = body.data.shipment;
+			editEtaValue = toLocalDateTimeInput(body.data.shipment.eta);
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : 'Could not load shipment details';
 		} finally {
 			loadingDetail = false;
+		}
+	}
+
+	async function saveEta(shipmentId: string) {
+		if (!editEtaValue) return;
+		busyId = shipmentId;
+		feedback = '';
+		warning = '';
+		errorMessage = '';
+
+		try {
+			const body = await api(`/dhl/api/shipments/${shipmentId}/eta`, {
+				method: 'PATCH',
+				body: JSON.stringify({ eta: new Date(editEtaValue).toISOString() }),
+			});
+
+			const updated: Shipment = body.data.shipment;
+			shipments = shipments.map((s) => (s.shipment_id === shipmentId ? updated : s));
+			if (selectedShipment?.shipment_id === shipmentId) {
+				await openDetail(shipmentId);
+			}
+
+			if (body.data.warning) {
+				warning = body.data.warning;
+			} else {
+				feedback = `ETA for ${shipmentId} updated and sent to control tower.`;
+			}
+		} catch (error) {
+			errorMessage = error instanceof Error ? error.message : 'Could not update ETA';
+		} finally {
+			busyId = '';
 		}
 	}
 
@@ -253,6 +293,19 @@
 					<p><strong>Pickup:</strong> {formatAddress(selectedShipment.pickup_address)}</p>
 					<p><strong>Delivery:</strong> {formatAddress(selectedShipment.delivery_address)}</p>
 					<p><strong>ETA:</strong> {formatDate(selectedShipment.eta)}</p>
+					<p class="eta-edit">
+						<input
+							type="datetime-local"
+							aria-label="Update ETA"
+							bind:value={editEtaValue}
+						/>
+						<button
+							disabled={busyId === selectedShipment.shipment_id || !editEtaValue}
+							onclick={() => selectedShipment && saveEta(selectedShipment.shipment_id)}
+						>
+							Update ETA
+						</button>
+					</p>
 					<p><strong>Delivered at:</strong> {formatDate(selectedShipment.delivered_at)}</p>
 				</div>
 			</div>
@@ -373,6 +426,12 @@
 
 	.detail-grid p {
 		margin: 0.25rem 0;
+	}
+
+	.eta-edit {
+		display: flex;
+		gap: 0.35rem;
+		align-items: center;
 	}
 
 	.log-list {

@@ -2,17 +2,18 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-const { getShipments, getShipmentById, updateStatus } = vi.hoisted(() => ({
+const { getShipments, getShipmentById, updateStatus, updateEta } = vi.hoisted(() => ({
   getShipments: vi.fn(),
   getShipmentById: vi.fn(),
   updateStatus: vi.fn(),
+  updateEta: vi.fn(),
 }));
 const { sendControlTowerEvent } = vi.hoisted(() => ({
   sendControlTowerEvent: vi.fn(),
 }));
 
 vi.mock('../src/services/index.js', () => ({
-  shipmentService: { getShipments, getShipmentById, updateStatus },
+  shipmentService: { getShipments, getShipmentById, updateStatus, updateEta },
 }));
 vi.mock('../src/lib/controlTower.js', () => ({
   sendControlTowerEvent,
@@ -47,6 +48,7 @@ beforeEach(() => {
   getShipments.mockReset();
   getShipmentById.mockReset();
   updateStatus.mockReset();
+  updateEta.mockReset();
   sendControlTowerEvent.mockReset();
 });
 
@@ -271,6 +273,59 @@ describe('POST /api/shipments/:shipmentId/status', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'delivered' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(404);
+    expect(body.error.code).toBe('NOT_FOUND');
+  });
+});
+
+describe('PATCH /api/shipments/:shipmentId/eta', () => {
+  it('updates eta and sends updated eta to control tower', async () => {
+    const newEta = new Date('2026-12-06T18:00:00Z');
+    updateEta.mockResolvedValue({ ...sampleShipment, eta: newEta });
+    sendControlTowerEvent.mockResolvedValue({ sent: true });
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/eta`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eta: '2026-12-06T18:00:00Z' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.meta.message_type).toBe('shipment_eta_updated');
+    expect(body.data.shipment.eta).toBe('2026-12-06T18:00:00.000Z');
+    expect(body.data.control_tower_notified).toBe(true);
+    expect(updateEta).toHaveBeenCalledWith('SHP-000312', newEta);
+    expect(sendControlTowerEvent).toHaveBeenCalledWith('in_transit', {
+      order_number: 'ORD-2026-000123',
+      shipment_id: 'SHP-000312',
+      eta: '2026-12-06T18:00:00.000Z',
+    });
+  });
+
+  it('returns 400 VALIDATION_ERROR for an invalid eta', async () => {
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/eta`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eta: 'not-a-date' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+    expect(updateEta).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when shipment does not exist', async () => {
+    updateEta.mockResolvedValue(null);
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-999999/eta`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eta: '2026-12-06T18:00:00Z' }),
     });
     const body = await res.json();
 

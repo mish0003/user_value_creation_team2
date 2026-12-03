@@ -86,4 +86,22 @@ export class ShipmentService {
       },
     });
   }
+
+  async updateEta(shipmentId: string, eta: Date) {
+    const existing = await prisma.shipment.findUnique({ where: { shipmentId } });
+    if (!existing) return null;
+
+    return prisma.shipment.update({
+      where: { shipmentId },
+      data: {
+        eta,
+        logs: {
+          create: {
+            messageId: randomUUID(),
+            eventType: 'eta_updated',
+          },
+        },
+      },
+    });
+  }
 }

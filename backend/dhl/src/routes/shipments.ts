@@ -28,6 +28,10 @@ const updateStatusSchema = z
     path: ['reason'],
   });
 
+const updateEtaSchema = z.object({
+  eta: z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }),
+});
+
 function toShipmentSummary(row: {
   shipmentId: string;
   orderNumber: string;
@@ -162,6 +166,37 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
       shipment: toShipmentSummary(shipment),
       control_tower_notified: ctResult.sent,
       warning: ctResult.sent ? null : `Status updated, but control tower was not reached: ${ctResult.error}`,
+    },
+  });
+}));
+
+// PATCH /api/shipments/:shipmentId/eta - update expected delivery time (US-LSP-07)
+shipmentsRouter.patch('/:shipmentId/eta', asyncHandler(async (req, res) => {
+  const body = updateEtaSchema.parse(req.body);
+  const newEta = new Date(body.eta);
+  const shipment = await shipmentService.updateEta(String(req.params.shipmentId), newEta);
+
+  if (!shipment) {
+    res.status(404).json({
+      meta: createMeta('error'),
+      error: { code: 'NOT_FOUND', message: 'Shipment not found' },
+    });
+    return;
+  }
+
+  // Push the new ETA to the control tower using the in_transit event format from contracts.md
+  const ctResult = await sendControlTowerEvent('in_transit', {
+    order_number: shipment.orderNumber,
+    shipment_id: shipment.shipmentId,
+    eta: (shipment.eta ?? newEta).toISOString(),
+  });
+
+  res.json({
+    meta: createMeta('shipment_eta_updated'),
+    data: {
+      shipment: toShipmentSummary(shipment),
+      control_tower_notified: ctResult.sent,
+      warning: ctResult.sent ? null : `ETA updated, but control tower was not reached: ${ctResult.error}`,
     },
   });
 }));
