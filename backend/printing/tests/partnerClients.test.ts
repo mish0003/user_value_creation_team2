@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { bookShipment, sendPrintedEvent, sendPrintStartedEvent, NO_SIZE } from '../src/services/partnerClients.js';
+import {
+  bookShipment,
+  sendPrintBreakdownEvent,
+  sendPrintedEvent,
+  sendPrintStartedEvent,
+  NO_SIZE,
+} from '../src/services/partnerClients.js';
 
 // A complete print job with a delivery address
 const job = {
@@ -63,6 +69,30 @@ describe('bookShipment', () => {
     fakeFetch(400, { error: { code: 'VALIDATION_ERROR', message: 'size is missing' } });
 
     await expect(bookShipment(job)).rejects.toThrow('400 size is missing');
+  });
+});
+
+describe('sendPrintBreakdownEvent', () => {
+  it('sends print_breakdown with each affected order once, the print job ids and the repair time', async () => {
+    const fetchMock = fakeFetch(202, { data: { event_id: 1 } });
+
+    await sendPrintBreakdownEvent(
+      [
+        { id: 2, orderNumber: 'ORD-2026-000102' },
+        { id: 3, orderNumber: 'ORD-2026-000102' },
+        { id: 4, orderNumber: 'ORD-2026-000104' },
+      ],
+      new Date('2026-12-03T14:00:00Z'),
+    );
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3006/api/events');
+    const body = sentBody(fetchMock);
+    expect(body.meta.message_type).toBe('print_breakdown');
+    expect(body.data).toEqual({
+      affected_order_numbers: ['ORD-2026-000102', 'ORD-2026-000104'],
+      affected_print_job_ids: [2, 3, 4],
+      expected_repair_at: '2026-12-03T14:00:00.000Z',
+    });
   });
 });
 
