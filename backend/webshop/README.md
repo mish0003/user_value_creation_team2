@@ -2,7 +2,7 @@
 
 The REST API of the GIFTS-4-U web shop. It stores users and orders in its own SQLite database. The web shop creates the `order_number` that every other service uses.
 
-Built with Node.js 24, Express, Prisma 7, TypeScript and SQLite. Ports, paths and the JSON format follow `contracts.md`.
+Built with Node.js 24, Express, Prisma 7, TypeScript and SQLite. Login uses bcrypt and JWT (bcryptjs, jsonwebtoken). Ports, paths and the JSON format follow `contracts.md`.
 
 ## Quick start
 
@@ -18,6 +18,7 @@ npm run prisma:migrate
 
 # Add 2 demo users and 3 demo orders
 npm run prisma:seed
+# Demo logins (password gifts4u-demo): fiona@example.com (B2C), orders@zeelandevents.example (B2B)
 
 # Start the API with hot reload
 npm run dev
@@ -29,12 +30,18 @@ The API runs on `http://localhost:3001`. Try `http://localhost:3001/api/orders` 
 
 All paths start with `/api`. Answers use the `meta` / `data` format from `contracts.md`.
 
-| Method | Path | Description |
-| --- | --- | --- |
-| GET | `/api/orders` | All orders with their lines, newest first |
-| GET | `/api/orders?order_number=ORD-2026-000101` | One order |
-| POST | `/api/orders` | Place an order (T16), see *Placing an order* below |
-| GET | `/health` | Health check |
+| Method | Path | Login | Description |
+| --- | --- | --- | --- |
+| POST | `/api/auth/register` | – | Create a personal (B2C) or business (B2B) account and log in (US-WS-01) |
+| POST | `/api/auth/login` | – | Log in with email address and password (US-WS-02) |
+| POST | `/api/auth/logout` | token | Log out; the token stops working (US-WS-02) |
+| GET | `/api/auth/me` | token | The logged-in customer |
+| GET | `/api/orders` | – | All orders with their lines, newest first |
+| GET | `/api/orders?order_number=ORD-2026-000101` | – | One order |
+| POST | `/api/orders` | token | Place an order (T16), see *Placing an order* below |
+| GET | `/health` | – | Health check |
+
+*token* means the request needs the header `Authorization: Bearer <token>` with the JWT from register or login; without a valid one the answer is `401`. See *Accounts and login* below.
 
 **Example answer of `GET /api/orders?order_number=ORD-2026-000101`:**
 
@@ -75,6 +82,58 @@ Errors use `meta` + `error` instead of `data`:
 | 400 | `VALIDATION_ERROR` | `order_number` does not look like `ORD-2026-000123`; `details` lists the field |
 | 500 | `INTERNAL_ERROR` | Anything unexpected |
 
+## Accounts and login
+
+Login is only needed in the web shop (SYS-02). It is built into this service; there is no separate auth service.
+
+**Register** (`POST /api/auth/register`, US-WS-01):
+
+```json
+{
+  "first_name": "Jan", "last_name": "Bakker",
+  "email": "orders@zeelandevents.example", "password": "supersecret1",
+  "account_type": "business", "company_name": "Zeeland Events"
+}
+```
+
+- `account_type` is `personal` (orders are B2C) or `business` (orders are B2B).
+- A business account needs a `company_name`; a personal account never stores one.
+- Each email address can be registered once. Capitals and spaces do not count: `Fiona@Example.com ` is the same as `fiona@example.com`.
+- The password needs at least 8 characters. Only a bcrypt hash (cost 10) is stored (`src/lib/password.ts`).
+- Registering logs the customer in straight away.
+
+**Log in** (`POST /api/auth/login`, US-WS-02) with `{ "email": "...", "password": "..." }`. A wrong email address and a wrong password give the same answer, `401 INVALID_CREDENTIALS` "The email address or the password is not correct.", so the answer never says which one was wrong. An unknown email address is still compared against a bcrypt hash, so the answer time does not give it away either.
+
+Register and login both answer with:
+
+```json
+{
+  "meta": { "message_type": "logged_in", "…": "…" },
+  "data": {
+    "token": "kQhiXAkMCSdNz4GHpic5hfbFukD4Sk7EOZTDiwR6zwI",
+    "expires_at": "2026-12-10T10:00:00.000Z",
+    "customer": {
+      "email": "orders@zeelandevents.example", "first_name": "Jan", "last_name": "Bakker",
+      "account_type": "business", "company_name": "Zeeland Events", "customer_type": "B2B"
+    }
+  }
+}
+```
+
+The `token` is a JWT signed with `JWT_SECRET` (HS256) that expires after `JWT_EXPIRES_IN` (default `7d`). Its claims are `sub` (user id), `account_type` and `jti` (session id). The frontend sends it as `Authorization: Bearer <token>`; the API gateway passes this header on unchanged.
+
+Every login also gets a row in the `sessions` table, with the `jti` as its id. A protected route checks both: the JWT must be valid **and** its session must still exist. **Log out** (`POST /api/auth/logout`) deletes the session, so the token stops working at once instead of after 7 days. Expired sessions of a customer are removed when they log in again.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | A field is missing or wrong, or a business account has no company name; `details` lists the fields |
+| 401 | `INVALID_CREDENTIALS` | Login failed (one general message) |
+| 401 | `TOKEN_EXPIRED` | The JWT is older than 7 days: "Your session has ended. Please log in again." |
+| 401 | `TOKEN_MISSING_OR_INVALID` | No token, a token that is not ours, or a logged-out token: "Please log in to continue." |
+| 409 | `DUPLICATE` | The email address is already registered |
+
+The frontend sends the customer to `/login?reason=expired` or `/login?reason=login` on these two codes, and back to the page they came from after logging in.
+
 ## Placing an order
 
 `POST /api/orders` is the web shop's own endpoint for its order form. It follows the demo flow in contracts.md, section 4.
@@ -93,7 +152,7 @@ Request (plain JSON, from the order form):
 }
 ```
 
-`required_delivery_date` is optional; empty means the promised date. Login is not built yet, so every order is placed by the demo customer Fiona de Vries (B2C).
+`required_delivery_date` is optional; empty means the promised date. Only a logged-in customer can order (US-WS-02). The order belongs to that customer, and its `customer_type` comes from the account: `B2C` for a personal account, `B2B` for a business account.
 
 What happens:
 
@@ -110,6 +169,7 @@ Every outgoing message is stored in `outbox_messages` with its full JSON envelop
 | Status | Code | When |
 | --- | --- | --- |
 | 201 | – | Order stored; see `data.messages` for printing and the control tower |
+| 401 | `TOKEN_EXPIRED` / `TOKEN_MISSING_OR_INVALID` | Not logged in, or the login has ended |
 | 400 | `VALIDATION_ERROR` | A form field is missing or wrong, the product does not exist, or the required date is before the promised date |
 | 409 | `INSUFFICIENT_STOCK` | Not enough stock; `details` lists `sku`, `requested` and `available` |
 | 502 | `WAREHOUSE_UNAVAILABLE` | The warehouse could not be reached or answered with an error |
@@ -118,17 +178,21 @@ Known limit of the prototype: two orders placed at exactly the same moment could
 
 ## Business rules
 
-Both rules live in `src/lib/` and have unit tests:
+These rules live in `src/lib/` and have unit tests:
 
 - **Order number** (`orderNumber.ts`): `ORD-` + 4-digit year + `-` + 6-digit sequence, e.g. `ORD-2026-000123`. `formatOrderNumber(2026, 123)` builds one.
 - **Next order number** (`orderNumber.ts`): `nextOrderNumber('ORD-2026-000103', 2026)` gives `ORD-2026-000104`; the first order of a year gets `000001`.
+- **Accounts** (`accounts.ts`): personal = B2C, business = B2B; a business account needs a company name; email addresses are compared in lower case.
+- **Passwords** (`password.ts`): bcrypt hash with cost 10.
+- **Login token** (`token.ts`): signs the JWT and checks it; tells an expired token apart from a missing or invalid one.
 - **Delivery date** (`deliveryDate.ts`): the promised delivery date is the order date + 5 working days (Monday to Friday; public holidays are not excluded). The customer's required delivery date may not be earlier.
 
 ## Database
 
 The tables from the web shop ERD (`products/ERD/entity-relationship-diagram-webshop.md`):
 
-- `users`: customers; `company_name` is only filled for business accounts
+- `users`: customers; `company_name` is only filled for business accounts; `email` is unique
+- `sessions`: one row per login; the id is the `jti` of the JWT. Logging out deletes the row.
 - `orders`: one row per order with the delivery address and the two delivery dates; `order_number` is unique
 - `order_items`: one row per order line, `UNIQUE (order_id, line_number)`; personalisation (photo, text) is optional
 - `returns`: return requests per order line
@@ -149,14 +213,20 @@ src/
 │   ├── messages.ts          # Builds the "meta" section of every message
 │   ├── partners.ts          # Partner URLs and the demo customer
 │   ├── errors.ts            # AppError: expected errors with their own status and code
+│   ├── accounts.ts          # Business rules: account type, company name, email
+│   ├── password.ts          # Business rule: password hashing (bcrypt)
+│   ├── token.ts             # Business rule: the login JWT
 │   ├── orderNumber.ts       # Business rule: order number format
 │   └── deliveryDate.ts      # Business rule: promised delivery date
 ├── middleware/
+│   ├── auth.ts              # requireLogin: only logged-in customers get through
 │   ├── errorHandling.ts     # Turns errors into the contract error format
 │   └── requestLogger.ts     # Logs every request
 ├── routes/
+│   ├── auth.ts              # register, login, logout, me
 │   └── orders.ts            # GET /api/orders, POST /api/orders
 ├── services/
+│   ├── AuthService.ts       # Registers, logs in and out, finds the customer behind a token
 │   ├── OrderService.ts      # Reads orders, places an order
 │   ├── OutboxService.ts     # Sends stored messages and retries them every 10 seconds
 │   ├── partnerClients.ts    # Calls to the warehouse, sending stored messages
@@ -196,8 +266,11 @@ npm run prisma:studio    # Look at the database in the browser
 
 - `orderNumber.test.ts`: checking and building order numbers
 - `deliveryDate.test.ts`: promised delivery date (weekends, end of year) and the required-date rule
-- `orders.test.ts`: `GET /api/orders` and `POST /api/orders`, covering the `meta` / `data` format, the filters, the form validation and the `409` / `502` answers
-- `OrderService.test.ts`: placing an order: reservation, stored order, print job and `order_created`, `rejected_demand` on too little stock, releasing the reservation when storing fails
+- `accounts.test.ts`, `password.test.ts`, `token.test.ts`: the account rules, password hashing and the JWT (expired, forged, unsigned)
+- `AuthService.test.ts`: registering (company name, duplicate email), logging in with one general error, sessions and logging out
+- `auth.test.ts`: the `/api/auth` endpoints and their `400` / `401` / `409` answers, with real JWTs (`vitest.config.ts` sets a test `JWT_SECRET`)
+- `orders.test.ts`: `GET /api/orders` and `POST /api/orders`, covering the `meta` / `data` format, the filters, the form validation, the login check (`401`) and the `409` / `502` answers
+- `OrderService.test.ts`: placing an order for the logged-in customer (B2C or B2B): reservation, stored order, print job and `order_created`, `rejected_demand` on too little stock, releasing the reservation when storing fails
 - `partnerClients.test.ts`: the calls to the warehouse and sending stored messages
 - `OutboxService.test.ts`: marking messages as sent, keeping failed ones, and the automatic retry
 
@@ -216,6 +289,10 @@ NODE_ENV=development
 WAREHOUSE_URL=http://localhost:3002/api
 PRINTING_URL=http://localhost:3004/api
 CONTROLTOWER_URL=http://localhost:3006/api
+
+# Login (US-WS-02): the secret that signs the JWT, and how long a login lasts. The service does not start without JWT_SECRET.
+JWT_SECRET=dev-secret-change-in-production
+JWT_EXPIRES_IN=7d
 ```
 
 ## Docker
@@ -225,6 +302,7 @@ docker build -t webshop-service .
 docker run -p 3001:3001 \
   -e DATABASE_URL=file:/data/database.sqlite \
   -e PORT=3001 \
+  -e JWT_SECRET=dev-secret-change-in-production \
   -e SEED_DATABASE=true \
   -v $(pwd)/data:/data \
   webshop-service
