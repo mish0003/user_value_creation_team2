@@ -7,6 +7,7 @@ import {
   bookShipment,
   sendPrintBreakdownEvent,
   sendPrintedEvent,
+  sendPrintRepairedEvent,
   sendPrintStartedEvent,
 } from './partnerClients.js';
 
@@ -18,6 +19,18 @@ export interface BreakdownResult {
   controlTowerNotified: boolean;
   controlTowerError?: string;
 }
+
+// The result of reporting a repair, so the page can show what happened
+export interface RepairResult {
+  printJobs: PrintJobRow[];
+  // Orders with no broken job left: only these are reported as repaired to the control tower
+  repairedOrderNumbers: string[];
+  controlTowerNotified: boolean;
+  controlTowerError?: string;
+}
+
+// If an old status was not saved (should not happen), the blanks are there, so the job can be printed again
+const STATUS_AFTER_REPAIR_IF_UNKNOWN = 'ready_to_print';
 
 // The result of an action that also tells the control tower, so the page can show what happened
 export interface MarkPrintedResult {
@@ -134,6 +147,63 @@ export class PrintJobService {
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'unknown error';
       return { printJobs: brokenJobs, controlTowerNotified: false, controlTowerError: reason };
+    }
+  }
+
+  // US-PR-08: the machine is repaired for the chosen jobs. Each job goes back to the status it had before
+  // the breakdown, and the control tower is told which orders have no broken job left.
+  async reportRepaired(printJobIds: number[]): Promise<RepairResult> {
+    const jobs = await prisma.printJob.findMany({ where: { id: { in: printJobIds } }, orderBy: { id: 'asc' } });
+
+    const foundIds = jobs.map((job) => job.id);
+    const missingIds = printJobIds.filter((id) => !foundIds.includes(id));
+    if (missingIds.length > 0) {
+      throw new AppError(404, 'NOT_FOUND', `Print job(s) ${missingIds.join(', ')} do not exist`);
+    }
+
+    // Only a job with a machine breakdown can be repaired
+    const notBroken = jobs.filter((job) => job.status !== 'machine_breakdown');
+    if (notBroken.length > 0) {
+      const list = notBroken.map((job) => `${job.printNumber} (${job.status})`).join(', ');
+      throw new AppError(409, 'INVALID_STATUS', `These print jobs have no machine breakdown: ${list}`);
+    }
+
+    // All jobs change together, or none: back to the old status, and the breakdown details are cleared
+    const repairedJobs = await prisma.$transaction(
+      jobs.map((job) =>
+        prisma.printJob.update({
+          where: { id: job.id },
+          data: {
+            status: job.statusBeforeBreakdown ?? STATUS_AFTER_REPAIR_IF_UNKNOWN,
+            statusBeforeBreakdown: null,
+            expectedRepairAt: null,
+          },
+        }),
+      ),
+    );
+
+    // An order is only repaired when none of its jobs is still broken.
+    // Otherwise the control tower would remove the alert while another job of the order still waits.
+    const orderNumbers = [...new Set(repairedJobs.map((job) => job.orderNumber))];
+    const stillBroken = await prisma.printJob.findMany({
+      where: { orderNumber: { in: orderNumbers }, status: 'machine_breakdown' },
+      select: { orderNumber: true },
+    });
+    const ordersStillBroken = stillBroken.map((job) => job.orderNumber);
+    const repairedOrderNumbers = orderNumbers.filter((orderNumber) => !ordersStillBroken.includes(orderNumber));
+
+    // Nothing to report when every order still has a broken job
+    if (repairedOrderNumbers.length === 0) {
+      return { printJobs: repairedJobs, repairedOrderNumbers, controlTowerNotified: true };
+    }
+
+    try {
+      await sendPrintRepairedEvent(repairedOrderNumbers, repairedJobs.map((job) => job.id));
+      return { printJobs: repairedJobs, repairedOrderNumbers, controlTowerNotified: true };
+    } catch (error) {
+      // The repair is still saved; the page shows a warning
+      const reason = error instanceof Error ? error.message : 'unknown error';
+      return { printJobs: repairedJobs, repairedOrderNumbers, controlTowerNotified: false, controlTowerError: reason };
     }
   }
 

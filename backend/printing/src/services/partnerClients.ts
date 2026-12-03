@@ -97,6 +97,16 @@ export async function sendPrintBreakdownEvent(
   });
 }
 
+// Event "print_repaired" to the control tower (contracts.md, section 6, US-PR-08).
+// The control tower closes the print_breakdown exception of every order in affected_order_numbers.
+// affected_print_job_ids is extra, like in print_breakdown.
+export async function sendPrintRepairedEvent(orderNumbers: string[], printJobIds: number[]): Promise<void> {
+  await postMessage(`${getControlTowerUrl()}/events`, 'print_repaired', {
+    affected_order_numbers: orderNumbers,
+    affected_print_job_ids: printJobIds,
+  });
+}
+
 // Event "printed" to the control tower (contracts.md, section 6): sets the order to printed_ready
 export async function sendPrintedEvent(job: PrintJobForShipping): Promise<void> {
   await postMessage(`${getControlTowerUrl()}/events`, 'printed', {

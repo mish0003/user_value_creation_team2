@@ -57,3 +57,15 @@ describe('POST /api/print-jobs/breakdown', () => {
     expect(body.error.details[0].field).toBe('data.expected_repair_at');
   });
 });
+
+describe('POST /api/print-jobs/repaired (US-PR-08)', () => {
+  it('answers 400 when no print job is chosen', async () => {
+    const response = await fetch(`${baseUrl}/api/print-jobs/repaired`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ meta: {}, data: { print_job_ids: [] } }),
+    });
+
+    expect(response.status).toBe(400);
+  });
+});
