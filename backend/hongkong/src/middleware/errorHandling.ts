@@ -21,11 +21,21 @@ export const errorHandler = (err: unknown, _req: Request, res: Response, _next: 
     return;
   }
 
-  // Expected errors (e.g. 404 NOT_FOUND) keep their own status and code
+  // 400: the body is not valid JSON (express.json() could not read it), the same answer as the control tower gives.
+  // Not a 500, because sending the same broken message again would never work.
+  if (err instanceof SyntaxError && 'body' in err) {
+    res.status(400).json({
+      meta: createMeta('error'),
+      error: { code: 'VALIDATION_ERROR', message: 'The request body must be valid JSON', details: [] },
+    });
+    return;
+  }
+
+  // Expected errors (e.g. 404 NOT_FOUND) keep their own status and code, plus "details" when there are any
   if (err instanceof AppError) {
     res.status(err.status).json({
       meta: createMeta('error'),
-      error: { code: err.code, message: err.message },
+      error: { code: err.code, message: err.message, ...(err.details && { details: err.details }) },
     });
     return;
   }
