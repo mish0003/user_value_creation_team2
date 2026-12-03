@@ -6,5 +6,7 @@ export default defineConfig({
     name: 'webshop-backend',
     include: ['tests/**/*.test.ts'],
     environment: 'node',
+    // The tests sign and check real JWTs; this secret is only used by the tests
+    env: { JWT_SECRET: 'test-secret' },
   },
 });

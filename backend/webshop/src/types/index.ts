@@ -22,3 +22,23 @@ export interface OrderSummary {
   created_at: string; // ISO 8601 timestamp in UTC
   lines: OrderLineSummary[];
 }
+
+// The logged-in customer, as the auth middleware puts it on the request (US-WS-02)
+export interface Customer {
+  id: number;
+  email: string;
+  firstName: string;
+  lastName: string;
+  accountType: string; // personal | business
+  companyName: string | null;
+}
+
+// A customer account as GET /api/auth/me, login and register return it (snake_case, contracts.md section 1)
+export interface AccountSummary {
+  email: string;
+  first_name: string;
+  last_name: string;
+  account_type: string;
+  company_name: string | null;
+  customer_type: CustomerType;
+}
