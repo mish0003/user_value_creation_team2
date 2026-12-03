@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 
 // Replace the real services with fake ones, so the endpoint tests need no SQLite database.
 // The service itself is tested in ReservationService.test.ts.
-const { inventoryService, reservationService, stockAlertService, stockCorrectionService } = vi.hoisted(() => ({
+const { inventoryService, reservationService, stockAlertService, stockCorrectionService, reorderSettingsService } = vi.hoisted(() => ({
   inventoryService: { getProducts: vi.fn(), getProductBySku: vi.fn(), getStockBySku: vi.fn() },
   reservationService: {
     reserveOrder: vi.fn(),
@@ -14,9 +14,10 @@ const { inventoryService, reservationService, stockAlertService, stockCorrection
   },
   stockAlertService: { checkLowStock: vi.fn(), getAlerts: vi.fn() },
   stockCorrectionService: { correctStock: vi.fn() },
+  reorderSettingsService: { updateReorderSettings: vi.fn() },
 }));
 vi.mock('../src/services/index.js', () => ({
-  inventoryService, reservationService, stockAlertService, stockCorrectionService, purchaseOrderService: {},
+  inventoryService, reservationService, stockAlertService, stockCorrectionService, purchaseOrderService: {}, reorderSettingsService,
 }));
 
 import { app } from '../src/app.js';
@@ -266,6 +267,94 @@ describe('POST /api/stock/corrections', () => {
 
     expect(response.status).toBe(400);
     expect(stockCorrectionService.correctStock).not.toHaveBeenCalled();
+  });
+});
+
+describe('PUT /api/stock/:sku/reorder-settings', () => {
+  // New reorder settings for the mugs, as the control tower sends them (US-CT-04)
+  const change = (data: Record<string, unknown>, sku = 'SKU02LW') => fetch(`${baseUrl}/api/stock/${sku}/reorder-settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ meta: { message_type: 'reorder_settings', source: 'controltower' }, data }),
+  });
+
+  beforeEach(() => {
+    reorderSettingsService.updateReorderSettings.mockResolvedValue({ stockId: 3, previousReorderPoint: 20, previousReorderQuantity: 200 });
+    stockAlertService.checkLowStock.mockResolvedValue([{ stockId: 3, sku: 'SKU02LW', action: 'none' }]);
+    inventoryService.getStockBySku.mockResolvedValue({ ...mug, reorderPoint: 30, reorderQuantity: 250 });
+  });
+
+  it('saves the new values for a supervisor and answers with the updated stock row', async () => {
+    const response = await change({ reorder_point: 30, reorder_quantity: 250, role: 'supervisor' });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.meta.message_type).toBe('reorder_settings_changed');
+    expect(reorderSettingsService.updateReorderSettings).toHaveBeenCalledWith('SKU02LW', 30, 250);
+    expect(body.data.stock).toMatchObject({ sku: 'SKU02LW', reorder_point: 30, reorder_quantity: 250, available_quantity: 38 });
+    expect(body.data).toMatchObject({ previous_reorder_point: 20, previous_reorder_quantity: 200, low_stock_message_sent: false, warning: null });
+  });
+
+  it('runs the low-stock check with the new values straight away', async () => {
+    stockAlertService.checkLowStock.mockResolvedValue([{ stockId: 3, sku: 'SKU02LW', action: 'open_alert', controlTowerNotified: true }]);
+
+    const body = await (await change({ reorder_point: 50, reorder_quantity: 250, role: 'supervisor' })).json();
+
+    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([3]);
+    expect(body.data.low_stock_message_sent).toBe(true);
+  });
+
+  it('still answers 200 with a warning when the control tower could not be told', async () => {
+    stockAlertService.checkLowStock.mockResolvedValue([
+      { stockId: 3, sku: 'SKU02LW', action: 'open_alert', controlTowerNotified: false, controlTowerError: 'fetch failed' },
+    ]);
+
+    const response = await change({ reorder_point: 50, reorder_quantity: 250, role: 'supervisor' });
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.warning)
+      .toBe('Reorder settings saved, but the control tower was not told about the low stock (fetch failed)');
+  });
+
+  it('returns 403 FORBIDDEN for an operator and changes nothing', async () => {
+    const response = await change({ reorder_point: 30, reorder_quantity: 250, role: 'operator' });
+    const body = await response.json();
+
+    expect(response.status).toBe(403);
+    expect(body.error).toEqual({ code: 'FORBIDDEN', message: 'Only a supervisor can change the reorder point and reorder quantity' });
+    expect(reorderSettingsService.updateReorderSettings).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 VALIDATION_ERROR without a role', async () => {
+    const response = await change({ reorder_point: 30, reorder_quantity: 250 });
+
+    expect(response.status).toBe(400);
+    expect(reorderSettingsService.updateReorderSettings).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 VALIDATION_ERROR for a reorder quantity of 0', async () => {
+    const response = await change({ reorder_point: 30, reorder_quantity: 0, role: 'supervisor' });
+
+    expect(response.status).toBe(400);
+  });
+
+  it('returns 400 VALIDATION_ERROR for a negative reorder point', async () => {
+    const response = await change({ reorder_point: -1, reorder_quantity: 250, role: 'supervisor' });
+
+    expect(response.status).toBe(400);
+  });
+
+  it('accepts a reorder point of 0 (never re-order)', async () => {
+    const response = await change({ reorder_point: 0, reorder_quantity: 250, role: 'supervisor' });
+
+    expect(response.status).toBe(200);
+  });
+
+  it('returns 400 VALIDATION_ERROR for a SKU in the wrong format', async () => {
+    const response = await change({ reorder_point: 30, reorder_quantity: 250, role: 'supervisor' }, 'mug');
+
+    expect(response.status).toBe(400);
+    expect(reorderSettingsService.updateReorderSettings).not.toHaveBeenCalled();
   });
 });
 

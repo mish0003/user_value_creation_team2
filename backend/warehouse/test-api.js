@@ -37,6 +37,7 @@ let mugAvailableBefore; // available mugs before this run reserves anything (US-
 let mugBeforePick; // the mug's stock row just before 'Sent to print' (US-WH-10)
 let animalOnHandBefore; // SKU01MW on hand before the stock correction, to put it back afterwards (US-WH-15)
 let receivedPoNumber; // the purchase order received by the goods receipt test (US-WH-09)
+let animalReorderBefore; // SKU01MW reorder point and quantity before the change, to put them back (US-WH-16)
 
 // A POST /api/reservations body for one mug (contracts.md, section 5.1)
 const reservationBody = (orderNumber, quantity) => ({
@@ -69,6 +70,12 @@ const stockRowOf = async (sku) => {
 const correctionBody = (sku, quantityOnHand) => ({
   meta: { message_type: 'stock_correction', source: 'smoke-test', version: 1 },
   data: { sku, quantity_on_hand: quantityOnHand, operator_id: 'Smoke test' },
+});
+
+// A PUT /api/stock/{sku}/reorder-settings body, as the control tower sends it (US-CT-04, US-WH-16)
+const reorderBody = (reorderPoint, reorderQuantity, role) => ({
+  meta: { message_type: 'reorder_settings', source: 'smoke-test', version: 1 },
+  data: { reorder_point: reorderPoint, reorder_quantity: reorderQuantity, role },
 });
 
 // The purchase orders that are not received yet (US-WH-09)
@@ -314,6 +321,41 @@ const tests = [
     check: (res) => res.data.answer.stock.quantity_on_hand === animalOnHandBefore
       && res.data.answer.low_stock_message_sent === false
       && res.data.alerts.length === 0,
+  },
+  {
+    // US-CT-04: only the supervisor role may change the reorder settings
+    name: 'Reorder settings change by an operator is refused', expect: 403,
+    fn: () => request('PUT', '/api/stock/SKU01MW/reorder-settings', { body: reorderBody(20, 100, 'operator') }),
+    check: (res) => res.data.error.code === 'FORBIDDEN',
+  },
+  {
+    // US-WH-16: a supervisor raises the reorder point above the available stock; the low-stock check uses it at once
+    name: 'New reorder point is saved and used by the low-stock check', expect: 200,
+    fn: async () => {
+      const before = await stockRowOf('SKU01MW');
+      animalReorderBefore = { point: before.reorder_point, quantity: before.reorder_quantity };
+      const res = await request('PUT', '/api/stock/SKU01MW/reorder-settings', {
+        body: reorderBody(before.available_quantity + 1, before.reorder_quantity + 10, 'supervisor'),
+      });
+      const after = await stockRowOf('SKU01MW');
+      return { status: res.status, data: { before, after, alerts: await openLowStockAlerts('SKU01MW') } };
+    },
+    check: (res) => res.data.after.reorder_point === res.data.before.available_quantity + 1
+      && res.data.after.reorder_quantity === res.data.before.reorder_quantity + 10
+      && res.data.after.below_reorder_point === true
+      && res.data.after.low_stock_alert_open === true
+      && res.data.alerts.length === 1,
+  },
+  {
+    // Putting the old values back resolves the alert, so repeated runs start the same way
+    name: 'Old reorder settings back resolves the alert', expect: 200,
+    fn: async () => {
+      const res = await request('PUT', '/api/stock/SKU01MW/reorder-settings', {
+        body: reorderBody(animalReorderBefore.point, animalReorderBefore.quantity, 'supervisor'),
+      });
+      return { status: res.status, data: { answer: res.data.data, alerts: await openLowStockAlerts('SKU01MW') } };
+    },
+    check: (res) => res.data.answer.stock.reorder_point === animalReorderBefore.point && res.data.alerts.length === 0,
   },
   {
     name: 'Open purchase orders to Hong Kong', expect: 200,
