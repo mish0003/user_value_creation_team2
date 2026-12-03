@@ -12,6 +12,7 @@ import { app } from '../src/app.js';
 // One fake print job, shaped like a row from the database
 const fakePrintJob = {
   id: 2,
+  printNumber: 'PRN-000002',
   orderNumber: 'ORD-2026-000102',
   lineNumber: 1,
   sku: 'SKU02LW',
@@ -52,6 +53,7 @@ describe('GET /api/print-jobs', () => {
     expect(body.data.print_jobs).toEqual([
       {
         print_job_id: 2,
+        print_number: 'PRN-000002',
         order_number: 'ORD-2026-000102',
         line_number: 1,
         sku: 'SKU02LW',

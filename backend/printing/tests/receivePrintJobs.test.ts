@@ -9,7 +9,11 @@ const { create, count, updateMany, findUnique, update, sendPrintStartedEvent } =
   update: vi.fn(),
   sendPrintStartedEvent: vi.fn(),
 }));
-vi.mock('../src/lib/prisma.js', () => ({ prisma: { printJob: { create, count, updateMany, findUnique, update } } }));
+vi.mock('../src/lib/prisma.js', () => {
+  const printJob = { create, count, updateMany, findUnique, update };
+  // $transaction runs the callback with the same fake printJob, like a real transaction would
+  return { prisma: { printJob, $transaction: async (callback: (tx: unknown) => unknown) => callback({ printJob }) } };
+});
 vi.mock('../src/services/partnerClients.js', () => ({
   sendPrintStartedEvent,
   bookShipment: vi.fn(),
@@ -44,11 +48,24 @@ beforeEach(() => {
 describe('createPrintJob', () => {
   it('stores a new print job that waits for the blanks', async () => {
     create.mockImplementation(async ({ data }) => ({ id: 7, ...data }));
+    update.mockImplementation(async ({ data }) => ({ id: 7, ...newJob, status: 'waiting_for_blanks', ...data }));
 
     const job = await service.createPrintJob(newJob);
 
-    expect(create).toHaveBeenCalledWith({ data: { ...newJob, status: 'waiting_for_blanks' } });
+    expect(create).toHaveBeenCalledWith({
+      data: { ...newJob, status: 'waiting_for_blanks', printNumber: expect.stringMatching(/^PENDING-/) },
+    });
     expect(job.status).toBe('waiting_for_blanks');
+  });
+
+  it('gives the new print job its print number, made from the id', async () => {
+    create.mockImplementation(async ({ data }) => ({ id: 7, ...data }));
+    update.mockImplementation(async ({ data }) => ({ id: 7, ...newJob, ...data }));
+
+    const job = await service.createPrintJob(newJob);
+
+    expect(update).toHaveBeenCalledWith({ where: { id: 7 }, data: { printNumber: 'PRN-000007' } });
+    expect(job.printNumber).toBe('PRN-000007');
   });
 
   it('answers 409 DUPLICATE when the order line already has a print job', async () => {

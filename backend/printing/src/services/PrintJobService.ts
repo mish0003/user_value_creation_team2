@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
+import { toPrintNumber } from '../lib/printNumber.js';
 import { bookShipment, sendPrintedEvent, sendPrintStartedEvent } from './partnerClients.js';
 
 type PrintJobRow = Awaited<ReturnType<typeof prisma.printJob.findUniqueOrThrow>>;
@@ -35,10 +37,21 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 export class PrintJobService {
-  // POST /api/print-jobs: a new print job from the web shop, waiting for the blanks (US-PR-02)
+  // POST /api/print-jobs: a new print job from the web shop, waiting for the blanks (US-PR-02).
+  // The print number is made from the id, but the database only gives the id after saving.
+  // So both steps happen in one transaction: a job is never stored without its PRN- number.
   async createPrintJob(input: NewPrintJob): Promise<PrintJobRow> {
     try {
-      return await prisma.printJob.create({ data: { ...input, status: 'waiting_for_blanks' } });
+      return await prisma.$transaction(async (tx) => {
+        // A temporary unique value, replaced in the next step
+        const created = await tx.printJob.create({
+          data: { ...input, status: 'waiting_for_blanks', printNumber: `PENDING-${randomUUID()}` },
+        });
+        return tx.printJob.update({
+          where: { id: created.id },
+          data: { printNumber: toPrintNumber(created.id) },
+        });
+      });
     } catch (error) {
       // One print job per order line. The web shop resends until it gets an answer,
       // and treats 409 DUPLICATE as "already delivered".

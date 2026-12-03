@@ -14,6 +14,7 @@ datasource db {
 // Field names are camelCase in the code; @map keeps the snake_case column names from the ERD and contracts.md.
 model PrintJob {
   id               Int       @id @default(autoincrement())
+  printNumber      String    @unique @map("print_number") // printing's own number, e.g. PRN-000004 (PRN- + id)
   orderNumber      String    @map("order_number") // e.g. ORD-2026-000123
   lineNumber       Int       @map("line_number")
   sku              String
@@ -31,8 +32,9 @@ model PrintJob {
   city             String
   country          String
 
-  // waiting_for_blanks | ready_to_print | started | printed | machine_breakdown
-  status           String    @default("waiting_for_blanks")
+  // Foreign key to print_job_statuses.code, so only an allowed status can be stored (teacher feedback, 1 Dec)
+  status           String         @default("waiting_for_blanks")
+  statusInfo       PrintJobStatus @relation(fields: [status], references: [code])
   expectedRepairAt DateTime? @map("expected_repair_at") // only filled during a machine breakdown
   shipmentId       String?   @map("shipment_id") // from the DHL booking (e.g. SHP-000312); null until the booking succeeded
   createdAt        DateTime  @default(now()) @map("created_at")
@@ -41,4 +43,15 @@ model PrintJob {
   // One print job per order line
   @@unique([orderNumber, lineNumber])
   @@map("print_jobs")
+}
+
+// The allowed print job statuses, kept in one place (printing ERD, #222).
+// The code is the key, so the API, the events and contracts.md keep the same status values.
+model PrintJobStatus {
+  code      String     @id // e.g. ready_to_print
+  label     String // readable name for the page, e.g. Ready to print
+  sortOrder Int        @map("sort_order") // the normal order of the steps
+  printJobs PrintJob[]
+
+  @@map("print_job_statuses")
 }

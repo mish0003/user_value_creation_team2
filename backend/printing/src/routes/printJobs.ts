@@ -56,6 +56,7 @@ const blanksReadySchema = z.object({
 // Turns a database row into the JSON fields from contracts.md (snake_case, ISO dates)
 function toPrintJobSummary(job: {
   id: number;
+  printNumber: string;
   orderNumber: string;
   lineNumber: number;
   sku: string;
@@ -65,6 +66,7 @@ function toPrintJobSummary(job: {
 }): PrintJobSummary {
   return {
     print_job_id: job.id,
+    print_number: job.printNumber,
     order_number: job.orderNumber,
     line_number: job.lineNumber,
     sku: job.sku,
