@@ -74,7 +74,7 @@
 		<table>
 			<thead>
 				<tr>
-					<th>Print job</th>
+					<th>Print number</th>
 					<th>Order number</th>
 					<th>Line</th>
 					<th>SKU</th>
@@ -87,7 +87,7 @@
 			<tbody>
 				{#each printJobs as printJob (printJob.print_job_id)}
 					<tr>
-						<td>{printJob.print_job_id}</td>
+						<td>{printJob.print_number}</td>
 						<td>{printJob.order_number}</td>
 						<td>{printJob.line_number}</td>
 						<td>{printJob.sku}</td>

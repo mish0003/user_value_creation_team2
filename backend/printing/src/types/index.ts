@@ -13,6 +13,7 @@ export type PrintJobStatus = (typeof PRINT_JOB_STATUSES)[number];
 // One print job as other services see it in GET /api/print-jobs (contracts.md, section 5.2)
 export interface PrintJobSummary {
   print_job_id: number;
+  print_number: string; // printing's own number, e.g. PRN-000004
   order_number: string;
   line_number: number;
   sku: string; // shown in the print queue (US-PR-03)

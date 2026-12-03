@@ -3,6 +3,7 @@ import { api, GATEWAY_URL } from '#lib/api.js';
 // One print job as the printing API returns it (contracts.md, section 5.2, plus sku and shipment_id)
 export type PrintJob = {
 	print_job_id: number;
+	print_number: string; // printing's own number, e.g. PRN-000004
 	order_number: string;
 	line_number: number;
 	sku: string;
