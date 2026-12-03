@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { totalQuantity, dispatchPurchaseOrder, resendDispatchNotice, type PurchaseOrder } from './purchaseOrders.js';
+import {
+	totalQuantity,
+	statusLabel,
+	receivedDate,
+	dispatchPurchaseOrder,
+	resendDispatchNotice,
+	type PurchaseOrder
+} from './purchaseOrders.js';
 import { vi } from 'vitest';
 
 const purchaseOrder: PurchaseOrder = {
@@ -23,6 +30,26 @@ describe('totalQuantity', () => {
 
 	it('is 0 for a purchase order without lines', () => {
 		expect(totalQuantity({ ...purchaseOrder, lines: [] })).toBe(0);
+	});
+});
+
+describe('statusLabel (US-HK-03)', () => {
+	it('tells the supplier that a received purchase order still has to be dispatched', () => {
+		expect(statusLabel('received')).toBe('Received – to dispatch');
+	});
+
+	it('shows a dispatched purchase order as Dispatched', () => {
+		expect(statusLabel('dispatched')).toBe('Dispatched');
+	});
+
+	it('shows an unknown status as it is, so nothing disappears from the list', () => {
+		expect(statusLabel('in_customs')).toBe('in_customs');
+	});
+});
+
+describe('receivedDate', () => {
+	it('shows the day the purchase order came in', () => {
+		expect(receivedDate(purchaseOrder)).toBe('2026-11-27');
 	});
 });
 

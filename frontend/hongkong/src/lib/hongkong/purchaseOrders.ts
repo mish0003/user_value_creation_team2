@@ -31,6 +31,25 @@ export function totalQuantity(purchaseOrder: PurchaseOrder): number {
 	return purchaseOrder.lines.reduce((sum, line) => sum + line.quantity, 0);
 }
 
+// How often the list reloads, so a purchase order the warehouse sends shows up without reloading the page (US-HK-02)
+export const REFRESH_INTERVAL_MS = 5000;
+
+// The status as the supplier reads it (US-HK-03). The page colours it per status:
+// received = still to dispatch, dispatched = done (Sprint 2 demo Q&A: colours show the happy flow at a glance).
+const STATUS_LABELS: Record<string, string> = {
+	received: 'Received – to dispatch',
+	dispatched: 'Dispatched'
+};
+
+export function statusLabel(status: string): string {
+	return STATUS_LABELS[status] ?? status;
+}
+
+// The day a purchase order came in, e.g. '2026-11-27T02:00:00.000Z' -> '2026-11-27'
+export function receivedDate(purchaseOrder: PurchaseOrder): string {
+	return purchaseOrder.received_at.slice(0, 10);
+}
+
 // What the page shows after Dispatch or Resend
 export type DispatchOutcome = {
 	kind: 'success' | 'warning' | 'error';
