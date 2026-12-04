@@ -48,6 +48,19 @@ function urgencyFor(order: OrderOverview, events: ControlTowerEvent[], now: Date
   return deliveryUrgency(order.promised_delivery_date, reference);
 }
 
+// US-CT-11: the expected repair time from the newest print_breakdown event for this order.
+// A breakdown event lists all affected orders in affected_order_numbers (not in order_number).
+export function expectedRepairTime(events: ControlTowerEvent[], orderNumber: string): string | null {
+  const breakdown = events
+    .filter((event) => event.meta.message_type === 'print_breakdown')
+    .filter((event) => Array.isArray(event.data.affected_order_numbers) && event.data.affected_order_numbers.includes(orderNumber))
+    .sort((a, b) => Date.parse(b.meta.sent_at) - Date.parse(a.meta.sent_at))[0];
+  const repairAt = breakdown?.data.expected_repair_at;
+  if (typeof repairAt !== 'string' || Number.isNaN(Date.parse(repairAt))) return null;
+  // Shown in Dutch time, because the print shop is in the Netherlands: "4 Dec 2026, 14:00"
+  return new Date(repairAt).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
 export function buildOrderAlerts(orders: OrderOverview[], events: ControlTowerEvent[], now = new Date()): OrderAlert[] {
   const failed = buildFailedDeliveryAlerts(orders, [...events].sort((a, b) => Date.parse(b.meta.sent_at) - Date.parse(a.meta.sent_at)));
   return orders.flatMap((order) => order.open_exceptions.map((type) => {
@@ -66,6 +79,10 @@ export function buildOrderAlerts(orders: OrderOverview[], events: ControlTowerEv
       issue = `Failed delivery: ${alert.reason.replaceAll('_', ' ')}`;
       owner = alert.responsible_partner;
       action = alert.next_action;
+    }
+    if (type === 'print_breakdown') {
+      const repairTime = expectedRepairTime(events, order.order_number);
+      if (repairTime) issue = `Printing machine breakdown – expected repair: ${repairTime}`;
     }
     return { order_number: order.order_number, exception_type: type, issue, urgency: urgencyFor(order, events, now), responsible_party: owner, next_action: action };
   }));
