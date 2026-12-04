@@ -1,3 +1,4 @@
+import {capacityDates} from './deliveryExceptionDetails';
 import { buildFailedDeliveryAlerts, type ControlTowerEvent } from './alerts';
 import type { OrderOverview } from './orders';
 
@@ -55,6 +56,7 @@ export function buildOrderAlerts(orders: OrderOverview[], events: ControlTowerEv
       out_of_stock: ['Stock shortage', 'Warehouse', 'Contact warehouse to arrange replenishment'],
       in_customs: ['Shipment held in customs', 'Hong Kong supplier', 'Contact supplier to resolve the customs hold'],
       print_breakdown: ['Printing machine breakdown', 'Printing', 'Contact printing to confirm repair time and affected orders'],
+      shipment_unknown: ['Shipment location unknown', 'DHL', 'Contact DHL to locate the package and confirm recovery'],
       carrier_capacity_shortage: ['Carrier capacity shortage', 'DHL', 'Contact DHL to arrange delivery capacity'],
       return: ['Return follow-up', 'Operations coordinator', 'Review the return and agree a reprint or refund'],
       missed_status_update: ['Partner status update missing', order.responsible_partner ?? 'Operations coordinator', 'Contact the responsible partner to request a status update'],
@@ -67,6 +69,7 @@ export function buildOrderAlerts(orders: OrderOverview[], events: ControlTowerEv
       owner = alert.responsible_partner;
       action = alert.next_action;
     }
+    if(type==='carrier_capacity_shortage'){const dates=capacityDates(order.order_number,events);issue+=dates.length?` on ${dates.join(', ')}`:'';}
     return { order_number: order.order_number, exception_type: type, issue, urgency: urgencyFor(order, events, now), responsible_party: owner, next_action: action };
   }));
 }

@@ -1,3 +1,4 @@
+import { openCapacityDates } from '../lib/capacity.js';
 import { prisma } from '../lib/prisma.js';
 import { orderNumbersOf, type ValidEvent } from '../lib/eventSchemas.js';
 import { applyEvent } from '../lib/projection.js';
@@ -43,6 +44,12 @@ export class EventService {
           const current = await tx.order.findUnique({ where: { orderNumber } });
           const next = applyEvent(current, event, orderNumber);
           if (!next) continue;
+          if (event.meta.message_type === 'capacity_shortage' || event.meta.message_type === 'capacity_shortage_ended') {
+            const history = await tx.event.findMany({where:{messageType:{in:['capacity_shortage','capacity_shortage_ended']},orderNumbers:{contains:`"${orderNumber}"`}}});
+            const exceptions = new Set<string>(JSON.parse(next.openExceptions));
+            if(openCapacityDates(history).length)exceptions.add('carrier_capacity_shortage');else exceptions.delete('carrier_capacity_shortage');
+            next.openExceptions=JSON.stringify([...exceptions]);
+          }
 
           if (current) {
             await tx.order.update({ where: { orderNumber }, data: next });

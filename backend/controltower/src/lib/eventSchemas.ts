@@ -70,6 +70,10 @@ export const EVENT_DATA_SCHEMAS = {
     dispatched_at: timestamp,
     eta: timestamp,
   }).passthrough(),
+  // Same payloads sent by DHL PR #238.
+  shipment_unknown: z.object({order_number:orderNumber,shipment_id:shipmentId,reason:z.literal('package_lost')}).passthrough(),
+  capacity_shortage: z.object({capacity_date:date,affected_order_numbers:z.array(orderNumber).min(1),affected_shipment_ids:z.array(shipmentId).optional(),reason:z.string().optional()}).passthrough(),
+  capacity_shortage_ended: z.object({capacity_date:date,affected_order_numbers:z.array(orderNumber).min(1),affected_shipment_ids:z.array(shipmentId).optional()}).passthrough(),
   // US-CT-03: the warehouse reports a SKU whose available stock dropped below its reorder point (WH-05).
   // Opens a low-stock alert with a reorder task for that SKU. Fields as proposed in the Sprint 1 report;
   // reorder_quantity is optional, so the reorder task can name the quantity when the warehouse sends it.
@@ -109,6 +113,9 @@ export const EVENT_SOURCES: Record<EventType, string> = {
   delivered: 'dhl',
   delivery_failed: 'dhl',
   po_dispatched: 'hongkong',
+  shipment_unknown: 'dhl',
+  capacity_shortage: 'dhl',
+  capacity_shortage_ended: 'dhl',
   low_stock: 'warehouse',
   goods_received: 'warehouse',
 };
