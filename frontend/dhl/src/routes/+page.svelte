@@ -49,7 +49,7 @@
 	let shortages = $state<ActiveShortage[]>([]);
 	let reportingShortage = $state(false);
 	let selectedShipment = $state<ShipmentDetail | null>(null);
-	let loadingDetail = $state(false);
+	let loadingDetailId = $state('');
 	let isLoading = $state(true);
 	let errorMessage = $state('');
 	let feedback = $state('');
@@ -103,8 +103,12 @@
 		}
 	}
 
-	async function openDetail(shipmentId: string) {
-		loadingDetail = true;
+	async function openDetail(shipmentId: string, forceRefresh = false) {
+		if (!forceRefresh && selectedShipment?.shipment_id === shipmentId) {
+			selectedShipment = null;
+			return;
+		}
+		loadingDetailId = shipmentId;
 		errorMessage = '';
 		try {
 			const body = await api(`/dhl/api/shipments/${shipmentId}`);
@@ -113,7 +117,7 @@
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : 'Could not load shipment details';
 		} finally {
-			loadingDetail = false;
+			loadingDetailId = '';
 		}
 	}
 
@@ -133,7 +137,7 @@
 			const updated: Shipment = body.data.shipment;
 			shipments = shipments.map((s) => (s.shipment_id === shipmentId ? updated : s));
 			if (selectedShipment?.shipment_id === shipmentId) {
-				await openDetail(shipmentId);
+				await openDetail(shipmentId, true);
 			}
 
 			if (body.data.warning) {
@@ -177,7 +181,7 @@
 			const updated: Shipment = body.data.shipment;
 			shipments = shipments.map((s) => (s.shipment_id === shipmentId ? updated : s));
 			if (selectedShipment?.shipment_id === shipmentId) {
-				await openDetail(shipmentId);
+				await openDetail(shipmentId, true);
 			}
 
 			if (body.data.warning) {
@@ -219,7 +223,7 @@
 
 			await loadShortages();
 			if (selectedShipment) {
-				await openDetail(selectedShipment.shipment_id);
+				await openDetail(selectedShipment.shipment_id, true);
 			}
 
 			if (body.data.warning) {
@@ -259,7 +263,7 @@
 
 			await loadShortages();
 			if (selectedShipment) {
-				await openDetail(selectedShipment.shipment_id);
+				await openDetail(selectedShipment.shipment_id, true);
 			}
 
 			if (body.data.warning) {
@@ -470,64 +474,70 @@
 							</div>
 						</td>
 					</tr>
+
+					{#if loadingDetailId === shipment.shipment_id}
+						<tr class="detail-row">
+							<td colspan="6">Loading shipment details...</td>
+						</tr>
+					{:else if selectedShipment?.shipment_id === shipment.shipment_id}
+						<tr class="detail-row">
+							<td colspan="6">
+								<div class="detail-card">
+									<div class="detail-header">
+										<h2>Shipment {selectedShipment.shipment_id}</h2>
+										<button onclick={() => (selectedShipment = null)}>Close</button>
+									</div>
+
+									<div class="detail-grid">
+										<div>
+											<p><strong>Order:</strong> {selectedShipment.order_number}</p>
+											<p><strong>Status:</strong> {selectedShipment.status}</p>
+											<p><strong>Route (leg):</strong> {selectedShipment.leg}</p>
+											<p><strong>Product:</strong> {selectedShipment.product_type} ({selectedShipment.size}), {selectedShipment.weight_kg} kg</p>
+										</div>
+										<div>
+											<p><strong>Pickup:</strong> {formatAddress(selectedShipment.pickup_address)}</p>
+											<p><strong>Delivery:</strong> {formatAddress(selectedShipment.delivery_address)}</p>
+											<p><strong>ETA:</strong> {formatDate(selectedShipment.eta)}</p>
+											<p class="eta-edit">
+												<input
+													type="datetime-local"
+													aria-label="Update ETA"
+													bind:value={editEtaValue}
+												/>
+												<button
+													disabled={busyId === selectedShipment.shipment_id || !editEtaValue}
+													onclick={() => selectedShipment && saveEta(selectedShipment.shipment_id)}
+												>
+													Update ETA
+												</button>
+											</p>
+											<p><strong>Delivered at:</strong> {formatDate(selectedShipment.delivered_at)}</p>
+										</div>
+									</div>
+
+									<h3>Event history</h3>
+									{#if selectedShipment.logs.length === 0}
+										<p>No events logged yet.</p>
+									{:else}
+										<ul class="log-list">
+											{#each selectedShipment.logs as log}
+												<li>
+													<strong>{log.event_type}</strong> — {formatDate(log.created_at)}
+													{#if log.reason} ({log.reason}){/if}
+													{#if log.next_attempt_date} — next attempt: {log.next_attempt_date}{/if}
+													{#if !log.resolved} <span class="open-tag">open</span>{/if}
+												</li>
+											{/each}
+										</ul>
+									{/if}
+								</div>
+							</td>
+						</tr>
+					{/if}
 				{/each}
 			</tbody>
 		</table>
-	{/if}
-
-	{#if loadingDetail}
-		<p>Loading shipment details...</p>
-	{:else if selectedShipment}
-		<section class="detail-card">
-			<div class="detail-header">
-				<h2>Shipment {selectedShipment.shipment_id}</h2>
-				<button onclick={() => (selectedShipment = null)}>Close</button>
-			</div>
-
-			<div class="detail-grid">
-				<div>
-					<p><strong>Order:</strong> {selectedShipment.order_number}</p>
-					<p><strong>Status:</strong> {selectedShipment.status}</p>
-					<p><strong>Route (leg):</strong> {selectedShipment.leg}</p>
-					<p><strong>Product:</strong> {selectedShipment.product_type} ({selectedShipment.size}), {selectedShipment.weight_kg} kg</p>
-				</div>
-				<div>
-					<p><strong>Pickup:</strong> {formatAddress(selectedShipment.pickup_address)}</p>
-					<p><strong>Delivery:</strong> {formatAddress(selectedShipment.delivery_address)}</p>
-					<p><strong>ETA:</strong> {formatDate(selectedShipment.eta)}</p>
-					<p class="eta-edit">
-						<input
-							type="datetime-local"
-							aria-label="Update ETA"
-							bind:value={editEtaValue}
-						/>
-						<button
-							disabled={busyId === selectedShipment.shipment_id || !editEtaValue}
-							onclick={() => selectedShipment && saveEta(selectedShipment.shipment_id)}
-						>
-							Update ETA
-						</button>
-					</p>
-					<p><strong>Delivered at:</strong> {formatDate(selectedShipment.delivered_at)}</p>
-				</div>
-			</div>
-
-			<h3>Event history</h3>
-			{#if selectedShipment.logs.length === 0}
-				<p>No events logged yet.</p>
-			{:else}
-				<ul class="log-list">
-					{#each selectedShipment.logs as log}
-						<li>
-							<strong>{log.event_type}</strong> — {formatDate(log.created_at)}
-							{#if log.reason} ({log.reason}){/if}
-							{#if log.next_attempt_date} — next attempt: {log.next_attempt_date}{/if}
-							{#if !log.resolved} <span class="open-tag">open</span>{/if}
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		</section>
 	{/if}
 
 	{#if shortages.length > 0}
@@ -675,12 +685,16 @@
 		font-size: inherit;
 	}
 
+	.detail-row td {
+		padding: 0.5rem 0.5rem 0.75rem;
+		background: #f8f9fa;
+	}
+
 	.detail-card {
-		margin-top: 1.5rem;
-		padding: 1rem 1.25rem;
+		padding: 0.85rem 1.1rem;
 		border: 1px solid #ccc;
 		border-radius: 6px;
-		background: #fafafa;
+		background: #fff;
 	}
 
 	.detail-header {
