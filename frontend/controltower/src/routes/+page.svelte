@@ -10,6 +10,7 @@
 
   import { buildOrderAlerts } from '#lib/controltower/orderAlerts.ts';
   import { buildStockAlerts } from '#lib/controltower/stockAlerts.ts';
+  import OrderSearch from '#lib/controltower/OrderSearch.svelte';
 
   let checkedAt = $state(new Date());
   let orders = $state<OrderOverview[]>([]);
@@ -54,6 +55,7 @@
     <h1>Control Tower</h1>
     <button onclick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh orders'}</button>
   </header>
+  <OrderSearch {orders} />
 
   {#if alerts.length + stockAlerts.length > 0}
     <div class="alerts-box" aria-labelledby="alert-heading">
