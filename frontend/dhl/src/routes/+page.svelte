@@ -97,6 +97,16 @@
 		return new Date(iso).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' });
 	}
 
+	function formatLabel(value: string): string {
+		const labels: Record<string, string> = {
+			hk_to_warehouse: 'Hong Kong to warehouse',
+			eta_updated: 'ETA updated',
+		};
+		if (labels[value]) return labels[value];
+		const spaced = value.replaceAll('_', ' ');
+		return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+	}
+
 	function formatAddress(addr: Address): string {
 		return `${addr.recipient_name}, ${addr.street} ${addr.house_number}, ${addr.postal_code} ${addr.city} (${addr.country})`;
 	}
@@ -200,7 +210,7 @@
 			if (body.data.warning) {
 				warning = body.data.warning;
 			} else {
-				feedback = `${shipmentId} updated to ${updated.status} and sent to control tower.`;
+				feedback = `${shipmentId} updated to ${formatLabel(updated.status)} and sent to control tower.`;
 			}
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : 'Could not update shipment';
@@ -330,7 +340,7 @@
 							</button>
 						</td>
 						<td>{shipment.order_number}</td>
-						<td>{shipment.status}</td>
+						<td>{formatLabel(shipment.status)}</td>
 						<td>{formatDate(shipment.eta)}</td>
 						<td>{formatDate(shipment.updated_at)}</td>
 						<td class="actions">
@@ -533,8 +543,8 @@
 									<div class="detail-grid">
 										<div>
 											<p><strong>Order:</strong> {selectedShipment.order_number}</p>
-											<p><strong>Status:</strong> {selectedShipment.status}</p>
-											<p><strong>Route (leg):</strong> {selectedShipment.leg}</p>
+											<p><strong>Status:</strong> {formatLabel(selectedShipment.status)}</p>
+											<p><strong>Route:</strong> {formatLabel(selectedShipment.leg)}</p>
 											<p><strong>Product:</strong> {selectedShipment.product_type} ({selectedShipment.size}), {selectedShipment.weight_kg} kg</p>
 										</div>
 										<div>
@@ -565,8 +575,8 @@
 										<ul class="log-list">
 											{#each selectedShipment.logs as log}
 												<li>
-													<strong>{log.event_type}</strong> — {formatDate(log.created_at)}
-													{#if log.reason} ({log.reason}){/if}
+													<strong>{formatLabel(log.event_type)}</strong> — {formatDate(log.created_at)}
+													{#if log.reason} ({formatLabel(log.reason)}){/if}
 													{#if log.next_attempt_date} — next attempt: {log.next_attempt_date}{/if}
 												</li>
 											{/each}
