@@ -3,6 +3,7 @@ import {
 	canStartPrinting,
 	canMarkPrinted,
 	canBeAffectedByBreakdown,
+	canBeRepaired,
 	defaultRepairTime,
 	isValidRepairTime,
 	reportBreakdown,
@@ -65,6 +66,13 @@ describe('machine breakdown (US-PR-07)', () => {
 
 	it('suggests a repair time 2 hours from now, in the date-time field format', () => {
 		expect(defaultRepairTime(new Date(2026, 11, 3, 9, 5))).toBe('2026-12-03T11:05');
+	});
+});
+
+describe('machine repaired (US-PR-08)', () => {
+	it('can only repair a job with a machine breakdown', () => {
+		expect(canBeRepaired(printJob({ status: 'machine_breakdown' }))).toBe(true);
+		expect(canBeRepaired(printJob({ status: 'started' }))).toBe(false);
 	});
 });
 

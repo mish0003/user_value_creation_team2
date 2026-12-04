@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   bookShipment,
   sendPrintBreakdownEvent,
+  sendPrintRepairedEvent,
   sendPrintedEvent,
   sendPrintStartedEvent,
   NO_SIZE,
@@ -93,6 +94,18 @@ describe('sendPrintBreakdownEvent', () => {
       affected_print_job_ids: [2, 3, 4],
       expected_repair_at: '2026-12-03T14:00:00.000Z',
     });
+  });
+});
+
+describe('sendPrintRepairedEvent', () => {
+  it('sends print_repaired with the repaired orders and the print job ids', async () => {
+    const fetchMock = fakeFetch(202, { data: { event_id: 2 } });
+
+    await sendPrintRepairedEvent(['ORD-2026-000102'], [2, 3]);
+
+    const body = sentBody(fetchMock);
+    expect(body.meta.message_type).toBe('print_repaired');
+    expect(body.data).toEqual({ affected_order_numbers: ['ORD-2026-000102'], affected_print_job_ids: [2, 3] });
   });
 });
 

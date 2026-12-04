@@ -61,6 +61,13 @@ const breakdownSchema = z.object({
   }),
 });
 
+// US-PR-08: the print jobs whose machine is repaired, chosen on the printing page
+const repairedSchema = z.object({
+  data: z.object({
+    print_job_ids: z.array(z.number().int().positive()).min(1, 'Choose at least one repaired print job'),
+  }),
+});
+
 // Turns a database row into the JSON fields from contracts.md (snake_case, ISO dates)
 function toPrintJobSummary(job: {
   id: number;
@@ -154,6 +161,27 @@ printJobsRouter.post('/breakdown', asyncHandler(async (req, res) => {
       warning: result.controlTowerNotified
         ? null
         : `Breakdown saved, but the control tower was not told: ${result.controlTowerError}`,
+    },
+  });
+}));
+
+// POST /api/print-jobs/repaired – "Machine repaired" (US-PR-08), our own frontend endpoint
+printJobsRouter.post('/repaired', asyncHandler(async (req, res) => {
+  const { data } = repairedSchema.parse(req.body);
+  // The same job chosen twice counts once
+  const printJobIds = [...new Set(data.print_job_ids)];
+
+  const result = await printJobService.reportRepaired(printJobIds);
+
+  res.json({
+    meta: createMeta('print_repair_reported'),
+    data: {
+      print_jobs: result.printJobs.map(toPrintJobSummary),
+      repaired_order_numbers: result.repairedOrderNumbers,
+      control_tower_notified: result.controlTowerNotified,
+      warning: result.controlTowerNotified
+        ? null
+        : `Repair saved, but the control tower was not told: ${result.controlTowerError}`,
     },
   });
 }));
