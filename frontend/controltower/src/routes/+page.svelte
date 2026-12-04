@@ -11,6 +11,9 @@
   import { buildOrderAlerts } from '#lib/controltower/orderAlerts.ts';
   import { buildStockAlerts } from '#lib/controltower/stockAlerts.ts';
 
+  import TaskList from '#lib/controltower/TaskList.svelte';
+  import { comparePriority } from '#lib/controltower/priority.ts';
+
   let checkedAt = $state(new Date());
   let orders = $state<OrderOverview[]>([]);
   let events = $state<ControlTowerEvent[]>([]);
@@ -21,6 +24,11 @@
   let alerts = $derived(buildOrderAlerts(orders, events, checkedAt));
   // US-CT-03: low-stock alerts per SKU, from the warehouse's low_stock and goods_received events
   let stockAlerts = $derived(buildStockAlerts(events));
+
+  let sortedAlerts = $derived([
+    ...stockAlerts.map(a => ({...a,reference:a.sku,customer_type:null})),
+    ...alerts.map(a => ({...a,reference:a.order_number,customer_type:orders.find(o=>o.order_number===a.order_number)?.customer_type??null}))
+  ].sort(comparePriority));
 
   async function refresh() {
     if (refreshing) return;
@@ -59,31 +67,14 @@
     <div class="alerts-box" aria-labelledby="alert-heading">
       <h2 id="alert-heading">Open alerts ({alerts.length + stockAlerts.length})</h2>
       <ul>
-        {#each stockAlerts as alert (`stock:${alert.sku}`)}
-          <li>
-            <strong>{alert.sku}</strong>
-            <dl>
-              <dt>Issue</dt><dd>{alert.issue}</dd>
-              <dt>Urgency</dt><dd>{alert.urgency}</dd>
-              <dt>Responsible party</dt><dd>{alert.responsible_party}</dd>
-              <dt>Suggested next action</dt><dd>{alert.next_action}</dd>
-            </dl>
-          </li>
-        {/each}
-        {#each alerts as alert (`${alert.order_number}:${alert.exception_type}`)}
-          <li>
-            <strong>{alert.order_number}</strong>
-            <dl>
-              <dt>Issue</dt><dd>{alert.issue}</dd>
-              <dt>Urgency</dt><dd>{alert.urgency}</dd>
-              <dt>Responsible party</dt><dd>{alert.responsible_party}</dd>
-              <dt>Suggested next action</dt><dd>{alert.next_action}</dd>
-            </dl>
-          </li>
+        {#each sortedAlerts as alert, i (`${alert.reference}:${i}`)}
+          <li><strong>{alert.reference}</strong><dl><dt>Issue</dt><dd>{alert.issue}</dd><dt>Urgency</dt><dd>{alert.urgency}</dd><dt>Responsible party</dt><dd>{alert.responsible_party}</dd><dt>Suggested next action</dt><dd>{alert.next_action}</dd></dl></li>
         {/each}
       </ul>
     </div>
   {/if}
+
+  <TaskList />
 
   <h2>Order overview</h2>
   {#if isLoading}
