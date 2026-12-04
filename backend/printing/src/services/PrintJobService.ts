@@ -2,9 +2,22 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { toPrintNumber } from '../lib/printNumber.js';
-import { bookShipment, sendPrintedEvent, sendPrintStartedEvent } from './partnerClients.js';
+import { STATUSES_A_BREAKDOWN_CAN_AFFECT } from '../types/index.js';
+import {
+  bookShipment,
+  sendPrintBreakdownEvent,
+  sendPrintedEvent,
+  sendPrintStartedEvent,
+} from './partnerClients.js';
 
 type PrintJobRow = Awaited<ReturnType<typeof prisma.printJob.findUniqueOrThrow>>;
+
+// The result of reporting a machine breakdown, so the page can show what happened
+export interface BreakdownResult {
+  printJobs: PrintJobRow[];
+  controlTowerNotified: boolean;
+  controlTowerError?: string;
+}
 
 // The result of an action that also tells the control tower, so the page can show what happened
 export interface MarkPrintedResult {
@@ -79,6 +92,49 @@ export class PrintJobService {
       data: { status: 'ready_to_print' },
     });
     return result.count;
+  }
+
+  // US-PR-07: the machine broke down. The chosen jobs get status machine_breakdown and the expected repair time,
+  // and the control tower is told, so it can mark the affected orders.
+  async reportBreakdown(printJobIds: number[], expectedRepairAt: Date, now = new Date()): Promise<BreakdownResult> {
+    // The repair time must be in the future, otherwise the breakdown is already over
+    if (expectedRepairAt <= now) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'The expected repair time must be in the future');
+    }
+
+    const jobs = await prisma.printJob.findMany({ where: { id: { in: printJobIds } }, orderBy: { id: 'asc' } });
+
+    const foundIds = jobs.map((job) => job.id);
+    const missingIds = printJobIds.filter((id) => !foundIds.includes(id));
+    if (missingIds.length > 0) {
+      throw new AppError(404, 'NOT_FOUND', `Print job(s) ${missingIds.join(', ')} do not exist`);
+    }
+
+    // Only jobs that are not printed yet (and not already broken) can be affected
+    const notAffectable = jobs.filter((job) => !STATUSES_A_BREAKDOWN_CAN_AFFECT.includes(job.status));
+    if (notAffectable.length > 0) {
+      const list = notAffectable.map((job) => `${job.printNumber} (${job.status})`).join(', ');
+      throw new AppError(409, 'INVALID_STATUS', `These print jobs cannot be affected by a breakdown: ${list}`);
+    }
+
+    // All jobs change together, or none. Each job remembers its status, so the repair can put it back.
+    const brokenJobs = await prisma.$transaction(
+      jobs.map((job) =>
+        prisma.printJob.update({
+          where: { id: job.id },
+          data: { status: 'machine_breakdown', statusBeforeBreakdown: job.status, expectedRepairAt },
+        }),
+      ),
+    );
+
+    // If the control tower is down, the breakdown is still saved; the page shows a warning
+    try {
+      await sendPrintBreakdownEvent(brokenJobs, expectedRepairAt);
+      return { printJobs: brokenJobs, controlTowerNotified: true };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'unknown error';
+      return { printJobs: brokenJobs, controlTowerNotified: false, controlTowerError: reason };
+    }
   }
 
   // "Start printing" button: ready_to_print -> started, and tell the control tower (US-PR-05)

@@ -80,6 +80,23 @@ export async function sendPrintStartedEvent(job: { id: number; orderNumber: stri
   });
 }
 
+// Event "print_breakdown" to the control tower (contracts.md, section 6, US-PR-07).
+// The control tower marks every affected order with the exception print_breakdown.
+// affected_print_job_ids is extra: the story asks for the print job ids too.
+export async function sendPrintBreakdownEvent(
+  jobs: { id: number; orderNumber: string }[],
+  expectedRepairAt: Date,
+): Promise<void> {
+  // One order can have several affected jobs; the control tower needs each order number only once
+  const affectedOrderNumbers = [...new Set(jobs.map((job) => job.orderNumber))];
+
+  await postMessage(`${getControlTowerUrl()}/events`, 'print_breakdown', {
+    affected_order_numbers: affectedOrderNumbers,
+    affected_print_job_ids: jobs.map((job) => job.id),
+    expected_repair_at: expectedRepairAt.toISOString(),
+  });
+}
+
 // Event "printed" to the control tower (contracts.md, section 6): sets the order to printed_ready
 export async function sendPrintedEvent(job: PrintJobForShipping): Promise<void> {
   await postMessage(`${getControlTowerUrl()}/events`, 'printed', {

@@ -53,6 +53,14 @@ const blanksReadySchema = z.object({
   data: z.object({ order_number: orderNumberSchema }),
 });
 
+// US-PR-07: the affected print jobs and the expected repair time, chosen on the printing page
+const breakdownSchema = z.object({
+  data: z.object({
+    print_job_ids: z.array(z.number().int().positive()).min(1, 'Choose at least one affected print job'),
+    expected_repair_at: z.string().datetime({ offset: true, message: 'expected_repair_at must be a time like 2026-12-04T14:00:00Z' }),
+  }),
+});
+
 // Turns a database row into the JSON fields from contracts.md (snake_case, ISO dates)
 function toPrintJobSummary(job: {
   id: number;
@@ -62,6 +70,7 @@ function toPrintJobSummary(job: {
   sku: string;
   status: string;
   shipmentId: string | null;
+  expectedRepairAt: Date | null;
   updatedAt: Date;
 }): PrintJobSummary {
   return {
@@ -72,6 +81,7 @@ function toPrintJobSummary(job: {
     sku: job.sku,
     status: job.status,
     shipment_id: job.shipmentId,
+    expected_repair_at: job.expectedRepairAt ? job.expectedRepairAt.toISOString() : null,
     updated_at: job.updatedAt.toISOString(),
   };
 }
@@ -125,6 +135,26 @@ printJobsRouter.post('/blanks-ready', asyncHandler(async (req, res) => {
   res.json({
     meta: createMeta('blanks_ready_received'),
     data: { order_number: data.order_number, ready_to_print: updatedCount },
+  });
+}));
+
+// POST /api/print-jobs/breakdown – "Report machine breakdown" (US-PR-07), our own frontend endpoint
+printJobsRouter.post('/breakdown', asyncHandler(async (req, res) => {
+  const { data } = breakdownSchema.parse(req.body);
+  // The same job chosen twice counts once
+  const printJobIds = [...new Set(data.print_job_ids)];
+
+  const result = await printJobService.reportBreakdown(printJobIds, new Date(data.expected_repair_at));
+
+  res.json({
+    meta: createMeta('print_breakdown_reported'),
+    data: {
+      print_jobs: result.printJobs.map(toPrintJobSummary),
+      control_tower_notified: result.controlTowerNotified,
+      warning: result.controlTowerNotified
+        ? null
+        : `Breakdown saved, but the control tower was not told: ${result.controlTowerError}`,
+    },
   });
 }));
 
