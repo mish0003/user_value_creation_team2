@@ -541,47 +541,63 @@
 									</div>
 
 									<div class="detail-grid">
-										<div>
-											<p><strong>Order:</strong> {selectedShipment.order_number}</p>
-											<p><strong>Status:</strong> {formatLabel(selectedShipment.status)}</p>
-											<p><strong>Route:</strong> {formatLabel(selectedShipment.leg)}</p>
-											<p><strong>Product:</strong> {selectedShipment.product_type} ({selectedShipment.size}), {selectedShipment.weight_kg} kg</p>
+										<div class="detail-left">
+											<div>
+												<p><strong>Order:</strong> {selectedShipment.order_number}</p>
+												<p><strong>Product:</strong> {selectedShipment.product_type} ({selectedShipment.size}), {selectedShipment.weight_kg} kg</p>
+												<p><strong>Status:</strong> {formatLabel(selectedShipment.status)}</p>
+											</div>
+
+											<div class="detail-history">
+												<h3>Event history</h3>
+												{#if selectedShipment.logs.length === 0}
+													<p>No events logged yet.</p>
+												{:else}
+													<ul class="log-list">
+														{#each selectedShipment.logs as log}
+															<li>
+																<strong>{formatLabel(log.event_type)}</strong> — {formatDate(log.created_at)}
+																{#if log.reason} ({formatLabel(log.reason)}){/if}
+																{#if log.next_attempt_date} — next attempt: {log.next_attempt_date}{/if}
+															</li>
+														{/each}
+													</ul>
+												{/if}
+											</div>
 										</div>
-										<div>
-											<p><strong>Pickup:</strong> {formatAddress(selectedShipment.pickup_address)}</p>
-											<p><strong>Delivery:</strong> {formatAddress(selectedShipment.delivery_address)}</p>
-											<p><strong>ETA:</strong> {formatDate(selectedShipment.eta)}</p>
-											<p class="eta-edit">
-												<input
-													type="datetime-local"
-													aria-label="Update ETA"
-													bind:value={editEtaValue}
-												/>
-												<button
-													disabled={busyId === selectedShipment.shipment_id || !editEtaValue}
-													onclick={() => selectedShipment && saveEta(selectedShipment.shipment_id)}
-												>
-													Update ETA
-												</button>
-											</p>
-											<p><strong>Delivered at:</strong> {formatDate(selectedShipment.delivered_at)}</p>
+
+										<div class="detail-right">
+											<div class="detail-group">
+												<p><strong>Route:</strong> {formatLabel(selectedShipment.leg)}</p>
+											</div>
+
+											<div class="detail-group">
+												<p><strong>Pickup:</strong> {formatAddress(selectedShipment.pickup_address)}</p>
+												<p><strong>Delivery:</strong> {formatAddress(selectedShipment.delivery_address)}</p>
+											</div>
+
+											<div class="detail-group">
+												<p><strong>ETA:</strong> {formatDate(selectedShipment.eta)}</p>
+												<p class="eta-edit">
+													<input
+														type="datetime-local"
+														aria-label="Update ETA"
+														bind:value={editEtaValue}
+													/>
+													<button
+														disabled={busyId === selectedShipment.shipment_id || !editEtaValue}
+														onclick={() => selectedShipment && saveEta(selectedShipment.shipment_id)}
+													>
+														Update ETA
+													</button>
+												</p>
+											</div>
+
+											<div class="detail-group">
+												<p><strong>Delivered at:</strong> {formatDate(selectedShipment.delivered_at)}</p>
+											</div>
 										</div>
 									</div>
-
-									<h3>Event history</h3>
-									{#if selectedShipment.logs.length === 0}
-										<p>No events logged yet.</p>
-									{:else}
-										<ul class="log-list">
-											{#each selectedShipment.logs as log}
-												<li>
-													<strong>{formatLabel(log.event_type)}</strong> — {formatDate(log.created_at)}
-													{#if log.reason} ({formatLabel(log.reason)}){/if}
-													{#if log.next_attempt_date} — next attempt: {log.next_attempt_date}{/if}
-												</li>
-											{/each}
-										</ul>
-									{/if}
 								</div>
 							</td>
 						</tr>
@@ -781,11 +797,32 @@
 	.detail-grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-		gap: 0.5rem 1.5rem;
+		gap: 1rem 2rem;
+		align-items: start;
 	}
 
 	.detail-grid p {
 		margin: 0.25rem 0;
+	}
+
+	.detail-left {
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
+	}
+
+	.detail-history h3 {
+		margin: 0 0 0.4rem;
+	}
+
+	.detail-right {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
+	.detail-group p {
+		margin: 0.2rem 0;
 	}
 
 	.eta-edit {
