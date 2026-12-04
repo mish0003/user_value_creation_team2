@@ -12,6 +12,10 @@ const reportShortageSchema = z.object({
   reason: z.string().min(1).optional(),
 });
 
+const endShortageSchema = z.object({
+  capacity_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+});
+
 // GET /api/capacity/shortages - list currently open capacity shortages
 capacityRouter.get('/shortages', asyncHandler(async (_req, res) => {
   const shortages = await shipmentService.getActiveShortages();
@@ -64,6 +68,48 @@ capacityRouter.post('/shortage', asyncHandler(async (req, res) => {
       warning: ctResult.sent
         ? null
         : `Shortage recorded, but control tower was not reached: ${ctResult.error}`,
+    },
+  });
+}));
+
+// POST /api/capacity/shortage/end - demo trigger to end an active capacity shortage (US-LSP-18)
+capacityRouter.post('/shortage/end', asyncHandler(async (req, res) => {
+  const body = endShortageSchema.parse(req.body);
+  const affected = await shipmentService.endCapacityShortage(body.capacity_date);
+
+  if (affected.length === 0) {
+    res.status(404).json({
+      meta: createMeta('error'),
+      error: {
+        code: 'NOT_FOUND',
+        message: `No active capacity shortage found for ${body.capacity_date}`,
+      },
+    });
+    return;
+  }
+
+  const affectedOrderNumbers = [...new Set(affected.map((s) => s.orderNumber))];
+  const affectedShipmentIds = affected.map((s) => s.shipmentId);
+
+  const ctResult = await sendControlTowerEvent('capacity_shortage_ended', {
+    capacity_date: body.capacity_date,
+    affected_order_numbers: affectedOrderNumbers,
+    affected_shipment_ids: affectedShipmentIds,
+  });
+
+  res.json({
+    meta: createMeta('capacity_shortage_ended'),
+    data: {
+      capacity_date: body.capacity_date,
+      affected_shipments: affected.map((s) => ({
+        shipment_id: s.shipmentId,
+        order_number: s.orderNumber,
+        status: s.status,
+      })),
+      control_tower_notified: ctResult.sent,
+      warning: ctResult.sent
+        ? null
+        : `Shortage ended, but control tower was not reached: ${ctResult.error}`,
     },
   });
 }));

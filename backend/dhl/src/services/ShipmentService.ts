@@ -179,4 +179,40 @@ export class ShipmentService {
 
     return affected;
   }
+
+  async endCapacityShortage(capacityDate: string) {
+    const openLogs = await prisma.shipmentLog.findMany({
+      where: {
+        eventType: 'capacity_shortage',
+        resolved: false,
+        shipment: { capacityDate },
+      },
+      include: { shipment: true },
+    });
+
+    if (openLogs.length === 0) {
+      return [];
+    }
+
+    await prisma.shipmentLog.updateMany({
+      where: { id: { in: openLogs.map((log) => log.id) } },
+      data: { resolved: true },
+    });
+
+    const uniqueShipments = new Map(openLogs.map((log) => [log.shipment.id, log.shipment]));
+    const affected = Array.from(uniqueShipments.values());
+
+    for (const shipment of affected) {
+      await prisma.shipmentLog.create({
+        data: {
+          shipmentId: shipment.id,
+          messageId: randomUUID(),
+          eventType: 'capacity_shortage_ended',
+          resolved: true,
+        },
+      });
+    }
+
+    return affected;
+  }
 }

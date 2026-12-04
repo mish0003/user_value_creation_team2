@@ -2,16 +2,17 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-const { getActiveShortages, reportCapacityShortage } = vi.hoisted(() => ({
+const { getActiveShortages, reportCapacityShortage, endCapacityShortage } = vi.hoisted(() => ({
   getActiveShortages: vi.fn(),
   reportCapacityShortage: vi.fn(),
+  endCapacityShortage: vi.fn(),
 }));
 const { sendControlTowerEvent } = vi.hoisted(() => ({
   sendControlTowerEvent: vi.fn(),
 }));
 
 vi.mock('../src/services/index.js', () => ({
-  shipmentService: { getActiveShortages, reportCapacityShortage },
+  shipmentService: { getActiveShortages, reportCapacityShortage, endCapacityShortage },
 }));
 vi.mock('../src/lib/controlTower.js', () => ({
   sendControlTowerEvent,
@@ -35,6 +36,7 @@ afterAll(() => {
 beforeEach(() => {
   getActiveShortages.mockReset();
   reportCapacityShortage.mockReset();
+  endCapacityShortage.mockReset();
   sendControlTowerEvent.mockReset();
 });
 
@@ -107,6 +109,61 @@ describe('POST /api/capacity/shortage', () => {
     reportCapacityShortage.mockResolvedValue([]);
 
     const res = await fetch(`${baseUrl}/api/capacity/shortage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ capacity_date: '2026-12-20' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(404);
+    expect(body.error.code).toBe('NOT_FOUND');
+    expect(sendControlTowerEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/capacity/shortage/end', () => {
+  it('ends an active capacity shortage and notifies the control tower', async () => {
+    endCapacityShortage.mockResolvedValue([
+      { shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked' },
+      { shipmentId: 'SHP-000302', orderNumber: 'ORD-2026-000102', status: 'in_transit' },
+    ]);
+    sendControlTowerEvent.mockResolvedValue({ sent: true });
+
+    const res = await fetch(`${baseUrl}/api/capacity/shortage/end`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ capacity_date: '2026-11-28' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.meta.message_type).toBe('capacity_shortage_ended');
+    expect(body.data.affected_shipments).toHaveLength(2);
+    expect(body.data.control_tower_notified).toBe(true);
+    expect(sendControlTowerEvent).toHaveBeenCalledWith('capacity_shortage_ended', {
+      capacity_date: '2026-11-28',
+      affected_order_numbers: ['ORD-2026-000101', 'ORD-2026-000102'],
+      affected_shipment_ids: ['SHP-000301', 'SHP-000302'],
+    });
+  });
+
+  it('returns 400 VALIDATION_ERROR when capacity_date has wrong format', async () => {
+    const res = await fetch(`${baseUrl}/api/capacity/shortage/end`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ capacity_date: 'invalid' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+    expect(endCapacityShortage).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when no active shortage exists for that date', async () => {
+    endCapacityShortage.mockResolvedValue([]);
+
+    const res = await fetch(`${baseUrl}/api/capacity/shortage/end`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ capacity_date: '2026-12-20' }),

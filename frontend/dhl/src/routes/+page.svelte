@@ -220,6 +220,35 @@
 		}
 	}
 
+	async function endShortage(date: string) {
+		reportingShortage = true;
+		feedback = '';
+		warning = '';
+		errorMessage = '';
+
+		try {
+			const body = await api('/dhl/api/capacity/shortage/end', {
+				method: 'POST',
+				body: JSON.stringify({ capacity_date: date }),
+			});
+
+			await loadShortages();
+			if (selectedShipment) {
+				await openDetail(selectedShipment.shipment_id);
+			}
+
+			if (body.data.warning) {
+				warning = body.data.warning;
+			} else {
+				feedback = `Capacity shortage ended for ${date}.`;
+			}
+		} catch (error) {
+			errorMessage = error instanceof Error ? error.message : 'Could not end capacity shortage';
+		} finally {
+			reportingShortage = false;
+		}
+	}
+
 	onMount(() => {
 		loadShipments();
 		loadShortages();
@@ -413,6 +442,12 @@
 						<strong>{shortage.capacity_date}</strong> — {shortage.reason}
 						(affected:
 						{shortage.affected_shipments.map((s) => `${s.shipment_id} / ${s.order_number}`).join(', ')})
+						<button
+							disabled={reportingShortage}
+							onclick={() => endShortage(shortage.capacity_date)}
+						>
+							End shortage
+						</button>
 					</li>
 				{/each}
 			</ul>
