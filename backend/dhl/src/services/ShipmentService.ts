@@ -14,6 +14,7 @@ export interface CreateBookingInput {
 export interface UpdateStatusInput {
   status: Exclude<ShipmentStatus, 'booked'>;
   eta?: Date;
+  timestamp?: Date;
   reason?: FailedDeliveryReason;
   nextAttemptDate?: string;
 }
@@ -74,21 +75,27 @@ export class ShipmentService {
     if (!existing) return null;
 
     const now = new Date();
+    const eventTime = input.timestamp ?? now;
     const eventType = input.status === 'failed_delivery' ? 'delivery_failed' : input.status;
 
     return prisma.shipment.update({
       where: { shipmentId },
       data: {
         status: input.status,
-        deliveredAt: input.status === 'delivered' ? now : existing.deliveredAt,
-        eta: input.eta ?? existing.eta ?? new Date(now.getTime() + 24 * 60 * 60 * 1000),
+        deliveredAt: input.status === 'delivered' ? eventTime : existing.deliveredAt,
+        eta:
+          input.eta ??
+          (input.status === 'in_transit'
+            ? eventTime
+            : existing.eta ?? new Date(now.getTime() + 24 * 60 * 60 * 1000)),
         logs: {
           create: {
             messageId: randomUUID(),
             eventType,
-            reason: input.reason ?? null,
+            reason: input.status === 'unknown' ? 'package_lost' : (input.reason ?? null),
             nextAttemptDate: input.nextAttemptDate ?? null,
-            resolved: input.status !== 'failed_delivery',
+            resolved: input.status !== 'failed_delivery' && input.status !== 'unknown',
+            createdAt: eventTime,
           },
         },
       },

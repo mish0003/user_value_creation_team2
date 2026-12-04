@@ -197,6 +197,7 @@ describe('POST /api/shipments/:shipmentId/status', () => {
     expect(updateStatus).toHaveBeenCalledWith('SHP-000312', {
       status: 'in_transit',
       eta: customEta,
+      timestamp: undefined,
       reason: undefined,
       nextAttemptDate: undefined,
     });
@@ -250,6 +251,26 @@ describe('POST /api/shipments/:shipmentId/status', () => {
       shipment_id: 'SHP-000312',
       reason: 'incorrect_address',
       next_attempt_date: '2026-12-02',
+    });
+  });
+
+  it('updates status to unknown when package is lost and notifies control tower', async () => {
+    updateStatus.mockResolvedValue({ ...sampleShipment, status: 'unknown' });
+    sendControlTowerEvent.mockResolvedValue({ sent: true });
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'unknown' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.shipment.status).toBe('unknown');
+    expect(sendControlTowerEvent).toHaveBeenCalledWith('shipment_unknown', {
+      order_number: 'ORD-2026-000123',
+      shipment_id: 'SHP-000312',
+      reason: 'package_lost',
     });
   });
 

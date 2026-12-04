@@ -57,9 +57,11 @@
 	let feedback = $state('');
 	let warning = $state('');
 	let busyId = $state('');
-	let failedReasons = $state<Record<string, string>>({});
+	let issueTypes = $state<Record<string, string>>({});
 	let nextAttemptDates = $state<Record<string, string>>({});
-	let transitEtas = $state<Record<string, string>>({});
+	let rowShortageDates = $state<Record<string, string>>({});
+	let openDatePicker = $state<{ shipmentId: string; status: 'picked_up' | 'in_transit' | 'delivered' } | null>(null);
+	let customDateValue = $state('');
 	let editEtaValue = $state('');
 
 	function defaultTomorrowDate(): string {
@@ -72,6 +74,15 @@
 		const d = new Date(iso);
 		const pad = (n: number) => String(n).padStart(2, '0');
 		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+	}
+
+	function toggleDatePicker(shipmentId: string, status: 'picked_up' | 'in_transit' | 'delivered') {
+		if (openDatePicker?.shipmentId === shipmentId && openDatePicker?.status === status) {
+			openDatePicker = null;
+			return;
+		}
+		openDatePicker = { shipmentId, status };
+		customDateValue = toLocalDateTimeInput(new Date().toISOString());
 	}
 
 	function formatDate(iso: string | null): string {
@@ -139,7 +150,7 @@
 		}
 	}
 
-	async function setStatus(shipmentId: string, status: string) {
+	async function setStatus(shipmentId: string, status: string, customIso?: string) {
 		busyId = shipmentId;
 		feedback = '';
 		warning = '';
@@ -147,11 +158,16 @@
 
 		try {
 			const payload: Record<string, string> = { status };
-			if (status === 'in_transit' && transitEtas[shipmentId]) {
-				payload.eta = new Date(transitEtas[shipmentId]).toISOString();
-			}
-			if (status === 'failed_delivery') {
-				payload.reason = failedReasons[shipmentId] || 'customer_not_home';
+			const chosenTime = customIso || new Date().toISOString();
+
+			if (status === 'in_transit') {
+				payload.eta = chosenTime;
+				payload.timestamp = chosenTime;
+			} else if (status === 'picked_up' || status === 'delivered') {
+				payload.timestamp = chosenTime;
+			} else if (status === 'failed_delivery') {
+				const selected = issueTypes[shipmentId] || 'customer_not_home';
+				payload.reason = selected === 'incorrect_address' ? 'incorrect_address' : 'customer_not_home';
 				payload.next_attempt_date = nextAttemptDates[shipmentId] || defaultTomorrowDate();
 			}
 
@@ -160,6 +176,7 @@
 				body: JSON.stringify(payload),
 			});
 
+			openDatePicker = null;
 			const updated: Shipment = body.data.shipment;
 			shipments = shipments.map((s) => (s.shipment_id === shipmentId ? updated : s));
 			if (selectedShipment?.shipment_id === shipmentId) {
@@ -187,8 +204,9 @@
 		}
 	}
 
-	async function reportShortage() {
-		if (!shortageDate) return;
+	async function reportShortage(dateOverride?: string) {
+		const targetDate = dateOverride || shortageDate;
+		if (!targetDate) return;
 		reportingShortage = true;
 		feedback = '';
 		warning = '';
@@ -198,7 +216,7 @@
 			const body = await api('/dhl/api/capacity/shortage', {
 				method: 'POST',
 				body: JSON.stringify({
-					capacity_date: shortageDate,
+					capacity_date: targetDate,
 					reason: shortageReason.trim() || 'Vans available, no drivers',
 				}),
 			});
@@ -211,12 +229,23 @@
 			if (body.data.warning) {
 				warning = body.data.warning;
 			} else {
-				feedback = `Capacity shortage reported for ${shortageDate} (${body.data.affected_shipments.length} shipment(s) affected).`;
+				feedback = `Capacity shortage reported for ${targetDate} (${body.data.affected_shipments.length} shipment(s) affected).`;
 			}
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : 'Could not report capacity shortage';
 		} finally {
 			reportingShortage = false;
+		}
+	}
+
+	async function submitIssue(shipmentId: string) {
+		const issue = issueTypes[shipmentId] || 'customer_not_home';
+		if (issue === 'unknown') {
+			await setStatus(shipmentId, 'unknown');
+		} else if (issue === 'capacity_shortage') {
+			await reportShortage(rowShortageDates[shipmentId] || shortageDate);
+		} else {
+			await setStatus(shipmentId, 'failed_delivery');
 		}
 	}
 
@@ -291,6 +320,7 @@
 			</thead>
 			<tbody>
 				{#each shipments as shipment (shipment.shipment_id)}
+					{@const selectedIssue = issueTypes[shipment.shipment_id] || 'customer_not_home'}
 					<tr>
 						<td>
 							<button class="link-btn" onclick={() => openDetail(shipment.shipment_id)}>
@@ -302,54 +332,127 @@
 						<td>{formatDate(shipment.eta)}</td>
 						<td>{formatDate(shipment.updated_at)}</td>
 						<td class="actions">
-							<button
-								disabled={busyId === shipment.shipment_id}
-								onclick={() => setStatus(shipment.shipment_id, 'picked_up')}
-							>
-								Picked up
-							</button>
-							<span class="action-group">
-								<input
-									type="datetime-local"
-									aria-label="Expected delivery time"
-									value={transitEtas[shipment.shipment_id] || ''}
-									onchange={(e) => (transitEtas[shipment.shipment_id] = e.currentTarget.value)}
-								/>
-								<button
-									disabled={busyId === shipment.shipment_id}
-									onclick={() => setStatus(shipment.shipment_id, 'in_transit')}
-								>
-									In transit
-								</button>
-							</span>
-							<button
-								disabled={busyId === shipment.shipment_id}
-								onclick={() => setStatus(shipment.shipment_id, 'delivered')}
-							>
-								Delivered
-							</button>
-							<span class="action-group">
+							<div class="status-buttons">
+								<span class="split-btn">
+									<button
+										disabled={busyId === shipment.shipment_id}
+										onclick={() => setStatus(shipment.shipment_id, 'picked_up')}
+									>
+										Picked up
+									</button>
+									<button
+										class="arrow-btn"
+										title="Pick a custom date/time for Picked up"
+										disabled={busyId === shipment.shipment_id}
+										onclick={() => toggleDatePicker(shipment.shipment_id, 'picked_up')}
+									>
+										▾
+									</button>
+								</span>
+
+								<span class="split-btn">
+									<button
+										disabled={busyId === shipment.shipment_id}
+										onclick={() => setStatus(shipment.shipment_id, 'in_transit')}
+									>
+										In transit
+									</button>
+									<button
+										class="arrow-btn"
+										title="Pick a custom ETA date/time for In transit"
+										disabled={busyId === shipment.shipment_id}
+										onclick={() => toggleDatePicker(shipment.shipment_id, 'in_transit')}
+									>
+										▾
+									</button>
+								</span>
+
+								<span class="split-btn">
+									<button
+										disabled={busyId === shipment.shipment_id}
+										onclick={() => setStatus(shipment.shipment_id, 'delivered')}
+									>
+										Delivered
+									</button>
+									<button
+										class="arrow-btn"
+										title="Pick a custom date/time for Delivered"
+										disabled={busyId === shipment.shipment_id}
+										onclick={() => toggleDatePicker(shipment.shipment_id, 'delivered')}
+									>
+										▾
+									</button>
+								</span>
+							</div>
+
+							{#if openDatePicker?.shipmentId === shipment.shipment_id}
+								<div class="custom-date-box">
+									<span>Custom time ({openDatePicker.status.replace('_', ' ')}):</span>
+									<input type="datetime-local" bind:value={customDateValue} />
+									<button
+										disabled={busyId === shipment.shipment_id || !customDateValue}
+										onclick={() =>
+											openDatePicker &&
+											setStatus(
+												shipment.shipment_id,
+												openDatePicker.status,
+												new Date(customDateValue).toISOString(),
+											)}
+									>
+										Apply
+									</button>
+									<button onclick={() => (openDatePicker = null)}>Cancel</button>
+								</div>
+							{/if}
+
+							<div class="fail-box">
 								<select
-									value={failedReasons[shipment.shipment_id] || 'customer_not_home'}
-									onchange={(e) => (failedReasons[shipment.shipment_id] = e.currentTarget.value)}
+									aria-label="Issue type"
+									value={selectedIssue}
+									onchange={(e) => (issueTypes[shipment.shipment_id] = e.currentTarget.value)}
 								>
-									<option value="customer_not_home">Not home</option>
-									<option value="incorrect_address">Wrong address</option>
+									<option value="customer_not_home">Failed delivery: Not home</option>
+									<option value="incorrect_address">Failed delivery: Wrong address</option>
+									<option value="unknown">Unknown status (package lost)</option>
+									<option value="capacity_shortage">Capacity shortage</option>
 								</select>
-								<input
-									type="date"
-									aria-label="Next attempt date"
-									value={nextAttemptDates[shipment.shipment_id] || defaultTomorrowDate()}
-									onchange={(e) => (nextAttemptDates[shipment.shipment_id] = e.currentTarget.value)}
-								/>
+
+								{#if selectedIssue === 'customer_not_home' || selectedIssue === 'incorrect_address'}
+									<label class="fail-date-label">
+										New date:
+										<input
+											type="date"
+											aria-label="New date for next delivery attempt"
+											value={nextAttemptDates[shipment.shipment_id] || defaultTomorrowDate()}
+											onchange={(e) => (nextAttemptDates[shipment.shipment_id] = e.currentTarget.value)}
+										/>
+									</label>
+								{:else if selectedIssue === 'capacity_shortage'}
+									<label class="fail-date-label">
+										Date:
+										<input
+											type="date"
+											aria-label="Capacity shortage date"
+											value={rowShortageDates[shipment.shipment_id] || shortageDate}
+											onchange={(e) => (rowShortageDates[shipment.shipment_id] = e.currentTarget.value)}
+										/>
+									</label>
+								{/if}
+
 								<button
-									class="danger"
-									disabled={busyId === shipment.shipment_id}
-									onclick={() => setStatus(shipment.shipment_id, 'failed_delivery')}
+									class="fail-submit"
+									disabled={busyId === shipment.shipment_id || reportingShortage}
+									onclick={() => submitIssue(shipment.shipment_id)}
 								>
-									Failed delivery
+									{#if selectedIssue === 'unknown'}
+										Mark unknown
+									{:else if selectedIssue === 'capacity_shortage'}
+										Report shortage
+									{:else}
+										Failed delivery
+									{/if}
 								</button>
-							</span>
+							</div>
 						</td>
 					</tr>
 				{/each}
@@ -413,7 +516,7 @@
 	{/if}
 
 	<section class="shortage-card">
-		<h2>Capacity shortage (Demo)</h2>
+		<h2>Capacity shortage</h2>
 		<p>Report a driver or van shortage for a date to flag affected shipments and notify the control tower.</p>
 
 		<div class="shortage-form">
@@ -428,7 +531,7 @@
 			<button
 				class="danger"
 				disabled={reportingShortage || !shortageDate}
-				onclick={reportShortage}
+				onclick={() => reportShortage()}
 			>
 				Report capacity shortage
 			</button>
@@ -477,15 +580,76 @@
 
 	.actions {
 		display: flex;
+		flex-direction: column;
+		gap: 0.4rem;
+		align-items: flex-start;
+	}
+
+	.status-buttons {
+		display: flex;
 		flex-wrap: wrap;
-		gap: 0.35rem;
+		gap: 0.4rem;
 		align-items: center;
 	}
 
-	.action-group {
+	.split-btn {
 		display: inline-flex;
-		gap: 0.25rem;
+	}
+
+	.split-btn button:first-child {
+		border-top-right-radius: 0;
+		border-bottom-right-radius: 0;
+	}
+
+	.arrow-btn {
+		border-left: none;
+		padding: 0.25rem 0.4rem;
+		border-top-left-radius: 0;
+		border-bottom-left-radius: 0;
+		cursor: pointer;
+	}
+
+	.custom-date-box {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.35rem;
 		align-items: center;
+		padding: 0.35rem 0.5rem;
+		background: #f0f4ff;
+		border: 1px solid #b6c8f5;
+		border-radius: 4px;
+		font-size: 0.85rem;
+	}
+
+	.fail-box {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		align-items: center;
+		background: #b00020;
+		color: white;
+		padding: 0.35rem 0.55rem;
+		border-radius: 5px;
+		font-size: 0.85rem;
+	}
+
+	.fail-date-label {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		color: white;
+	}
+
+	button.fail-submit {
+		background: #e0e0e0;
+		color: #111;
+		border: 1px solid #888;
+		border-radius: 3px;
+		cursor: pointer;
+	}
+
+	button.fail-submit:hover {
+		background: #d0d0d0;
 	}
 
 	button,

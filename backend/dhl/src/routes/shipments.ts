@@ -18,8 +18,9 @@ const shipmentQuerySchema = z.object({
 
 const updateStatusSchema = z
   .object({
-    status: z.enum(['picked_up', 'in_transit', 'delivered', 'failed_delivery']),
+    status: z.enum(['picked_up', 'in_transit', 'delivered', 'failed_delivery', 'unknown']),
     eta: z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }).optional(),
+    timestamp: z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }).optional(),
     reason: z.enum(FAILED_DELIVERY_REASONS).optional(),
     next_attempt_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
   })
@@ -130,6 +131,7 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
   const shipment = await shipmentService.updateStatus(String(req.params.shipmentId), {
     status: body.status,
     eta: body.eta ? new Date(body.eta) : undefined,
+    timestamp: body.timestamp ? new Date(body.timestamp) : undefined,
     reason: body.reason,
     nextAttemptDate: body.next_attempt_date,
   });
@@ -156,6 +158,9 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
     eventType = 'delivery_failed';
     eventData.reason = body.reason;
     eventData.next_attempt_date = body.next_attempt_date || defaultNextAttemptDate();
+  } else if (body.status === 'unknown') {
+    eventType = 'shipment_unknown';
+    eventData.reason = 'package_lost';
   }
 
   const ctResult = await sendControlTowerEvent(eventType, eventData);

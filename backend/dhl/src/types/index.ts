@@ -4,6 +4,7 @@ export const SHIPMENT_STATUSES = [
   'in_transit',
   'delivered',
   'failed_delivery',
+  'unknown',
 ] as const;
 
 export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];

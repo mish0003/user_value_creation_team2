@@ -29,10 +29,11 @@ describe('isValidShipmentStatus', () => {
     expect(isValidShipmentStatus('in_transit')).toBe(true);
     expect(isValidShipmentStatus('delivered')).toBe(true);
     expect(isValidShipmentStatus('failed_delivery')).toBe(true);
+    expect(isValidShipmentStatus('unknown')).toBe(true);
   });
 
-  it('rejects unknown statuses', () => {
+  it('rejects invalid statuses', () => {
     expect(isValidShipmentStatus('LABEL_CREATED')).toBe(false);
-    expect(isValidShipmentStatus('unknown')).toBe(false);
+    expect(isValidShipmentStatus('invalid_status')).toBe(false);
   });
 });
