@@ -526,7 +526,6 @@
 													<strong>{log.event_type}</strong> — {formatDate(log.created_at)}
 													{#if log.reason} ({log.reason}){/if}
 													{#if log.next_attempt_date} — next attempt: {log.next_attempt_date}{/if}
-													{#if !log.resolved} <span class="open-tag">open</span>{/if}
 												</li>
 											{/each}
 										</ul>
@@ -727,15 +726,6 @@
 	.log-list {
 		padding-left: 1.25rem;
 		margin: 0.5rem 0 0;
-	}
-
-	.open-tag {
-		background: #b00020;
-		color: white;
-		font-size: 0.75rem;
-		padding: 0.1rem 0.4rem;
-		border-radius: 3px;
-		margin-left: 0.25rem;
 	}
 
 	.shortage-card {

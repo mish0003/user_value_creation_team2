@@ -26,7 +26,7 @@ capacityRouter.get('/shortages', asyncHandler(async (_req, res) => {
   });
 }));
 
-// POST /api/capacity/shortage - demo trigger for a capacity shortage on a date (US-LSP-14)
+// POST /api/capacity/shortage - report a capacity shortage on a date (US-LSP-14)
 capacityRouter.post('/shortage', asyncHandler(async (req, res) => {
   const body = reportShortageSchema.parse(req.body);
   const reason = body.reason ?? 'Vans available, no drivers';
@@ -72,7 +72,7 @@ capacityRouter.post('/shortage', asyncHandler(async (req, res) => {
   });
 }));
 
-// POST /api/capacity/shortage/end - demo trigger to end an active capacity shortage (US-LSP-18)
+// POST /api/capacity/shortage/end - end an active capacity shortage (US-LSP-18)
 capacityRouter.post('/shortage/end', asyncHandler(async (req, res) => {
   const body = endShortageSchema.parse(req.body);
   const affected = await shipmentService.endCapacityShortage(body.capacity_date);
