@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db, sendPoDispatched } = vi.hoisted(() => ({
   db: {
-    purchaseOrder: { findUnique: vi.fn(), update: vi.fn(), findMany: vi.fn() },
+    purchaseOrder: { findUnique: vi.fn(), update: vi.fn(), findMany: vi.fn(), create: vi.fn() },
     shipment: { create: vi.fn(), update: vi.fn() },
+    processedMessage: { findUnique: vi.fn(), create: vi.fn() },
+    setting: { findUnique: vi.fn() },
     $transaction: vi.fn(),
   },
   sendPoDispatched: vi.fn(),
@@ -33,6 +35,84 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.unstubAllEnvs();
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) => fn(db));
+});
+
+describe('PurchaseOrderService.receivePurchaseOrder (US-HK-02)', () => {
+  const RECEIVED_AT = new Date('2026-12-03T02:00:00Z');
+  const newPurchaseOrder = {
+    messageId: '7c1e4b2a-9d3f-4a8e-b6c5-2f1d0e9a8b7c',
+    source: 'warehouse',
+    poNumber: 'PO-2026-000047',
+    lines: [
+      { lineNumber: 1, sku: 'SKU02LW', quantity: 200 },
+      { lineNumber: 2, sku: 'SKU03MP', quantity: 50 },
+    ],
+  };
+
+  beforeEach(() => {
+    // Nothing was received before; create() gives back what it saved
+    db.processedMessage.findUnique.mockResolvedValue(null);
+    db.purchaseOrder.findUnique.mockResolvedValue(null);
+    db.purchaseOrder.create.mockImplementation(({ data }: { data: object }) => Promise.resolve({ id: 7, ...data }));
+  });
+
+  it('saves the order as received with its lines and the message_id, dispatch planned after the lead time from settings', async () => {
+    db.setting.findUnique.mockResolvedValue({ id: 1, leadTimeDays: 14 });
+
+    const saved = await service.receivePurchaseOrder(newPurchaseOrder, RECEIVED_AT);
+
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(db.processedMessage.create).toHaveBeenCalledWith({
+      data: { messageId: '7c1e4b2a-9d3f-4a8e-b6c5-2f1d0e9a8b7c', messageType: 'create_purchase_order', source: 'warehouse' },
+    });
+    expect(db.purchaseOrder.create).toHaveBeenCalledWith({
+      data: {
+        poNumber: 'PO-2026-000047',
+        status: 'received',
+        receivedAt: RECEIVED_AT,
+        plannedDispatchDate: '2026-12-17',
+        lines: { create: newPurchaseOrder.lines },
+      },
+    });
+    expect(saved).toMatchObject({ poNumber: 'PO-2026-000047', status: 'received', plannedDispatchDate: '2026-12-17' });
+  });
+
+  it('plans 21 days (3 weeks) when settings has no lead time yet', async () => {
+    db.setting.findUnique.mockResolvedValue(null);
+    const saved = await service.receivePurchaseOrder(newPurchaseOrder, RECEIVED_AT);
+    expect(saved.plannedDispatchDate).toBe('2026-12-24');
+  });
+
+  it('returns 409 DUPLICATE when the message_id was already processed, and saves nothing', async () => {
+    db.processedMessage.findUnique.mockResolvedValue({ messageId: newPurchaseOrder.messageId });
+
+    await expect(service.receivePurchaseOrder(newPurchaseOrder, RECEIVED_AT)).rejects.toMatchObject({
+      status: 409, code: 'DUPLICATE', details: [{ po_number: 'PO-2026-000047' }],
+    });
+    expect(db.purchaseOrder.create).not.toHaveBeenCalled();
+    expect(db.processedMessage.create).not.toHaveBeenCalled();
+  });
+
+  it('returns 409 DUPLICATE when the po_number was already received with another message_id', async () => {
+    db.purchaseOrder.findUnique.mockResolvedValue({ id: 3, poNumber: 'PO-2026-000047' });
+
+    await expect(service.receivePurchaseOrder(newPurchaseOrder, RECEIVED_AT)).rejects.toMatchObject({
+      status: 409, code: 'DUPLICATE', message: 'Purchase order PO-2026-000047 was already received',
+    });
+    expect(db.purchaseOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('returns 409 DUPLICATE when two copies arrive at once and the database stops the second one', async () => {
+    db.setting.findUnique.mockResolvedValue(null);
+    db.purchaseOrder.create.mockRejectedValue(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
+
+    await expect(service.receivePurchaseOrder(newPurchaseOrder, RECEIVED_AT)).rejects.toMatchObject({ status: 409, code: 'DUPLICATE' });
+  });
+
+  it('passes other database errors on, so the route answers 500 (E3)', async () => {
+    db.setting.findUnique.mockRejectedValue(new Error('database is locked'));
+    await expect(service.receivePurchaseOrder(newPurchaseOrder, RECEIVED_AT)).rejects.toThrow('database is locked');
+  });
 });
 
 describe('PurchaseOrderService.dispatch', () => {

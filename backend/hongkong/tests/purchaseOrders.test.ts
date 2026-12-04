@@ -3,14 +3,15 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 // Replace the database service with fakes, so the tests need no SQLite file
-const { getPurchaseOrders, getPurchaseOrder, dispatch, resendDispatchNotice } = vi.hoisted(() => ({
+const { getPurchaseOrders, getPurchaseOrder, receivePurchaseOrder, dispatch, resendDispatchNotice } = vi.hoisted(() => ({
   getPurchaseOrders: vi.fn(),
   getPurchaseOrder: vi.fn(),
+  receivePurchaseOrder: vi.fn(),
   dispatch: vi.fn(),
   resendDispatchNotice: vi.fn(),
 }));
 vi.mock('../src/services/index.js', () => ({
-  purchaseOrderService: { getPurchaseOrders, getPurchaseOrder, dispatch, resendDispatchNotice },
+  purchaseOrderService: { getPurchaseOrders, getPurchaseOrder, receivePurchaseOrder, dispatch, resendDispatchNotice },
 }));
 import { AppError } from '../src/lib/errors.js';
 
@@ -103,6 +104,149 @@ describe('GET /api/purchase-orders', () => {
     expect(res.status).toBe(500);
     expect(body.error.code).toBe('INTERNAL_ERROR');
     consoleError.mockRestore();
+  });
+});
+
+describe('POST /api/purchase-orders (US-HK-02)', () => {
+  // A create_purchase_order message as the warehouse sends it (contracts.md 5.4)
+  function createPurchaseOrderMessage() {
+    return {
+      meta: {
+        message_id: '7c1e4b2a-9d3f-4a8e-b6c5-2f1d0e9a8b7c',
+        message_type: 'create_purchase_order',
+        source: 'warehouse',
+        sent_at: '2026-12-03T02:00:00.000Z',
+        version: 1,
+      },
+      data: {
+        po_number: 'PO-2026-000047',
+        lines: [
+          { line_number: 1, sku: 'SKU02LW', quantity: 200 },
+          { line_number: 2, sku: 'SKU03MP', quantity: 50 },
+        ],
+      },
+    };
+  }
+
+  function post(body: unknown) {
+    return fetch(`${baseUrl}/api/purchase-orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  beforeEach(() => {
+    receivePurchaseOrder.mockReset();
+  });
+
+  it('saves the purchase order and answers 201 with the status and the planned dispatch date', async () => {
+    receivePurchaseOrder.mockResolvedValue({ poNumber: 'PO-2026-000047', status: 'received', plannedDispatchDate: '2026-12-24' });
+
+    const res = await post(createPurchaseOrderMessage());
+    const body = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(body.meta).toMatchObject({ message_type: 'purchase_order_received', source: 'hongkong', version: 1 });
+    expect(body.data).toEqual({ po_number: 'PO-2026-000047', status: 'received', planned_dispatch_date: '2026-12-24' });
+    expect(receivePurchaseOrder).toHaveBeenCalledWith({
+      messageId: '7c1e4b2a-9d3f-4a8e-b6c5-2f1d0e9a8b7c',
+      source: 'warehouse',
+      poNumber: 'PO-2026-000047',
+      lines: [
+        { lineNumber: 1, sku: 'SKU02LW', quantity: 200 },
+        { lineNumber: 2, sku: 'SKU03MP', quantity: 50 },
+      ],
+    });
+  });
+
+  it('returns 400 VALIDATION_ERROR that lists the wrong meta fields (E1)', async () => {
+    const message = createPurchaseOrderMessage();
+    const meta: Record<string, unknown> = message.meta;
+    delete meta.message_id;
+    meta.message_type = 'create_booking';
+    meta.version = 2;
+
+    const res = await post(message);
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+    expect(body.error.details.map((detail: { field: string }) => detail.field).sort()).toEqual([
+      'meta.message_id', 'meta.message_type', 'meta.version',
+    ]);
+    expect(receivePurchaseOrder).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 that names the wrong field per line: quantity 0, no sku, a repeated line_number (E2)', async () => {
+    const message = createPurchaseOrderMessage();
+    message.data.lines = [
+      { line_number: 1, sku: 'SKU02LW', quantity: 0 },
+      { line_number: 2, sku: '', quantity: 50 },
+    ];
+    const first = await (await post(message)).json();
+    expect(first.error.details.map((detail: { field: string }) => detail.field).sort()).toEqual([
+      'data.lines.0.quantity', 'data.lines.1.sku',
+    ]);
+
+    message.data.lines = [
+      { line_number: 1, sku: 'SKU02LW', quantity: 200 },
+      { line_number: 1, sku: 'SKU03MP', quantity: 50 },
+    ];
+    const repeated = await (await post(message)).json();
+    expect(repeated.error.details).toEqual([
+      { field: 'data.lines.1.line_number', message: 'line_number must be unique within the purchase order' },
+    ]);
+    expect(receivePurchaseOrder).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 for a purchase order without lines or with a wrong po_number', async () => {
+    const message = createPurchaseOrderMessage();
+    message.data.lines = [];
+    message.data.po_number = 'PO-47';
+
+    const body = await (await post(message)).json();
+
+    expect(body.error.details.map((detail: { field: string }) => detail.field).sort()).toEqual(['data.lines', 'data.po_number']);
+    expect(receivePurchaseOrder).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 VALIDATION_ERROR, not 500, when the body is not valid JSON', async () => {
+    const res = await fetch(`${baseUrl}/api/purchase-orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"meta": {',
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+    expect(receivePurchaseOrder).not.toHaveBeenCalled();
+  });
+
+  it('accepts sent_at with a time zone offset and an uppercase message_id', async () => {
+    receivePurchaseOrder.mockResolvedValue({ poNumber: 'PO-2026-000047', status: 'received', plannedDispatchDate: '2026-12-24' });
+    const message = createPurchaseOrderMessage();
+    message.meta.sent_at = '2026-12-03T03:00:00+01:00';
+    message.meta.message_id = message.meta.message_id.toUpperCase();
+
+    expect((await post(message)).status).toBe(201);
+  });
+
+  it('returns 409 DUPLICATE with the po_number in the details when it was already received (A1)', async () => {
+    receivePurchaseOrder.mockRejectedValue(
+      new AppError(409, 'DUPLICATE', 'Purchase order PO-2026-000047 was already received', [{ po_number: 'PO-2026-000047' }]),
+    );
+
+    const res = await post(createPurchaseOrderMessage());
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body.error).toEqual({
+      code: 'DUPLICATE',
+      message: 'Purchase order PO-2026-000047 was already received',
+      details: [{ po_number: 'PO-2026-000047' }],
+    });
   });
 });
 

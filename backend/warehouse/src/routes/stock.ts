@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { inventoryService, stockAlertService, stockCorrectionService } from '../services/index.js';
+import { inventoryService, reorderSettingsService, stockAlertService, stockCorrectionService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
 import { calculateAvailableQuantity, calculateQuantityOwned, calculateShortfall, isBelowReorderPoint } from '../lib/stock.js';
 import { isOnProductList } from '../lib/productList.js';
 import { isValidSku, SKU_FORMAT_MESSAGE } from '../lib/sku.js';
+import { canChangeReorderSettings, ROLES } from '../lib/roles.js';
 import { toProductSummary } from './products.js';
 import type { StockRow } from '../types/index.js';
 
@@ -26,6 +27,20 @@ const stockCorrectionSchema = z.object({
     sku: z.string().refine(isValidSku, SKU_FORMAT_MESSAGE), // WH-01: e.g. SKU02LW
     quantity_on_hand: z.number().int().min(0),
     operator_id: z.string().trim().min(1).max(100).optional(),
+  }),
+});
+
+const skuParamsSchema = z.object({
+  sku: z.string().refine(isValidSku, SKU_FORMAT_MESSAGE), // WH-01: e.g. SKU02LW
+});
+
+// Body of PUT /api/stock/{sku}/reorder-settings in the meta/data format; only "data" is used.
+// role is the control tower role the change is made with (US-CT-04); only a supervisor may change these values.
+const reorderSettingsSchema = z.object({
+  data: z.object({
+    reorder_point: z.number().int().min(0), // 0: never re-order
+    reorder_quantity: z.number().int().positive(), // at least 1 per purchase order
+    role: z.enum(ROLES),
   }),
 });
 
@@ -129,6 +144,54 @@ stockRouter.post('/corrections', asyncHandler(async (req, res) => {
       stock: toStockRow(product),
       previous_quantity_on_hand: correction.previousQuantityOnHand,
       quantity_change: correction.quantityChange,
+      low_stock_message_sent: lowStockMessageSent,
+      warning,
+    },
+  });
+}));
+
+// PUT /api/stock/SKU02LW/reorder-settings – new reorder point and reorder quantity from the control tower
+// (WH-07, US-WH-16, US-CT-04). Only the supervisor role may change them (403 FORBIDDEN otherwise).
+// The low-stock check runs straight away with the new values: a higher reorder point can open a low-stock alert
+// (and send low_stock), a lower one can resolve it. The nightly purchase orders use them from their next run.
+// Our own endpoint for the control tower page (contracts.md, section 5: services add their own frontend endpoints).
+stockRouter.put('/:sku/reorder-settings', asyncHandler(async (req, res) => {
+  const { sku } = skuParamsSchema.parse(req.params);
+  const { data } = reorderSettingsSchema.parse(req.body);
+
+  if (!canChangeReorderSettings(data.role)) {
+    throw new AppError(403, 'FORBIDDEN', 'Only a supervisor can change the reorder point and reorder quantity');
+  }
+
+  const change = await reorderSettingsService.updateReorderSettings(sku, data.reorder_point, data.reorder_quantity);
+
+  // The new values are already saved; a failing check or an unreachable control tower only gives a warning
+  let lowStockMessageSent = false;
+  let warning: string | null = null;
+  try {
+    const [check] = await stockAlertService.checkLowStock([change.stockId]);
+    if (check?.action === 'open_alert') {
+      lowStockMessageSent = check.controlTowerNotified === true;
+      if (!lowStockMessageSent) {
+        warning = `Reorder settings saved, but the control tower was not told about the low stock (${check.controlTowerError})`;
+      }
+    }
+  } catch (error) {
+    console.error('[warehouse] low-stock check after a reorder settings change failed:', error);
+    warning = 'Reorder settings saved, but the low-stock check failed';
+  }
+
+  const product = await inventoryService.getStockBySku(sku);
+  if (!product) {
+    throw new AppError(404, 'NOT_FOUND', `SKU ${sku} is not on the product list`);
+  }
+
+  res.json({
+    meta: createMeta('reorder_settings_changed'),
+    data: {
+      stock: toStockRow(product),
+      previous_reorder_point: change.previousReorderPoint,
+      previous_reorder_quantity: change.previousReorderQuantity,
       low_stock_message_sent: lowStockMessageSent,
       warning,
     },
