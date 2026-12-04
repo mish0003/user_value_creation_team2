@@ -80,7 +80,16 @@ const tests = [
   { name: 'Who is logged in', expect: 200, fn: () => request('GET', '/api/auth/me', { token }) },
   {
     name: 'Placing an order without login gives 401', expect: 401,
-    fn: () => request('POST', '/api/orders', { body: { sku: 'SKU02LW', quantity: 1 } }),
+    fn: () => request('POST', '/api/orders', { body: { lines: [{ sku: 'SKU02LW', quantity: 1 }] } }),
+  },
+  {
+    name: 'Delivery dates', expect: 200,
+    fn: () => request('GET', '/api/orders/delivery-dates'),
+    check: (res) => /^\d{4}-\d{2}-\d{2}$/.test(res.data?.data?.promised_delivery_date ?? ''),
+  },
+  {
+    name: 'Review needs at least one line', expect: 400,
+    fn: () => request('POST', '/api/orders/review', { body: { lines: [] }, token }),
   },
   { name: 'Log out', expect: 204, fn: () => request('POST', '/api/auth/logout', { token }) },
   { name: 'Token no longer works after logout', expect: 401, fn: () => request('GET', '/api/auth/me', { token }) },
