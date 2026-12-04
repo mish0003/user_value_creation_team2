@@ -98,4 +98,12 @@ describe('rejected demand and persistent task decisions', () => {
         expect(body.data.tasks).toEqual(expect.arrayContaining([expect.objectContaining({ reference: 'ORD-2026-000123', issue: 'failed delivery', responsible_party: 'DHL' })]));
     });
 
+    it('sends a transport task to DHL rather than the previous lifecycle partner', async () => {
+        await send(example('order_created'));
+        await storage.client.order.update({where:{orderNumber:'ORD-2026-000123'},data:{openExceptions:'["carrier_capacity_shortage"]',responsiblePartner:'printing'}});
+        const body = await (await fetch(`${baseUrl}/api/tasks`)).json();
+        expect(body.data.tasks[0].responsible_party).toBe('DHL');
+        expect(body.data.tasks[0].next_action).toContain('Contact DHL');
+    });
+
 });
