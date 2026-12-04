@@ -63,13 +63,13 @@ export function buildOrderAlerts(orders: OrderOverview[], events: ControlTowerEv
       late_delivery: ['Delivery delayed', order.responsible_partner ?? 'Operations coordinator', 'Contact the responsible partner to confirm the delivery plan'],
     };
     let [issue, owner, action] = details[type] ?? [type.replaceAll('_', ' ') || 'Unspecified exception', order.responsible_partner ?? 'Operations coordinator', 'Review this exception with the responsible partner'];
+    if(type==='carrier_capacity_shortage'){const dates=capacityDates(order.order_number,events);issue+=dates.length?` on ${dates.join(', ')}`:'';}
     if (type === 'failed_delivery') {
       const alert = failed.find((item) => item.order_number === order.order_number)!;
       issue = `Failed delivery: ${alert.reason.replaceAll('_', ' ')}`;
       owner = alert.responsible_partner;
       action = alert.next_action;
     }
-    if(type==='carrier_capacity_shortage'){const dates=capacityDates(order.order_number,events);issue+=dates.length?` on ${dates.join(', ')}`:'';}
     return { order_number: order.order_number, exception_type: type, issue, urgency: urgencyFor(order, events, now), responsible_party: owner, next_action: action };
   }));
 }
