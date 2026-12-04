@@ -5,6 +5,7 @@ import { asyncHandler } from '../middleware/errorHandling.js';
 import { currentCustomer, requireLogin } from '../middleware/auth.js';
 import { createMeta } from '../lib/messages.js';
 import { isValidOrderNumber } from '../lib/orderNumber.js';
+import type { PreparedOrder } from '../services/OrderService.js';
 import type { OrderSummary } from '../types/index.js';
 
 export const ordersRouter = Router();
@@ -17,11 +18,16 @@ const orderQuerySchema = z.object({
     .optional(),
 });
 
-// The order form (T16): one product, a quantity and the delivery address
+// The order page (US-WS-04): one or more products, each with its own quantity, and the delivery address
 const text = z.string().trim().min(1, 'is required');
 const placeOrderSchema = z.object({
-  sku: text,
-  quantity: z.number().int('must be a whole number').min(1, 'must be at least 1').max(1000, 'must be at most 1000'),
+  lines: z
+    .array(z.object({
+      sku: text,
+      quantity: z.number().int('must be a whole number').min(1, 'must be at least 1').max(1000, 'must be at most 1000'),
+    }), { required_error: 'Add at least one product' })
+    .min(1, 'Add at least one product')
+    .max(50, 'An order can have at most 50 lines'),
   delivery_address: z.object({
     recipient_name: text,
     street: text,
@@ -64,6 +70,49 @@ function toOrderSummary(order: {
   };
 }
 
+// The order summary the customer checks before confirming (US-WS-07)
+function toReview(order: PreparedOrder, deliveryAddress: unknown) {
+  const lines = order.lines.map((line) => ({
+    line_number: line.line_number,
+    sku: line.sku,
+    name: line.product.name,
+    size: line.product.size,
+    colour: line.product.colour,
+    quantity: line.quantity,
+    unit_price_cents: line.product.unit_price_cents,
+    line_total_cents: line.quantity * line.product.unit_price_cents,
+  }));
+  return {
+    customer_type: order.customerType,
+    lines,
+    total_cents: lines.reduce((total, line) => total + line.line_total_cents, 0),
+    delivery_address: deliveryAddress,
+    promised_delivery_date: order.promisedDeliveryDate,
+    required_delivery_date: order.requiredDeliveryDate,
+  };
+}
+
+// GET /api/orders/delivery-dates – the promised delivery date for an order placed today (US-WS-07).
+// The order page uses it as the earliest date in the date picker.
+ordersRouter.get('/delivery-dates', (_req, res) => {
+  const dates = orderService.getDeliveryDates();
+  res.json({
+    meta: createMeta('delivery_dates'),
+    data: {
+      promised_delivery_date: dates.promisedDeliveryDate,
+      earliest_required_delivery_date: dates.earliestRequiredDeliveryDate,
+    },
+  });
+});
+
+// POST /api/orders/review – checks the order without reserving anything (US-WS-07).
+// 200: the summary to show before "Confirm order", with both delivery dates.
+ordersRouter.post('/review', requireLogin, asyncHandler(async (req, res) => {
+  const input = placeOrderSchema.parse(req.body);
+  const prepared = await orderService.reviewOrder(input, currentCustomer(res));
+  res.json({ meta: createMeta('order_review'), data: toReview(prepared, input.delivery_address) });
+}));
+
 // GET /api/orders?order_number=ORD-2026-000123 – orders placed in the web shop
 ordersRouter.get('/', asyncHandler(async (req, res) => {
   // parse() throws a ZodError for a wrong order_number; the error handler turns it into a 400
@@ -77,10 +126,11 @@ ordersRouter.get('/', asyncHandler(async (req, res) => {
   });
 }));
 
-// POST /api/orders – place an order (T16). Our own endpoint for our own page (contracts.md, section 5).
-// Only for logged-in customers (US-WS-02); without a valid login the answer is 401 UNAUTHORIZED.
+// POST /api/orders – place an order. Our own endpoint for our own page (contracts.md, section 5).
+// Only for logged-in customers (US-WS-02); without a valid login the answer is 401.
 // 201: the order is stored. data.messages says whether printing and the control tower got their message;
 // a message that did not get through is resent automatically.
+// 409 INSUFFICIENT_STOCK: not enough stock; error.details lists { sku, requested, available } per product.
 ordersRouter.post('/', requireLogin, asyncHandler(async (req, res) => {
   const input = placeOrderSchema.parse(req.body);
 
