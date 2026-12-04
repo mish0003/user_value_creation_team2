@@ -5,6 +5,7 @@
 		loadPrintJobs,
 		markPrinted,
 		canMarkPrinted,
+		isWaitingForOtherJobs,
 		startPrinting,
 		canStartPrinting,
 		canBeAffectedByBreakdown,
@@ -186,13 +187,16 @@
 								>
 									Start printing
 								</button>
-							{:else if canMarkPrinted(printJob)}
+							{:else if canMarkPrinted(printJob, printJobs)}
 								<button
 									onclick={() => runAction(printJob, markPrinted)}
 									disabled={busyPrintJobId === printJob.print_job_id}
 								>
 									{printJob.status === 'printed' ? 'Retry DHL booking' : 'Printed / ready to ship'}
 								</button>
+							{:else if isWaitingForOtherJobs(printJob, printJobs)}
+								<!-- US-PR-09: DHL is booked once, when the last job of this order is printed -->
+								<span>Waiting for other jobs of this order</span>
 							{/if}
 						</td>
 					</tr>

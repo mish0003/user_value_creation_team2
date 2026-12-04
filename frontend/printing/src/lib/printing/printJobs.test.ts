@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
 	canStartPrinting,
 	canMarkPrinted,
+	isWaitingForOtherJobs,
 	canBeAffectedByBreakdown,
 	canBeRepaired,
 	defaultRepairTime,
@@ -51,6 +52,62 @@ describe('which button a print job shows', () => {
 		expect(canMarkPrinted(printJob({ status: 'printed', shipment_id: 'SHP-000304' }))).toBe(false);
 	});
 });
+
+// US-PR-09: one DHL booking per order, when the last print job of the order is printed
+describe('one package per order (US-PR-09)', () => {
+	const printedLine1 = printJob({ print_job_id: 4, line_number: 1, status: 'printed' });
+	const startedLine2 = printJob({ print_job_id: 5, line_number: 2, status: 'started' });
+
+	it('shows "Waiting for other jobs" instead of Retry while another job of the order is not printed', () => {
+		const allJobs = [printedLine1, startedLine2];
+		expect(isWaitingForOtherJobs(printedLine1, allJobs)).toBe(true);
+		expect(canMarkPrinted(printedLine1, allJobs)).toBe(false);
+	});
+
+	it('shows Retry again when all jobs of the order are printed but DHL failed', () => {
+		const allJobs = [printedLine1, { ...startedLine2, status: 'printed' }];
+		expect(isWaitingForOtherJobs(printedLine1, allJobs)).toBe(false);
+		expect(canMarkPrinted(printedLine1, allJobs)).toBe(true);
+	});
+
+	it('does not wait for jobs of another order', () => {
+		const otherOrder = printJob({ print_job_id: 9, order_number: 'ORD-2026-000999', status: 'started' });
+		expect(isWaitingForOtherJobs(printedLine1, [printedLine1, otherOrder])).toBe(false);
+	});
+
+	it('says how many jobs are still to print, and no warning, when the order is not complete yet', async () => {
+		vi.stubGlobal('fetch', fakeAnswer({ jobs_still_to_print: 1, control_tower_notified: false, warning: null }));
+
+		const outcome = await markPrinted(printJob({ status: 'started' }));
+
+		expect(outcome.kind).toBe('success');
+		expect(outcome.message).toContain('Waiting for 1 more print job(s) of this order');
+	});
+
+	it('says the order is ready to ship when the last job is printed', async () => {
+		vi.stubGlobal(
+			'fetch',
+			fakeAnswer({
+				jobs_still_to_print: 0,
+				control_tower_notified: true,
+				warning: null,
+				print_job: { shipment_id: 'SHP-000320' }
+			})
+		);
+
+		const outcome = await markPrinted(printJob({ status: 'started' }));
+
+		expect(outcome).toEqual({
+			kind: 'success',
+			message: 'Order ORD-2026-000104 is ready to ship as one package (DHL shipment SHP-000320).'
+		});
+	});
+});
+
+// A fake fetch that answers 200 with the given data, like the printing API
+function fakeAnswer(data: object) {
+	return vi.fn().mockResolvedValue(new Response(JSON.stringify({ data }), { status: 200 }));
+}
 
 describe('machine breakdown (US-PR-07)', () => {
 	it('can affect every job that is not printed yet', () => {
