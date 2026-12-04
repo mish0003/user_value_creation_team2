@@ -47,8 +47,6 @@
 
 	let shipments = $state<Shipment[]>([]);
 	let shortages = $state<ActiveShortage[]>([]);
-	let shortageDate = $state('2026-11-28');
-	let shortageReason = $state('Vans available, no drivers');
 	let reportingShortage = $state(false);
 	let selectedShipment = $state<ShipmentDetail | null>(null);
 	let loadingDetail = $state(false);
@@ -60,8 +58,6 @@
 	let issueTypes = $state<Record<string, string>>({});
 	let nextAttemptDates = $state<Record<string, string>>({});
 	let rowShortageDates = $state<Record<string, string>>({});
-	let openDatePicker = $state<{ shipmentId: string; status: 'picked_up' | 'in_transit' | 'delivered' } | null>(null);
-	let customDateValue = $state('');
 	let editEtaValue = $state('');
 
 	function defaultTomorrowDate(): string {
@@ -76,13 +72,15 @@
 		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 	}
 
-	function toggleDatePicker(shipmentId: string, status: 'picked_up' | 'in_transit' | 'delivered') {
-		if (openDatePicker?.shipmentId === shipmentId && openDatePicker?.status === status) {
-			openDatePicker = null;
-			return;
+	function openNativePicker(button: HTMLButtonElement) {
+		const input = button.previousElementSibling as HTMLInputElement | null;
+		if (!input) return;
+		input.value = toLocalDateTimeInput(new Date().toISOString());
+		if (typeof input.showPicker === 'function') {
+			input.showPicker();
+		} else {
+			input.click();
 		}
-		openDatePicker = { shipmentId, status };
-		customDateValue = toLocalDateTimeInput(new Date().toISOString());
 	}
 
 	function formatDate(iso: string | null): string {
@@ -176,7 +174,6 @@
 				body: JSON.stringify(payload),
 			});
 
-			openDatePicker = null;
 			const updated: Shipment = body.data.shipment;
 			shipments = shipments.map((s) => (s.shipment_id === shipmentId ? updated : s));
 			if (selectedShipment?.shipment_id === shipmentId) {
@@ -204,8 +201,7 @@
 		}
 	}
 
-	async function reportShortage(dateOverride?: string) {
-		const targetDate = dateOverride || shortageDate;
+	async function reportShortage(targetDate: string) {
 		if (!targetDate) return;
 		reportingShortage = true;
 		feedback = '';
@@ -217,7 +213,7 @@
 				method: 'POST',
 				body: JSON.stringify({
 					capacity_date: targetDate,
-					reason: shortageReason.trim() || 'Vans available, no drivers',
+					reason: 'Vans available, no drivers',
 				}),
 			});
 
@@ -243,7 +239,7 @@
 		if (issue === 'unknown') {
 			await setStatus(shipmentId, 'unknown');
 		} else if (issue === 'capacity_shortage') {
-			await reportShortage(rowShortageDates[shipmentId] || shortageDate);
+			await reportShortage(rowShortageDates[shipmentId] || '2026-11-28');
 		} else {
 			await setStatus(shipmentId, 'failed_delivery');
 		}
@@ -340,11 +336,26 @@
 									>
 										Picked up
 									</button>
+									<input
+										type="datetime-local"
+										class="hidden-picker"
+										tabindex="-1"
+										aria-hidden="true"
+										onchange={(e) => {
+											if (e.currentTarget.value) {
+												setStatus(
+													shipment.shipment_id,
+													'picked_up',
+													new Date(e.currentTarget.value).toISOString(),
+												);
+											}
+										}}
+									/>
 									<button
 										class="arrow-btn"
 										title="Pick a custom date/time for Picked up"
 										disabled={busyId === shipment.shipment_id}
-										onclick={() => toggleDatePicker(shipment.shipment_id, 'picked_up')}
+										onclick={(e) => openNativePicker(e.currentTarget)}
 									>
 										▾
 									</button>
@@ -357,11 +368,26 @@
 									>
 										In transit
 									</button>
+									<input
+										type="datetime-local"
+										class="hidden-picker"
+										tabindex="-1"
+										aria-hidden="true"
+										onchange={(e) => {
+											if (e.currentTarget.value) {
+												setStatus(
+													shipment.shipment_id,
+													'in_transit',
+													new Date(e.currentTarget.value).toISOString(),
+												);
+											}
+										}}
+									/>
 									<button
 										class="arrow-btn"
 										title="Pick a custom ETA date/time for In transit"
 										disabled={busyId === shipment.shipment_id}
-										onclick={() => toggleDatePicker(shipment.shipment_id, 'in_transit')}
+										onclick={(e) => openNativePicker(e.currentTarget)}
 									>
 										▾
 									</button>
@@ -374,36 +400,31 @@
 									>
 										Delivered
 									</button>
+									<input
+										type="datetime-local"
+										class="hidden-picker"
+										tabindex="-1"
+										aria-hidden="true"
+										onchange={(e) => {
+											if (e.currentTarget.value) {
+												setStatus(
+													shipment.shipment_id,
+													'delivered',
+													new Date(e.currentTarget.value).toISOString(),
+												);
+											}
+										}}
+									/>
 									<button
 										class="arrow-btn"
 										title="Pick a custom date/time for Delivered"
 										disabled={busyId === shipment.shipment_id}
-										onclick={() => toggleDatePicker(shipment.shipment_id, 'delivered')}
+										onclick={(e) => openNativePicker(e.currentTarget)}
 									>
 										▾
 									</button>
 								</span>
 							</div>
-
-							{#if openDatePicker?.shipmentId === shipment.shipment_id}
-								<div class="custom-date-box">
-									<span>Custom time ({openDatePicker.status.replace('_', ' ')}):</span>
-									<input type="datetime-local" bind:value={customDateValue} />
-									<button
-										disabled={busyId === shipment.shipment_id || !customDateValue}
-										onclick={() =>
-											openDatePicker &&
-											setStatus(
-												shipment.shipment_id,
-												openDatePicker.status,
-												new Date(customDateValue).toISOString(),
-											)}
-									>
-										Apply
-									</button>
-									<button onclick={() => (openDatePicker = null)}>Cancel</button>
-								</div>
-							{/if}
 
 							<div class="fail-box">
 								<select
@@ -433,7 +454,7 @@
 										<input
 											type="date"
 											aria-label="Capacity shortage date"
-											value={rowShortageDates[shipment.shipment_id] || shortageDate}
+											value={rowShortageDates[shipment.shipment_id] || '2026-11-28'}
 											onchange={(e) => (rowShortageDates[shipment.shipment_id] = e.currentTarget.value)}
 										/>
 									</label>
@@ -444,13 +465,7 @@
 									disabled={busyId === shipment.shipment_id || reportingShortage}
 									onclick={() => submitIssue(shipment.shipment_id)}
 								>
-									{#if selectedIssue === 'unknown'}
-										Mark unknown
-									{:else if selectedIssue === 'capacity_shortage'}
-										Report shortage
-									{:else}
-										Failed delivery
-									{/if}
+									Confirm
 								</button>
 							</div>
 						</td>
@@ -515,30 +530,9 @@
 		</section>
 	{/if}
 
-	<section class="shortage-card">
-		<h2>Capacity shortage</h2>
-		<p>Report a driver or van shortage for a date to flag affected shipments and notify the control tower.</p>
-
-		<div class="shortage-form">
-			<label>
-				Date
-				<input type="date" bind:value={shortageDate} />
-			</label>
-			<label>
-				Reason
-				<input type="text" bind:value={shortageReason} placeholder="Vans available, no drivers" />
-			</label>
-			<button
-				class="danger"
-				disabled={reportingShortage || !shortageDate}
-				onclick={() => reportShortage()}
-			>
-				Report capacity shortage
-			</button>
-		</div>
-
-		{#if shortages.length > 0}
-			<h3>Active capacity shortages</h3>
+	{#if shortages.length > 0}
+		<section class="shortage-card">
+			<h2>Active capacity shortages</h2>
 			<ul class="shortage-list">
 				{#each shortages as shortage}
 					<li>
@@ -554,8 +548,8 @@
 					</li>
 				{/each}
 			</ul>
-		{/if}
-	</section>
+		</section>
+	{/if}
 </main>
 
 <style>
@@ -594,6 +588,17 @@
 
 	.split-btn {
 		display: inline-flex;
+		position: relative;
+	}
+
+	.hidden-picker {
+		position: absolute;
+		opacity: 0;
+		width: 0;
+		height: 0;
+		padding: 0;
+		border: 0;
+		pointer-events: none;
 	}
 
 	.split-btn button:first-child {
@@ -609,25 +614,14 @@
 		cursor: pointer;
 	}
 
-	.custom-date-box {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.35rem;
-		align-items: center;
-		padding: 0.35rem 0.5rem;
-		background: #f0f4ff;
-		border: 1px solid #b6c8f5;
-		border-radius: 4px;
-		font-size: 0.85rem;
-	}
-
 	.fail-box {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.4rem;
 		align-items: center;
-		background: #b00020;
-		color: white;
+		background: #f5b7b1;
+		color: #3b0a0a;
+		border: 1px solid #d98880;
 		padding: 0.35rem 0.55rem;
 		border-radius: 5px;
 		font-size: 0.85rem;
@@ -637,7 +631,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.25rem;
-		color: white;
+		color: #3b0a0a;
 	}
 
 	button.fail-submit {
@@ -657,14 +651,6 @@
 	input {
 		padding: 0.25rem 0.5rem;
 		font-size: 0.85rem;
-	}
-
-	button.danger {
-		background: #b00020;
-		color: white;
-		border: none;
-		border-radius: 3px;
-		cursor: pointer;
 	}
 
 	.success {
@@ -748,20 +734,6 @@
 
 	.shortage-card h2 {
 		margin-top: 0;
-	}
-
-	.shortage-form {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.75rem;
-		align-items: flex-end;
-	}
-
-	.shortage-form label {
-		display: flex;
-		flex-direction: column;
-		gap: 0.2rem;
-		font-size: 0.85rem;
 	}
 
 	.shortage-list {
