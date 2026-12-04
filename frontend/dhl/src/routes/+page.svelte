@@ -55,9 +55,7 @@
 	let feedback = $state('');
 	let warning = $state('');
 	let busyId = $state('');
-	let issueTypes = $state<Record<string, string>>({});
-	let nextAttemptDates = $state<Record<string, string>>({});
-	let rowShortageDates = $state<Record<string, string>>({});
+	let openProblemsId = $state('');
 	let editEtaValue = $state('');
 
 	function defaultTomorrowDate(): string {
@@ -76,6 +74,17 @@
 		const input = button.previousElementSibling as HTMLInputElement | null;
 		if (!input) return;
 		input.value = toLocalDateTimeInput(new Date().toISOString());
+		if (typeof input.showPicker === 'function') {
+			input.showPicker();
+		} else {
+			input.click();
+		}
+	}
+
+	function openDatePicker(button: HTMLButtonElement, defaultDate: string) {
+		const input = button.previousElementSibling as HTMLInputElement | null;
+		if (!input) return;
+		input.value = defaultDate;
 		if (typeof input.showPicker === 'function') {
 			input.showPicker();
 		} else {
@@ -152,15 +161,20 @@
 		}
 	}
 
-	async function setStatus(shipmentId: string, status: string, customIso?: string) {
+	async function setStatus(
+		shipmentId: string,
+		status: string,
+		options?: { customIso?: string; reason?: string; nextAttemptDate?: string },
+	) {
 		busyId = shipmentId;
+		openProblemsId = '';
 		feedback = '';
 		warning = '';
 		errorMessage = '';
 
 		try {
 			const payload: Record<string, string> = { status };
-			const chosenTime = customIso || new Date().toISOString();
+			const chosenTime = options?.customIso || new Date().toISOString();
 
 			if (status === 'in_transit') {
 				payload.eta = chosenTime;
@@ -168,9 +182,8 @@
 			} else if (status === 'picked_up' || status === 'delivered') {
 				payload.timestamp = chosenTime;
 			} else if (status === 'failed_delivery') {
-				const selected = issueTypes[shipmentId] || 'customer_not_home';
-				payload.reason = selected === 'incorrect_address' ? 'incorrect_address' : 'customer_not_home';
-				payload.next_attempt_date = nextAttemptDates[shipmentId] || defaultTomorrowDate();
+				payload.reason = options?.reason || 'customer_not_home';
+				payload.next_attempt_date = options?.nextAttemptDate || defaultTomorrowDate();
 			}
 
 			const body = await api(`/dhl/api/shipments/${shipmentId}/status`, {
@@ -207,6 +220,7 @@
 
 	async function reportShortage(targetDate: string) {
 		if (!targetDate) return;
+		openProblemsId = '';
 		reportingShortage = true;
 		feedback = '';
 		warning = '';
@@ -235,17 +249,6 @@
 			errorMessage = error instanceof Error ? error.message : 'Could not report capacity shortage';
 		} finally {
 			reportingShortage = false;
-		}
-	}
-
-	async function submitIssue(shipmentId: string) {
-		const issue = issueTypes[shipmentId] || 'customer_not_home';
-		if (issue === 'unknown') {
-			await setStatus(shipmentId, 'unknown');
-		} else if (issue === 'capacity_shortage') {
-			await reportShortage(rowShortageDates[shipmentId] || '2026-11-28');
-		} else {
-			await setStatus(shipmentId, 'failed_delivery');
 		}
 	}
 
@@ -320,7 +323,6 @@
 			</thead>
 			<tbody>
 				{#each shipments as shipment (shipment.shipment_id)}
-					{@const selectedIssue = issueTypes[shipment.shipment_id] || 'customer_not_home'}
 					<tr>
 						<td>
 							<button class="link-btn" onclick={() => openDetail(shipment.shipment_id)}>
@@ -347,11 +349,9 @@
 										aria-hidden="true"
 										onchange={(e) => {
 											if (e.currentTarget.value) {
-												setStatus(
-													shipment.shipment_id,
-													'picked_up',
-													new Date(e.currentTarget.value).toISOString(),
-												);
+												setStatus(shipment.shipment_id, 'picked_up', {
+													customIso: new Date(e.currentTarget.value).toISOString(),
+												});
 											}
 										}}
 									/>
@@ -379,11 +379,9 @@
 										aria-hidden="true"
 										onchange={(e) => {
 											if (e.currentTarget.value) {
-												setStatus(
-													shipment.shipment_id,
-													'in_transit',
-													new Date(e.currentTarget.value).toISOString(),
-												);
+												setStatus(shipment.shipment_id, 'in_transit', {
+													customIso: new Date(e.currentTarget.value).toISOString(),
+												});
 											}
 										}}
 									/>
@@ -411,11 +409,9 @@
 										aria-hidden="true"
 										onchange={(e) => {
 											if (e.currentTarget.value) {
-												setStatus(
-													shipment.shipment_id,
-													'delivered',
-													new Date(e.currentTarget.value).toISOString(),
-												);
+												setStatus(shipment.shipment_id, 'delivered', {
+													customIso: new Date(e.currentTarget.value).toISOString(),
+												});
 											}
 										}}
 									/>
@@ -428,49 +424,95 @@
 										▾
 									</button>
 								</span>
-							</div>
 
-							<div class="fail-box">
-								<select
-									aria-label="Issue type"
-									value={selectedIssue}
-									onchange={(e) => (issueTypes[shipment.shipment_id] = e.currentTarget.value)}
-								>
-									<option value="customer_not_home">Failed delivery: Not home</option>
-									<option value="incorrect_address">Failed delivery: Wrong address</option>
-									<option value="unknown">Unknown status (package lost)</option>
-									<option value="capacity_shortage">Capacity shortage</option>
-								</select>
+								<span class="problems-wrap">
+									<button
+										class="problems-btn"
+										disabled={busyId === shipment.shipment_id || reportingShortage}
+										onclick={() =>
+											(openProblemsId =
+												openProblemsId === shipment.shipment_id ? '' : shipment.shipment_id)}
+									>
+										Problems ▾
+									</button>
 
-								{#if selectedIssue === 'customer_not_home' || selectedIssue === 'incorrect_address'}
-									<label class="fail-date-label">
-										New date:
-										<input
-											type="date"
-											aria-label="New date for next delivery attempt"
-											value={nextAttemptDates[shipment.shipment_id] || defaultTomorrowDate()}
-											onchange={(e) => (nextAttemptDates[shipment.shipment_id] = e.currentTarget.value)}
-										/>
-									</label>
-								{:else if selectedIssue === 'capacity_shortage'}
-									<label class="fail-date-label">
-										New date:
-										<input
-											type="date"
-											aria-label="New date for capacity shortage"
-											value={rowShortageDates[shipment.shipment_id] || '2026-11-28'}
-											onchange={(e) => (rowShortageDates[shipment.shipment_id] = e.currentTarget.value)}
-										/>
-									</label>
-								{/if}
+									{#if openProblemsId === shipment.shipment_id}
+										<div class="problems-menu">
+											<div class="menu-item-wrap">
+												<input
+													type="date"
+													class="hidden-picker"
+													tabindex="-1"
+													aria-hidden="true"
+													onchange={(e) => {
+														if (e.currentTarget.value) {
+															setStatus(shipment.shipment_id, 'failed_delivery', {
+																reason: 'customer_not_home',
+																nextAttemptDate: e.currentTarget.value,
+															});
+														}
+													}}
+												/>
+												<button
+													class="menu-item"
+													onclick={(e) => openDatePicker(e.currentTarget, defaultTomorrowDate())}
+												>
+													Failed delivery: Not home (pick new date)
+												</button>
+											</div>
 
-								<button
-									class="fail-submit"
-									disabled={busyId === shipment.shipment_id || reportingShortage}
-									onclick={() => submitIssue(shipment.shipment_id)}
-								>
-									Confirm
-								</button>
+											<div class="menu-item-wrap">
+												<input
+													type="date"
+													class="hidden-picker"
+													tabindex="-1"
+													aria-hidden="true"
+													onchange={(e) => {
+														if (e.currentTarget.value) {
+															setStatus(shipment.shipment_id, 'failed_delivery', {
+																reason: 'incorrect_address',
+																nextAttemptDate: e.currentTarget.value,
+															});
+														}
+													}}
+												/>
+												<button
+													class="menu-item"
+													onclick={(e) => openDatePicker(e.currentTarget, defaultTomorrowDate())}
+												>
+													Failed delivery: Wrong address (pick new date)
+												</button>
+											</div>
+
+											<button
+												class="menu-item"
+												onclick={() => setStatus(shipment.shipment_id, 'unknown')}
+											>
+												Unknown status (package lost)
+											</button>
+
+											<div class="menu-item-wrap">
+												<input
+													type="date"
+													class="hidden-picker"
+													tabindex="-1"
+													aria-hidden="true"
+													onchange={(e) => {
+														if (e.currentTarget.value) {
+															reportShortage(e.currentTarget.value);
+														}
+													}}
+												/>
+												<button
+													class="menu-item"
+													onclick={(e) => openDatePicker(e.currentTarget, '2026-11-28')}
+												>
+													Capacity shortage (pick new date)
+												</button>
+											</div>
+										</div>
+									{/if}
+								</span>
 							</div>
 						</td>
 					</tr>
@@ -623,40 +665,59 @@
 		cursor: pointer;
 	}
 
-	.fail-box {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.4rem;
-		align-items: center;
+	.problems-wrap {
+		position: relative;
+		display: inline-block;
+	}
+
+	.problems-btn {
 		background: #f5b7b1;
 		color: #3b0a0a;
 		border: 1px solid #d98880;
-		padding: 0.35rem 0.55rem;
-		border-radius: 5px;
-		font-size: 0.85rem;
-	}
-
-	.fail-date-label {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.25rem;
-		color: #3b0a0a;
-	}
-
-	button.fail-submit {
-		background: #e0e0e0;
-		color: #111;
-		border: 1px solid #888;
 		border-radius: 3px;
 		cursor: pointer;
 	}
 
-	button.fail-submit:hover {
-		background: #d0d0d0;
+	.problems-btn:hover {
+		background: #f1948a;
+	}
+
+	.problems-menu {
+		position: absolute;
+		right: 0;
+		top: calc(100% + 4px);
+		z-index: 20;
+		min-width: 270px;
+		background: #fff;
+		border: 1px solid #d98880;
+		border-radius: 5px;
+		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+		display: flex;
+		flex-direction: column;
+		padding: 0.25rem;
+		gap: 0.2rem;
+	}
+
+	.menu-item-wrap {
+		position: relative;
+	}
+
+	.menu-item {
+		width: 100%;
+		text-align: left;
+		background: #fff5f5;
+		color: #3b0a0a;
+		border: 1px solid transparent;
+		border-radius: 3px;
+		padding: 0.35rem 0.5rem;
+		cursor: pointer;
+	}
+
+	.menu-item:hover {
+		background: #f5b7b1;
 	}
 
 	button,
-	select,
 	input {
 		padding: 0.25rem 0.5rem;
 		font-size: 0.85rem;
