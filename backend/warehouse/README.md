@@ -37,7 +37,7 @@ All paths start with `/api`. Requests and answers use the `meta` / `data` format
 | GET | `/api/stock/availability?sku=SKU02LW&quantity=5` | Check availability; reserves nothing; `404` for a SKU that is not on the product list (WH-03) |
 | POST | `/api/reservations` | Reserve stock for an order: all lines together, or none (WH-04) |
 | DELETE | `/api/reservations/{reservation_ref}` | Release a reservation; `204` without a body (WH-04). Also used by the *Release* button on the warehouse page (US-WH-06) |
-| GET | `/api/reservations?order_number=ORD-2026-000123` | Reservation status of an order (WH-15) |
+| GET | `/api/reservations?order_number=ORD-2026-000123` | Reservation status of an order, per line `reserved`, `picked` or `released` (WH-15, US-WH-14); the control tower's order page asks it with *Check reservation* |
 
 ### For our own page
 
@@ -46,6 +46,7 @@ All paths start with `/api`. Requests and answers use the `meta` / `data` format
 | GET | `/api/stock` | Full stock picture: stock per location (Middelburg, in transit, Hong Kong), total owned (US-WH-03), reserved, available, re-order point, on the product list or not |
 | GET | `/api/reservations` | All reservations (without `order_number`) |
 | GET | `/api/alerts?open=true` | Warehouse alerts, e.g. open low-stock alerts (US-WH-07) |
+| PUT | `/api/stock/{sku}/reorder-settings` | New reorder point and reorder quantity from the control tower (US-WH-16, US-CT-04); supervisor only |
 | POST | `/api/stock/corrections` | Stock correction for the demo (US-WH-15): set the stock on hand of one SKU |
 | GET | `/api/purchase-orders?open=true` | Purchase orders to Hong Kong with their lines; `open=true` leaves out the received ones (US-WH-09) |
 | POST | `/api/purchase-orders/{po_number}/receipt` | Goods receipt from Hong Kong (WH-08, US-WH-09) |
@@ -92,6 +93,20 @@ For the demo: the *Stock correction* form on the warehouse page sets the stock o
 - **Low-stock message:** right after the correction, the low-stock check from US-WH-07 runs. When the available stock drops below the reorder point, the control tower gets `low_stock` (once per drop, like after an order). Correcting back up resolves the alert.
 - **Shown immediately:** the answer contains the corrected stock row, which the page puts in the overview straight away. `low_stock_message_sent` says whether the control tower was told; `warning` is set when the stock was corrected but the control tower or the check failed.
 - Only SKUs on the product list can be corrected (`404 NOT_FOUND` otherwise).
+
+### Reorder settings from the control tower (US-WH-16, US-CT-04)
+
+A supervisor changes the reorder point and reorder quantity of a SKU on the control tower's *Reorder settings* page (`frontend/controltower`, `/reorder-settings`). The page sends them through the API gateway:
+
+```json
+"meta": { "message_type": "reorder_settings", "source": "controltower", "…": "…" },
+"data": { "reorder_point": 20, "reorder_quantity": 80, "role": "supervisor" }
+```
+
+- **Supervisor only:** there is no control tower login (US-CT-26 was dropped), so the page has an *Operator / Supervisor* switch and sends the chosen `role`. The warehouse refuses anything but `supervisor` with `403 FORBIDDEN`. This demonstrates the rule; it is not real security.
+- **Used straight away:** after saving, the low-stock check from US-WH-07 runs with the new values. A reorder point above the available stock opens a low-stock alert and sends `low_stock` (with the new reorder quantity); a lower one resolves it. The nightly purchase orders (US-WH-08) read the values from the database, so they use them from their next run.
+- `reorder_point` is 0 or more (0: never re-order), `reorder_quantity` is 1 or more. Only SKUs on the product list (`404 NOT_FOUND` otherwise).
+- The answer contains the updated stock row, `low_stock_message_sent` and `warning`, like the stock correction.
 
 ### Goods receipt from Hong Kong (US-WH-09)
 
@@ -173,6 +188,7 @@ Errors use `meta` + `error` instead of `data`:
 | Status | Code | When |
 | --- | --- | --- |
 | 400 | `VALIDATION_ERROR` | Missing or wrong field, e.g. a SKU that is not like SKU02LW, a wrong order number, quantity 0, a line number twice, an unknown SKU in an order |
+| 403 | `FORBIDDEN` | Reorder settings changed without the supervisor role |
 | 404 | `NOT_FOUND` | Unknown SKU, reservation or order |
 | 409 | `INSUFFICIENT_STOCK` | Not enough stock; `details` lists the shortage per SKU. Also a stock correction below the reserved stock |
 | 409 | `DUPLICATE` | Order already reserved, or already sent to print, or purchase order already received |
@@ -242,13 +258,14 @@ src/
 │   ├── stockCorrection.ts    # Business rule: a stock correction never goes below the reserved stock (US-WH-15)
 │   ├── goodsReceipt.ts       # Business rules: received stock comes off in transit, then Hong Kong; quantity mismatch (US-WH-09)
 │   ├── poNumber.ts           # Business rule: PO-2026-000045
+│   ├── roles.ts              # Business rule: only a supervisor changes the reorder settings (US-CT-04)
 │   └── stock.ts              # Business rules: available to promise, shortfall, re-order point, shortages (no split orders)
 ├── middleware/
 │   ├── errorHandling.ts      # Turns errors into the contract error format
 │   └── requestLogger.ts      # Logs every request
 ├── routes/
 │   ├── products.ts           # GET /api/products
-│   ├── stock.ts              # GET /api/stock, GET /api/stock/availability, POST /api/stock/corrections
+│   ├── stock.ts              # GET /api/stock, GET /api/stock/availability, POST /api/stock/corrections, PUT /api/stock/{sku}/reorder-settings
 │   ├── reservations.ts       # POST, GET, DELETE /api/reservations
 │   ├── orders.ts             # POST /api/orders/{order_number}/sent-to-print
 │   ├── alerts.ts             # GET /api/alerts
@@ -259,6 +276,7 @@ src/
 │   ├── StockAlertService.ts  # Low-stock check: open or resolve the alert, send low_stock (US-WH-07)
 │   ├── StockCorrectionService.ts # Stock correction with an ADJUSTMENT movement (US-WH-15)
 │   ├── PurchaseOrderService.ts # Purchase orders and the goods receipt, send goods_received (US-WH-09)
+│   ├── ReorderSettingsService.ts # New reorder point and quantity from the control tower (US-WH-16)
 │   ├── partnerClients.ts     # Messages to printing and the control tower
 │   └── index.ts
 └── types/
@@ -298,6 +316,8 @@ npm run prisma:studio    # Look at the database in the browser
 - `StockAlertService.test.ts` – the low-stock check: opens the alert and sends `low_stock`, nothing while open, resolves when back above, control tower down
 - `stockCorrection.test.ts` – business rule: a stock correction never goes below the reserved stock (US-WH-15)
 - `StockCorrectionService.test.ts` – the stock correction: new quantity and `ADJUSTMENT` movement, nothing when unchanged, refused below reserved, unknown or unlisted SKU
+- `roles.test.ts` – business rule: only a supervisor changes the reorder settings (US-CT-04)
+- `ReorderSettingsService.test.ts` – saves the new reorder point and quantity; unknown or unlisted SKU (US-WH-16)
 - `goodsReceipt.test.ts` – business rules: received stock comes off in transit, then Hong Kong; quantity mismatch; the `PO-2026-000045` format (US-WH-09)
 - `PurchaseOrderService.test.ts` – the goods receipt: stock per location, `RECEIPT` movement, `RECEIVED`, `goods_received`, quantity mismatch alert, a line with 0, control tower down, unknown / already received purchase order, missing or wrong lines
 - `purchaseOrders.test.ts` – `GET /api/purchase-orders` and `POST /api/purchase-orders/{po_number}/receipt`: answers and `400` / `409` errors
@@ -307,12 +327,12 @@ npm run prisma:studio    # Look at the database in the browser
 - `reservationRules.test.ts` – the `RES-000001` and `ORD-2026-000123` formats
 - `ReservationService.test.ts` – reserve all lines or none, duplicate order, unknown SKU, release, *Sent to print* (stock movement, both partners told, a partner that is down)
 - `partnerClients.test.ts` – the messages to printing and the control tower, and their errors
-- `reservations.test.ts` – every T17 endpoint: answers and `400` / `404` / `409` errors in the contract format
+- `reservations.test.ts` – every T17 endpoint, the stock correction and the reorder settings (`403` for an operator): answers and `400` / `404` / `409` errors in the contract format
 - `products.test.ts` – `GET /api/products`, including leaving out SKUs that are not on the product list
 
 The tests replace the database and the partners with fakes, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
-`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-07 it proves that dropping below the reorder point opens one alert, another order while below opens no second one, and going back above resolves it. For US-WH-15 it proves that a stock correction shows the new quantity at once and opens the low-stock alert, that a correction below the reserved stock is refused, and that correcting back up resolves the alert. For US-WH-09 it receives an open purchase order and proves that Middelburg and available stock go up by the received quantity while total owned stays the same, that the purchase order is then received, and that receiving it twice or receiving an unknown one is refused; each run receives one purchase order, so reseed after three runs. For US-WH-03 it checks that total owned is the three locations added up. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
+`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-07 it proves that dropping below the reorder point opens one alert, another order while below opens no second one, and going back above resolves it. For US-WH-15 it proves that a stock correction shows the new quantity at once and opens the low-stock alert, that a correction below the reserved stock is refused, and that correcting back up resolves the alert. For US-WH-16 it proves that an operator is refused, that a new reorder point is saved and immediately opens the low-stock alert, and that the old values back resolve it. For US-WH-09 it receives an open purchase order and proves that Middelburg and available stock go up by the received quantity while total owned stays the same, that the purchase order is then received, and that receiving it twice or receiving an unknown one is refused; each run receives one purchase order, so reseed after three runs. For US-WH-03 it checks that total owned is the three locations added up. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
 
 ## Environment variables
 

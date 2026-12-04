@@ -38,7 +38,9 @@ All paths start with `/api`. Answers use the `meta` / `data` format from `contra
 | GET | `/api/auth/me` | token | The logged-in customer |
 | GET | `/api/orders` | – | All orders with their lines, newest first |
 | GET | `/api/orders?order_number=ORD-2026-000101` | – | One order |
-| POST | `/api/orders` | token | Place an order (T16), see *Placing an order* below |
+| GET | `/api/orders/delivery-dates` | – | Promised delivery date for an order placed today (US-WS-07) |
+| POST | `/api/orders/review` | token | Check an order before confirming (US-WS-07) |
+| POST | `/api/orders` | token | Place an order (US-WS-04), see *Placing an order* below |
 | GET | `/health` | – | Health check |
 
 *token* means the request needs the header `Authorization: Bearer <token>` with the JWT from register or login; without a valid one the answer is `401`. See *Accounts and login* below.
@@ -139,14 +141,22 @@ The frontend sends the customer to `/login?reason=expired` or `/login?reason=log
 
 ## Placing an order
 
-`POST /api/orders` is the web shop's own endpoint for its order form. It follows the demo flow in contracts.md, section 4.
+The order page uses three endpoints. All three follow the demo flow in contracts.md, section 4.
 
-Request (plain JSON, from the order form):
+| Method | Path | Login | What it does |
+| --- | --- | --- | --- |
+| GET | `/api/orders/delivery-dates` | – | The promised delivery date for an order placed today; the earliest date the customer may choose (US-WS-07) |
+| POST | `/api/orders/review` | token | Checks the order, reserves nothing, and returns the summary with both dates (US-WS-07) |
+| POST | `/api/orders` | token | Places the order (US-WS-04) |
+
+Request body for review and place (plain JSON, from the order page):
 
 ```json
 {
-  "sku": "SKU02LW",
-  "quantity": 2,
+  "lines": [
+    { "sku": "SKU02LW", "quantity": 2 },
+    { "sku": "SKU03MP", "quantity": 1 }
+  ],
   "delivery_address": {
     "recipient_name": "Fiona de Vries", "street": "Edisonweg", "house_number": "4",
     "postal_code": "4382 NW", "city": "Vlissingen", "country": "NL"
@@ -155,15 +165,19 @@ Request (plain JSON, from the order form):
 }
 ```
 
-`required_delivery_date` is optional; empty means the promised date. Only a logged-in customer can order (US-WS-02). The order belongs to that customer, and its `customer_type` comes from the account: `B2C` for a personal account, `B2B` for a business account.
+- An order needs at least one line (at most 50) and a delivery address. Every quantity is between 1 and 1000. The same product may be on more than one line.
+- `required_delivery_date` is optional; empty means the promised date (order date + 5 working days). It may not be earlier than the promised date.
+- The order belongs to the logged-in customer. Its `customer_type` comes from the account: `B2C` for a personal account, `B2B` for a business account.
 
-What happens:
+**Review** (`POST /api/orders/review`) checks that every product exists and that the required date is not too early. Nothing is reserved or stored. The answer is the summary: every line with name, size, colour, price and line total, the total, the address and both delivery dates.
 
-1. The product and its price are read from the warehouse (`GET /products`). The price is copied into the order.
-2. The order gets the next order number (e.g. `ORD-2026-000104`) and the promised delivery date (order date + 5 working days).
-3. The stock is reserved at the warehouse (`POST /reservations`). If the warehouse answers `409 INSUFFICIENT_STOCK`, the customer sees the available quantity, `rejected_demand` goes to the control tower, and **no order is stored**. If the warehouse cannot be reached, nothing is stored and the answer is `502`.
-4. The order and two outgoing messages are stored in one transaction: one print job per order line for printing (`create_print_job`, `POST /print-jobs`) and `order_created` for the control tower (`POST /events`). If storing fails, the reservation is released again (`DELETE /reservations/{reservation_ref}`).
-5. Both messages are sent right away. Answer `201` with `data.order` and `data.messages[]`, which says per message whether it was delivered.
+**Place** (`POST /api/orders`):
+
+1. The products and prices are read from the warehouse (`GET /products`). Prices are copied into the order.
+2. The order gets the next order number (e.g. `ORD-2026-000104`).
+3. All lines are reserved together at the warehouse (`POST /reservations`). If the warehouse answers `409 INSUFFICIENT_STOCK`, the customer sees the available quantity, `rejected_demand` goes to the control tower, and **no order is stored**. If the warehouse cannot be reached, nothing is stored and the answer is `502`.
+4. The order with all its lines and the outgoing messages are stored in one transaction: one print job per order line for printing (`create_print_job`, `POST /print-jobs`) and one `order_created` for the control tower (`POST /events`). Every line goes to printing, also without a photo or text. If storing fails, every reservation is released again (`DELETE /reservations/{reservation_ref}`).
+5. The messages are sent right away. Answer `201` with `data.order` and `data.messages[]`, which says per message whether it was delivered.
 
 ### Outbox and automatic retry
 
@@ -173,7 +187,7 @@ Every outgoing message is stored in `outbox_messages` with its full JSON envelop
 | --- | --- | --- |
 | 201 | – | Order stored; see `data.messages` for printing and the control tower |
 | 401 | `TOKEN_EXPIRED` / `TOKEN_MISSING_OR_INVALID` | Not logged in, or the login has ended |
-| 400 | `VALIDATION_ERROR` | A form field is missing or wrong, the product does not exist, or the required date is before the promised date |
+| 400 | `VALIDATION_ERROR` | A field is missing or wrong, a product does not exist, a quantity is above 1000, or the required date is before the promised date; `details` names the field, e.g. `lines.1.quantity` |
 | 409 | `INSUFFICIENT_STOCK` | Not enough stock; `details` lists `sku`, `requested` and `available` |
 | 502 | `WAREHOUSE_UNAVAILABLE` | The warehouse could not be reached or answered with an error |
 
@@ -268,12 +282,13 @@ npm run prisma:studio    # Look at the database in the browser
 `npm test` runs the Vitest tests in `tests/`:
 
 - `orderNumber.test.ts`: checking and building order numbers
+- `orderRules.test.ts`: line numbers and adding up lines of the same product
 - `deliveryDate.test.ts`: promised delivery date (weekends, end of year) and the required-date rule
 - `accounts.test.ts`, `password.test.ts`, `token.test.ts`: the account rules, password hashing and the JWT (expired, forged, unsigned)
 - `AuthService.test.ts`: registering (company name, duplicate email), logging in with one general error, sessions and logging out
 - `auth.test.ts`: the `/api/auth` endpoints and their `400` / `401` / `409` answers, with real JWTs (`vitest.config.ts` sets a test `JWT_SECRET`)
-- `orders.test.ts`: `GET /api/orders` and `POST /api/orders`, covering the `meta` / `data` format, the filters, the form validation, the login check (`401`) and the `409` / `502` answers
-- `OrderService.test.ts`: placing an order for the logged-in customer (B2C or B2B): reservation, stored order, print job and `order_created`, `rejected_demand` on too little stock, releasing the reservation when storing fails
+- `orders.test.ts`: `GET /api/orders`, `GET /api/orders/delivery-dates`, `POST /api/orders/review` and `POST /api/orders`, covering the `meta` / `data` format, the filters, the validation of every line, the login check (`401`) and the `409` / `502` answers
+- `OrderService.test.ts`: reviewing and placing an order with several lines for a B2C or B2B customer: reservation, stored lines, one print job per line, `order_created` with every line, `rejected_demand` on too little stock, releasing every reservation when storing fails
 - `partnerClients.test.ts`: the calls to the warehouse and sending stored messages
 - `OutboxService.test.ts`: marking messages as sent, keeping failed ones, and the automatic retry
 

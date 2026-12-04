@@ -4,6 +4,9 @@
 	import {
 		loadPurchaseOrders,
 		totalQuantity,
+		statusLabel,
+		receivedDate,
+		REFRESH_INTERVAL_MS,
 		dispatchPurchaseOrder,
 		resendDispatchNotice,
 		type PurchaseOrder,
@@ -39,8 +42,12 @@
 		await refreshPurchaseOrders();
 	}
 
-	// Load the list when the page opens in the browser
-	onMount(refreshPurchaseOrders);
+	// Load the list when the page opens, then every few seconds, so new purchase orders from the warehouse appear by themselves
+	onMount(() => {
+		void refreshPurchaseOrders();
+		const timer = setInterval(refreshPurchaseOrders, REFRESH_INTERVAL_MS);
+		return () => clearInterval(timer);
+	});
 </script>
 
 <svelte:head>
@@ -49,7 +56,7 @@
 
 <main>
 	<h1>Hong Kong supplier – purchase orders</h1>
-	<p>Purchase orders from the Gifts-4-U warehouse, newest first.</p>
+	<p>Purchase orders from the Gifts-4-U warehouse, newest first. New orders appear by themselves.</p>
 
 	{#if outcome}
 		<p class="outcome {outcome.kind}" role="status">{outcome.message}</p>
@@ -66,6 +73,7 @@
 			<thead>
 				<tr>
 					<th>PO number</th>
+					<th>Received</th>
 					<th>Lines (SKU × quantity)</th>
 					<th>Total</th>
 					<th>Planned dispatch</th>
@@ -78,6 +86,7 @@
 				{#each purchaseOrders as purchaseOrder (purchaseOrder.po_number)}
 					<tr>
 						<td>{purchaseOrder.po_number}</td>
+						<td>{receivedDate(purchaseOrder)}</td>
 						<td>
 							{#each purchaseOrder.lines as line (line.line_number)}
 								<div>{line.sku} × {line.quantity}</div>
@@ -85,7 +94,7 @@
 						</td>
 						<td>{totalQuantity(purchaseOrder)}</td>
 						<td>{purchaseOrder.planned_dispatch_date}</td>
-						<td><span class="status {purchaseOrder.status}">{purchaseOrder.status}</span></td>
+						<td><span class="status {purchaseOrder.status}">{statusLabel(purchaseOrder.status)}</span></td>
 						<td>{purchaseOrder.eta ?? '-'}</td>
 						<td>
 							{#if purchaseOrder.status === 'received'}
@@ -137,6 +146,12 @@
 		padding: 0.1rem 0.5rem;
 		border-radius: 4px;
 		background: #eee;
+	}
+
+	/* Amber: still to dispatch. Green: dispatched. The label says the same in words. */
+	.status.received {
+		background: #fff4e5;
+		color: #8a4b00;
 	}
 
 	.status.dispatched {

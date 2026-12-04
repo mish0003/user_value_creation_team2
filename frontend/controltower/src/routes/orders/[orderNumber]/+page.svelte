@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { loadOrderDetail, type OrderDetail } from '#lib/controltower/orderDetail.ts';
+  import ReservationStatus from '#lib/controltower/ReservationStatus.svelte';
   let order = $state<OrderDetail | null>(null);
   let loading = $state(true);
   let unavailable = $state(false);
@@ -49,6 +50,7 @@
     {#if order.open_exceptions.length}<ul>{#each order.open_exceptions as exception}<li>{label(exception)}</li>{/each}</ul>{:else}<p>No open exceptions.</p>{/if}
     <h2>Last partner event</h2>
     {#if order.last_event}<p>{label(order.last_event.message_type)} from {order.last_event.source} at <time datetime={order.last_event.sent_at}>{order.last_event.sent_at}</time></p>{:else}<p>No partner event recorded for this order.</p>{/if}
+    <ReservationStatus orderNumber={page.params.orderNumber ?? ''} />
   {/if}
 </section>
 <style>
