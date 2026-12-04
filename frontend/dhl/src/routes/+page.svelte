@@ -58,6 +58,11 @@
 	let issueTypes = $state<Record<string, string>>({});
 	let nextAttemptDates = $state<Record<string, string>>({});
 	let rowShortageDates = $state<Record<string, string>>({});
+	let pendingTime = $state<{
+		shipmentId: string;
+		status: 'picked_up' | 'in_transit' | 'delivered';
+		value: string;
+	} | null>(null);
 	let editEtaValue = $state('');
 
 	function defaultTomorrowDate(): string {
@@ -72,10 +77,19 @@
 		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 	}
 
-	function openNativePicker(button: HTMLButtonElement) {
+	function openNativePicker(
+		button: HTMLButtonElement,
+		shipmentId: string,
+		status: 'picked_up' | 'in_transit' | 'delivered',
+	) {
 		const input = button.previousElementSibling as HTMLInputElement | null;
 		if (!input) return;
-		input.value = toLocalDateTimeInput(new Date().toISOString());
+		const initial =
+			pendingTime?.shipmentId === shipmentId && pendingTime?.status === status
+				? pendingTime.value
+				: toLocalDateTimeInput(new Date().toISOString());
+		input.value = initial;
+		pendingTime = { shipmentId, status, value: initial };
 		if (typeof input.showPicker === 'function') {
 			input.showPicker();
 		} else {
@@ -174,6 +188,7 @@
 				body: JSON.stringify(payload),
 			});
 
+			pendingTime = null;
 			const updated: Shipment = body.data.shipment;
 			shipments = shipments.map((s) => (s.shipment_id === shipmentId ? updated : s));
 			if (selectedShipment?.shipment_id === shipmentId) {
@@ -341,13 +356,13 @@
 										class="hidden-picker"
 										tabindex="-1"
 										aria-hidden="true"
-										onchange={(e) => {
+										oninput={(e) => {
 											if (e.currentTarget.value) {
-												setStatus(
-													shipment.shipment_id,
-													'picked_up',
-													new Date(e.currentTarget.value).toISOString(),
-												);
+												pendingTime = {
+													shipmentId: shipment.shipment_id,
+													status: 'picked_up',
+													value: e.currentTarget.value,
+												};
 											}
 										}}
 									/>
@@ -355,7 +370,7 @@
 										class="arrow-btn"
 										title="Pick a custom date/time for Picked up"
 										disabled={busyId === shipment.shipment_id}
-										onclick={(e) => openNativePicker(e.currentTarget)}
+										onclick={(e) => openNativePicker(e.currentTarget, shipment.shipment_id, 'picked_up')}
 									>
 										▾
 									</button>
@@ -373,13 +388,13 @@
 										class="hidden-picker"
 										tabindex="-1"
 										aria-hidden="true"
-										onchange={(e) => {
+										oninput={(e) => {
 											if (e.currentTarget.value) {
-												setStatus(
-													shipment.shipment_id,
-													'in_transit',
-													new Date(e.currentTarget.value).toISOString(),
-												);
+												pendingTime = {
+													shipmentId: shipment.shipment_id,
+													status: 'in_transit',
+													value: e.currentTarget.value,
+												};
 											}
 										}}
 									/>
@@ -387,7 +402,7 @@
 										class="arrow-btn"
 										title="Pick a custom ETA date/time for In transit"
 										disabled={busyId === shipment.shipment_id}
-										onclick={(e) => openNativePicker(e.currentTarget)}
+										onclick={(e) => openNativePicker(e.currentTarget, shipment.shipment_id, 'in_transit')}
 									>
 										▾
 									</button>
@@ -405,13 +420,13 @@
 										class="hidden-picker"
 										tabindex="-1"
 										aria-hidden="true"
-										onchange={(e) => {
+										oninput={(e) => {
 											if (e.currentTarget.value) {
-												setStatus(
-													shipment.shipment_id,
-													'delivered',
-													new Date(e.currentTarget.value).toISOString(),
-												);
+												pendingTime = {
+													shipmentId: shipment.shipment_id,
+													status: 'delivered',
+													value: e.currentTarget.value,
+												};
 											}
 										}}
 									/>
@@ -419,11 +434,30 @@
 										class="arrow-btn"
 										title="Pick a custom date/time for Delivered"
 										disabled={busyId === shipment.shipment_id}
-										onclick={(e) => openNativePicker(e.currentTarget)}
+										onclick={(e) => openNativePicker(e.currentTarget, shipment.shipment_id, 'delivered')}
 									>
 										▾
 									</button>
 								</span>
+
+								{#if pendingTime?.shipmentId === shipment.shipment_id}
+									<span class="pending-confirm">
+										<span>{pendingTime.status.replace('_', ' ')}: {pendingTime.value.replace('T', ' ')}</span>
+										<button
+											disabled={busyId === shipment.shipment_id}
+											onclick={() =>
+												pendingTime &&
+												setStatus(
+													shipment.shipment_id,
+													pendingTime.status,
+													new Date(pendingTime.value).toISOString(),
+												)}
+										>
+											Confirm
+										</button>
+										<button onclick={() => (pendingTime = null)} title="Cancel">✕</button>
+									</span>
+								{/if}
 							</div>
 
 							<div class="fail-box">
@@ -612,6 +646,17 @@
 		border-top-left-radius: 0;
 		border-bottom-left-radius: 0;
 		cursor: pointer;
+	}
+
+	.pending-confirm {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		padding: 0.2rem 0.45rem;
+		background: #eef4ff;
+		border: 1px solid #b6c8f5;
+		border-radius: 4px;
+		font-size: 0.8rem;
 	}
 
 	.fail-box {
