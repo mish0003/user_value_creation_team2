@@ -6,11 +6,11 @@ import type { AddressInfo } from 'node:net';
 // vi.hoisted makes the fake function exist before vi.mock runs.
 // The fake auth service knows one session: "fiona-session" belongs to Fiona (user 1).
 // The JWTs are real: vitest.config.ts sets JWT_SECRET=test-secret.
-const { getOrders, placeOrder, findCustomerBySession } = vi.hoisted(() => ({
-  getOrders: vi.fn(), placeOrder: vi.fn(), findCustomerBySession: vi.fn(),
+const { getOrders, placeOrder, reviewOrder, getDeliveryDates, findCustomerBySession } = vi.hoisted(() => ({
+  getOrders: vi.fn(), placeOrder: vi.fn(), reviewOrder: vi.fn(), getDeliveryDates: vi.fn(), findCustomerBySession: vi.fn(),
 }));
 vi.mock('../src/services/index.js', () => ({
-  orderService: { getOrders, placeOrder },
+  orderService: { getOrders, placeOrder, reviewOrder, getDeliveryDates },
   authService: { findCustomerBySession },
 }));
 import { signToken } from '../src/lib/token.js';
@@ -49,6 +49,8 @@ const fiona = { id: 1, email: 'fiona@example.com', firstName: 'Fiona', lastName:
 beforeEach(() => {
   getOrders.mockReset();
   placeOrder.mockReset();
+  reviewOrder.mockReset();
+  getDeliveryDates.mockReset();
   findCustomerBySession.mockReset();
   findCustomerBySession.mockImplementation((sessionId: string, userId: number) =>
     Promise.resolve(sessionId === 'fiona-session' && userId === 1 ? fiona : null));
@@ -101,12 +103,13 @@ describe('GET /api/orders', () => {
   });
 });
 
-describe('POST /api/orders', () => {
-  const address = {
-    recipient_name: 'Fiona de Vries', street: 'Edisonweg', house_number: '4',
-    postal_code: '4382 NW', city: 'Vlissingen', country: 'nl',
-  };
+const address = {
+  recipient_name: 'Fiona de Vries', street: 'Edisonweg', house_number: '4',
+  postal_code: '4382 NW', city: 'Vlissingen', country: 'nl',
+};
+const lines = [{ sku: 'SKU02LW', quantity: 2 }, { sku: 'SKU07MB', quantity: 1 }];
 
+describe('POST /api/orders', () => {
   const fionaToken = signToken(1, 'personal', 'fiona-session').token;
 
   function post(body: unknown, token: string | null = fionaToken) {
@@ -118,7 +121,7 @@ describe('POST /api/orders', () => {
   }
 
   it('returns 401 without a login and places nothing (US-WS-02)', async () => {
-    const response = await post({ sku: 'SKU02LW', quantity: 2, delivery_address: address }, null);
+    const response = await post({ lines, delivery_address: address }, null);
     const body = await response.json();
 
     expect(response.status).toBe(401);
@@ -130,7 +133,7 @@ describe('POST /api/orders', () => {
   it('returns 401 for a forged or logged-out token', async () => {
     const loggedOut = signToken(1, 'personal', 'logged-out-session').token;
     for (const token of ['not-a-jwt', loggedOut]) {
-      const response = await post({ sku: 'SKU02LW', quantity: 2, delivery_address: address }, token);
+      const response = await post({ lines, delivery_address: address }, token);
       expect(response.status).toBe(401);
     }
     expect(placeOrder).not.toHaveBeenCalled();
@@ -143,7 +146,7 @@ describe('POST /api/orders', () => {
     ];
     placeOrder.mockResolvedValue({ order: { ...fakeOrder, orderNumber: 'ORD-2026-000104' }, deliveries });
 
-    const response = await post({ sku: 'SKU02LW', quantity: 2, delivery_address: address });
+    const response = await post({ lines, delivery_address: address });
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -152,15 +155,36 @@ describe('POST /api/orders', () => {
     expect(body.data.messages).toEqual(deliveries);
     // The country code is cleaned up before it reaches the service
     // The order is placed for the logged-in customer
-    expect(placeOrder).toHaveBeenCalledWith({ sku: 'SKU02LW', quantity: 2, delivery_address: { ...address, country: 'NL' } }, fiona);
+    expect(placeOrder).toHaveBeenCalledWith({ lines, delivery_address: { ...address, country: 'NL' } }, fiona);
   });
 
   it('returns 400 VALIDATION_ERROR listing the wrong fields', async () => {
-    const response = await post({ sku: '', quantity: 0, delivery_address: { ...address, city: ' ' } });
+    const response = await post({ lines: [{ sku: '', quantity: 0 }, { sku: 'SKU02LW', quantity: 1.5 }], delivery_address: { ...address, city: ' ' } });
     const body = await response.json();
 
     expect(response.status).toBe(400);
-    expect(body.error.details.map((d: { field: string }) => d.field).sort()).toEqual(['delivery_address.city', 'quantity', 'sku']);
+    expect(body.error.details.map((d: { field: string }) => d.field).sort())
+      .toEqual(['delivery_address.city', 'lines.0.quantity', 'lines.0.sku', 'lines.1.quantity']);
+    expect(placeOrder).not.toHaveBeenCalled();
+  });
+
+  it('needs at least one order line and a delivery address (US-WS-04)', async () => {
+    const response = await post({ lines: [] });
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.error.details).toEqual(expect.arrayContaining([
+      { field: 'lines', message: 'Add at least one product' },
+      expect.objectContaining({ field: 'delivery_address' }),
+    ]));
+    expect(placeOrder).not.toHaveBeenCalled();
+  });
+
+  it('limits every line to 1000', async () => {
+    const response = await post({ lines: [{ sku: 'SKU02LW', quantity: 1001 }], delivery_address: address });
+    const body = await response.json();
+    expect(response.status).toBe(400);
+    expect(body.error.details).toEqual([{ field: 'lines.0.quantity', message: 'must be at most 1000' }]);
     expect(placeOrder).not.toHaveBeenCalled();
   });
 
@@ -168,7 +192,7 @@ describe('POST /api/orders', () => {
     const details = [{ sku: 'SKU02LW', requested: 5, available: 3 }];
     placeOrder.mockRejectedValue(new AppError(409, 'INSUFFICIENT_STOCK', 'Not enough stock for SKU02LW', details));
 
-    const response = await post({ sku: 'SKU02LW', quantity: 5, delivery_address: address });
+    const response = await post({ lines, delivery_address: address });
     const body = await response.json();
 
     expect(response.status).toBe(409);
@@ -177,8 +201,64 @@ describe('POST /api/orders', () => {
 
   it('returns 502 when the warehouse is down', async () => {
     placeOrder.mockRejectedValue(new AppError(502, 'WAREHOUSE_UNAVAILABLE', 'The warehouse could not be reached'));
-    const response = await post({ sku: 'SKU02LW', quantity: 1, delivery_address: address });
+    const response = await post({ lines, delivery_address: address });
     expect(response.status).toBe(502);
     expect((await response.json()).error.code).toBe('WAREHOUSE_UNAVAILABLE');
+  });
+});
+
+describe('POST /api/orders/review (US-WS-07)', () => {
+  const fionaToken = signToken(1, 'personal', 'fiona-session').token;
+  const mug = { sku: 'SKU02LW', name: 'Mug', size: 'L', colour: 'White', unit_price_cents: 1295, available_quantity: 40 };
+  const shirt = { sku: 'SKU07MB', name: 'T-shirt', size: 'M', colour: 'Black', unit_price_cents: 1995, available_quantity: 5 };
+
+  function review(body: unknown, token: string | null = fionaToken) {
+    return fetch(`${baseUrl}/api/orders/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it('returns the summary with every line, the total and both delivery dates', async () => {
+    reviewOrder.mockResolvedValue({
+      customerType: 'B2C', promisedDeliveryDate: '2026-12-04', requiredDeliveryDate: '2026-12-10',
+      lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 2, product: mug }, { line_number: 2, sku: 'SKU07MB', quantity: 1, product: shirt }],
+    });
+
+    const response = await review({ lines, delivery_address: address, required_delivery_date: '2026-12-10' });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.meta.message_type).toBe('order_review');
+    expect(body.data).toEqual({
+      customer_type: 'B2C',
+      lines: [
+        { line_number: 1, sku: 'SKU02LW', name: 'Mug', size: 'L', colour: 'White', quantity: 2, unit_price_cents: 1295, line_total_cents: 2590 },
+        { line_number: 2, sku: 'SKU07MB', name: 'T-shirt', size: 'M', colour: 'Black', quantity: 1, unit_price_cents: 1995, line_total_cents: 1995 },
+      ],
+      total_cents: 4585,
+      delivery_address: { ...address, country: 'NL' },
+      promised_delivery_date: '2026-12-04',
+      required_delivery_date: '2026-12-10',
+    });
+  });
+
+  it('needs a login', async () => {
+    const response = await review({ lines, delivery_address: address }, null);
+    expect(response.status).toBe(401);
+    expect(reviewOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/orders/delivery-dates (US-WS-07)', () => {
+  it('returns the promised date for an order placed today, also as the earliest required date', async () => {
+    getDeliveryDates.mockReturnValue({ promisedDeliveryDate: '2026-12-11', earliestRequiredDeliveryDate: '2026-12-11' });
+
+    const response = await fetch(`${baseUrl}/api/orders/delivery-dates`);
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.data).toEqual({ promised_delivery_date: '2026-12-11', earliest_required_delivery_date: '2026-12-11' });
   });
 });
