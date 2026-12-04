@@ -39,3 +39,10 @@ export async function loadManagement(role: Role, requester: typeof api = api): P
         throw new Error('Supervisor role required');
     return (await requester('/controltower/api/management/kpis?role=supervisor', { signal: AbortSignal.timeout(5000) })).data;
 }
+
+export function formatEvidence(metric: Metric, value: number | null): string {
+    if (value === null) return 'Not available';
+    if (metric === 'on_time_delivery_rate') return value === 1 ? 'On time' : 'Late';
+    if (metric === 'stock_shortages') return `${value} report`;
+    return formatMetric(metric, value);
+}
