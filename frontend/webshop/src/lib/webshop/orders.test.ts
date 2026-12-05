@@ -6,6 +6,7 @@ import {
 	placeOrder,
 	productLabel,
 	reviewOrder,
+	shortfallText,
 	stockLabel,
 	type OrderForm,
 	type Product
@@ -27,7 +28,7 @@ function answer(status: number, body: unknown) {
 
 const order = { order_number: 'ORD-2026-000104', promised_delivery_date: '2026-12-04', required_delivery_date: '2026-12-04', lines: [] };
 
-describe('reviewOrder (US-WS-07)', () => {
+describe('reviewOrder (US-WS-07, US-WS-08)', () => {
 	it('posts the order with every line to the review endpoint, with the login token', async () => {
 		const review = { customer_type: 'B2C', lines: [], total_cents: 0, delivery_address: address, promised_delivery_date: '2026-12-04', required_delivery_date: '2026-12-04' };
 		const request = vi.fn().mockReturnValue(answer(200, { data: review }));
@@ -39,9 +40,15 @@ describe('reviewOrder (US-WS-07)', () => {
 		expect(JSON.parse(init.body)).toEqual(form);
 		expect(init.headers).toMatchObject({ Authorization: 'Bearer good-token' });
 	});
+
+	it('returns the available quantity per product when there is not enough stock', async () => {
+		const details = [{ sku: 'SKU07MB', requested: 8, available: 5 }];
+		const request = vi.fn().mockReturnValue(answer(409, { error: { code: 'INSUFFICIENT_STOCK', message: 'x', details } }));
+		expect(await reviewOrder(form, TOKEN, request)).toEqual({ kind: 'shortage', message: 'There is not enough stock for your order.', shortfalls: details });
+	});
 });
 
-describe('placeOrder (US-WS-04)', () => {
+describe('placeOrder (US-WS-04, US-WS-09)', () => {
 	it('posts the order with every line to the web shop', async () => {
 		const request = vi.fn().mockReturnValue(answer(201, { data: { order, messages: [] } }));
 		const outcome = await placeOrder(form, TOKEN, request);
@@ -53,13 +60,10 @@ describe('placeOrder (US-WS-04)', () => {
 		expect(outcome).toEqual({ kind: 'success', message: 'Order ORD-2026-000104 is placed.', order });
 	});
 
-	it('shows the available quantity when there is not enough stock', async () => {
-		const details = [{ sku: 'SKU02LW', requested: 2, available: 1 }];
-		const request = vi.fn().mockReturnValue(answer(409, { error: { code: 'INSUFFICIENT_STOCK', message: 'Not enough stock', details } }));
-		expect(await placeOrder(form, TOKEN, request)).toEqual({
-			kind: 'error',
-			message: 'Not enough stock (SKU02LW: only 1 available). Lower the quantity and try again.'
-		});
+	it('says "No longer available" when someone else bought the stock in the meantime', async () => {
+		const details = [{ sku: 'SKU02LW', requested: 2, available: 0 }];
+		const request = vi.fn().mockReturnValue(answer(409, { error: { code: 'INSUFFICIENT_STOCK', message: 'No longer available', details } }));
+		expect(await placeOrder(form, TOKEN, request)).toEqual({ kind: 'no_longer_available', message: 'No longer available', shortfalls: details });
 	});
 
 	it('warns once per partner that could not be told yet', async () => {
@@ -136,6 +140,12 @@ describe('labels (US-WS-03)', () => {
 	it('says whether a product is in stock', () => {
 		expect(stockLabel(mug)).toBe('In stock (40)');
 		expect(stockLabel({ ...mug, available_quantity: 0 })).toBe('Out of stock');
+	});
+
+	it('explains a shortfall with the available quantity (US-WS-08)', () => {
+		expect(shortfallText({ sku: 'SKU02LW', requested: 8, available: 5 }, [mug])).toBe('Mug L, White: you asked for 8, only 5 available');
+		expect(shortfallText({ sku: 'SKU02LW', requested: 1, available: 0 }, [mug])).toBe('Mug L, White: none available');
+		expect(shortfallText({ sku: 'SKU99XX', requested: 1, available: 0 }, [mug])).toBe('SKU99XX: none available');
 	});
 
 	it('shows dates as day-month-year', () => {
