@@ -325,8 +325,10 @@
 </svelte:head>
 
 <main>
-	<h1>DHL (LSP)</h1>
-	<p>Current transport bookings and shipment statuses.</p>
+	<header class="page-header">
+		<div class="dhl-badge">DHL</div>
+		<p class="subtitle">Current transport bookings and shipment statuses.</p>
+	</header>
 
 	{#if feedback}
 		<p class="success">{feedback}</p>
@@ -709,11 +711,37 @@
 </main>
 
 <style>
+	:global(body) {
+		background: #ffffff;
+		color: #111827;
+		margin: 0;
+	}
+
 	main {
 		font-family: system-ui, sans-serif;
 		max-width: 1400px;
 		margin: 2rem auto;
-		padding: 0 1rem;
+		padding: 0 1.25rem;
+	}
+
+	.page-header {
+		margin-bottom: 1.5rem;
+	}
+
+	.dhl-badge {
+		display: inline-block;
+		padding: 0.25rem 0.75rem;
+		background: #ffcc00;
+		color: #b52b2b;
+		font-size: 1.5rem;
+		font-weight: 800;
+		letter-spacing: 0.04em;
+	}
+
+	.subtitle {
+		margin: 0.5rem 0 0;
+		color: #555555;
+		font-size: 0.9rem;
 	}
 
 	.page-layout {
@@ -730,13 +758,20 @@
 	table {
 		width: 100%;
 		border-collapse: collapse;
+		background: #ffffff;
+		border: 1px solid #d1d5db;
+	}
+
+	thead tr {
+		background: #f3f4f6;
+		border-bottom: 1px solid #d1d5db;
 	}
 
 	th,
 	td {
 		text-align: left;
-		padding: 0.5rem;
-		border-bottom: 1px solid #ddd;
+		padding: 0.65rem 0.75rem;
+		border-bottom: 1px solid #e5e7eb;
 	}
 
 	.actions {
@@ -865,8 +900,7 @@
 
 	.detail-card {
 		padding: 0.85rem 1.1rem;
-		border: 1px solid #ccc;
-		border-radius: 6px;
+		border: 1px solid #d1d5db;
 		background: #fff;
 	}
 
