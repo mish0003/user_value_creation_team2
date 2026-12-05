@@ -27,6 +27,7 @@ async function main() {
 
   // Start from empty tables, so the demo data is the same on every run (children first)
   await prisma.session.deleteMany();
+  await prisma.orderNumberCounter.deleteMany();
   await prisma.outboxMessage.deleteMany();
   await prisma.return.deleteMany();
   await prisma.orderItem.deleteMany();

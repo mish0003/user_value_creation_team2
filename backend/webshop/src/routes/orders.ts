@@ -18,13 +18,14 @@ const orderQuerySchema = z.object({
     .optional(),
 });
 
-// The order page (US-WS-04): one or more products, each with its own quantity, and the delivery address
+// The order page (US-WS-04): one or more products, each with its own quantity, and the delivery address.
+// The maximum quantity depends on the account type (US-WS-06), so OrderService checks that.
 const text = z.string().trim().min(1, 'is required');
 const placeOrderSchema = z.object({
   lines: z
     .array(z.object({
       sku: text,
-      quantity: z.number().int('must be a whole number').min(1, 'must be at least 1').max(1000, 'must be at most 1000'),
+      quantity: z.number().int('must be a whole number').min(1, 'must be at least 1'),
     }), { required_error: 'Add at least one product' })
     .min(1, 'Add at least one product')
     .max(50, 'An order can have at most 50 lines'),
@@ -70,7 +71,7 @@ function toOrderSummary(order: {
   };
 }
 
-// The order summary the customer checks before confirming (US-WS-07)
+// The order summary the customer checks before confirming (US-WS-07, US-WS-08)
 function toReview(order: PreparedOrder, deliveryAddress: unknown) {
   const lines = order.lines.map((line) => ({
     line_number: line.line_number,
@@ -105,8 +106,9 @@ ordersRouter.get('/delivery-dates', (_req, res) => {
   });
 });
 
-// POST /api/orders/review – checks the order without reserving anything (US-WS-07).
+// POST /api/orders/review – checks the order and the stock without reserving anything (US-WS-07, US-WS-08).
 // 200: the summary to show before "Confirm order", with both delivery dates.
+// 409 INSUFFICIENT_STOCK: not enough stock; error.details lists { sku, requested, available } per product.
 ordersRouter.post('/review', requireLogin, asyncHandler(async (req, res) => {
   const input = placeOrderSchema.parse(req.body);
   const prepared = await orderService.reviewOrder(input, currentCustomer(res));
@@ -130,7 +132,7 @@ ordersRouter.get('/', asyncHandler(async (req, res) => {
 // Only for logged-in customers (US-WS-02); without a valid login the answer is 401.
 // 201: the order is stored. data.messages says whether printing and the control tower got their message;
 // a message that did not get through is resent automatically.
-// 409 INSUFFICIENT_STOCK: not enough stock; error.details lists { sku, requested, available } per product.
+// 409 INSUFFICIENT_STOCK "No longer available": someone else bought the stock in the meantime (US-WS-09).
 ordersRouter.post('/', requireLogin, asyncHandler(async (req, res) => {
   const input = placeOrderSchema.parse(req.body);
 

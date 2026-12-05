@@ -11,12 +11,13 @@
 		placeOrder,
 		productLabel,
 		reviewOrder,
+		shortfallText,
 		type OrderForm,
 		type OrderReview,
 		type PlacedOrder,
 		type Product
 	} from '#lib/webshop/orders.js';
-	import { cartTotalCents } from '#lib/webshop/cart.js';
+	import { cartShortfalls, cartTotalCents, type Shortfall } from '#lib/webshop/cart.js';
 	import { cart } from '#lib/webshop/cart.svelte.js';
 	import { displayName, loginUrl } from '#lib/webshop/auth.js';
 	import { session } from '#lib/webshop/session.svelte.js';
@@ -33,11 +34,17 @@
 
 	let review = $state<OrderReview | null>(null);
 	let placed = $state<{ order: PlacedOrder; lines: OrderReview['lines']; message: string; kind: string } | null>(null);
+	// Not enough stock, found by the web shop when reviewing (US-WS-08) or when confirming (US-WS-09)
+	let stockProblem = $state<{ title: string; shortfalls: Shortfall[] } | null>(null);
 	let errorMessage = $state('');
 	let isBusy = $state(false);
 
 	const productBySku = $derived(new Map(products.map((p) => [p.sku, p])));
+	// US-WS-08: lines asking for more than the warehouse has, checked while the customer edits the order
+	const shortfalls = $derived(cartShortfalls(cart.lines, products));
 	const total = $derived(cartTotalCents(cart.lines, products));
+	// US-WS-06: a personal account orders at most 1000 per product; a business account has no limit
+	const maxPerLine = $derived(session.customer?.customer_type === 'B2B' ? undefined : 1000);
 
 	// Fill in the customer's name and saved address once per logged-in customer
 	let prefilledFor = '';
@@ -67,10 +74,11 @@
 		await goto(loginUrl(reason, '/order'));
 	}
 
-	// "Review order": the web shop checks the order and reserves nothing yet
+	// "Review order": the web shop checks the order and the stock, and reserves nothing yet
 	async function handleReview(event: SubmitEvent) {
 		event.preventDefault();
 		errorMessage = '';
+		stockProblem = null;
 		isBusy = true;
 		const outcome = await reviewOrder(form(), session.token);
 		isBusy = false;
@@ -78,6 +86,9 @@
 		if (outcome.kind === 'review') {
 			review = outcome.review;
 			step = 'review';
+		} else if (outcome.kind === 'shortage') {
+			stockProblem = { title: outcome.message, shortfalls: outcome.shortfalls };
+			await refreshProducts();
 		} else if (outcome.loginRequired) {
 			await toLogin(outcome.loginRequired);
 		} else {
@@ -95,12 +106,22 @@
 		if (outcome.kind === 'error') {
 			if (outcome.loginRequired) await toLogin(outcome.loginRequired);
 			else errorMessage = outcome.message;
+		} else if (outcome.kind === 'no_longer_available') {
+			// US-WS-09: someone else bought the last units while this customer was ordering
+			stockProblem = { title: outcome.message, shortfalls: outcome.shortfalls };
+			step = 'edit';
 			await refreshProducts();
 		} else {
 			placed = { order: outcome.order, lines: review?.lines ?? [], message: outcome.message, kind: outcome.kind };
 			step = 'placed';
 			cart.clear();
 		}
+	}
+
+	// "I can order up to that amount" (US-WS-08)
+	function lowerToAvailable(list: Shortfall[]) {
+		cart.lowerToAvailable(list);
+		stockProblem = null;
 	}
 
 	onMount(async () => {
@@ -193,6 +214,19 @@
 {:else}
 	<h1>Your order</h1>
 
+	{#if stockProblem}
+		<!-- US-WS-08 / US-WS-09: show the available quantity, and let the customer order up to that amount -->
+		<div class="outcome error" role="alert">
+			<strong>{stockProblem.title}</strong>
+			<ul>
+				{#each stockProblem.shortfalls as shortfall (shortfall.sku)}
+					<li>{shortfallText(shortfall, products)}</li>
+				{/each}
+			</ul>
+			<button type="button" onclick={() => lowerToAvailable(stockProblem!.shortfalls)}>Change to the available quantity</button>
+		</div>
+	{/if}
+
 	{#if cart.lines.length === 0}
 		<p>Your order is empty. <a href="/">Choose products</a></p>
 	{:else if productError}
@@ -205,8 +239,14 @@
 			<tbody>
 				{#each cart.lines as line (line.sku)}
 					{@const product = productBySku.get(line.sku)}
+					{@const short = shortfalls.find((s) => s.sku === line.sku)}
 					<tr>
-						<td>{product ? productLabel(product) : line.sku}</td>
+						<td>
+							{product ? productLabel(product) : line.sku}
+							{#if short}
+								<span class="line-warning">{short.available === 0 ? 'None available' : `Only ${short.available} available`}</span>
+							{/if}
+						</td>
 						<td>{product ? formatPrice(product.unit_price_cents) : '–'}</td>
 						<td>
 							<label>
@@ -214,9 +254,10 @@
 								<input
 									type="number"
 									min="1"
-									max="1000"
+									max={maxPerLine}
 									step="1"
 									value={line.quantity}
+									aria-invalid={!!short}
 									onchange={(event) => cart.setQuantity(line.sku, event.currentTarget.valueAsNumber)}
 								/>
 							</label>
@@ -230,6 +271,13 @@
 				<tr><td colspan="3">Total</td><td colspan="2"><strong>{formatPrice(total)}</strong></td></tr>
 			</tfoot>
 		</table>
+
+		{#if shortfalls.length > 0 && !stockProblem}
+			<p class="outcome warning" role="status">
+				Not enough stock for some products. Lower the quantity, or
+				<button type="button" class="link" onclick={() => lowerToAvailable(shortfalls)}>change to the available quantity</button>.
+			</p>
+		{/if}
 
 		{#if !session.customer}
 			<!-- US-WS-02: orders can only be placed while logged in -->
@@ -263,7 +311,7 @@
 					<p class="outcome error" role="alert">{errorMessage}</p>
 				{/if}
 
-				<button type="submit" disabled={isBusy}>{isBusy ? 'Checking…' : 'Review order'}</button>
+				<button type="submit" disabled={isBusy || shortfalls.length > 0}>{isBusy ? 'Checking…' : 'Review order'}</button>
 			</form>
 		{/if}
 	{/if}
@@ -314,6 +362,15 @@
 		padding: 0.5rem 1rem;
 	}
 
+	button.link {
+		padding: 0;
+		border: none;
+		background: none;
+		color: inherit;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+
 	.actions {
 		display: flex;
 		gap: 0.75rem;
@@ -333,6 +390,12 @@
 		margin: 0;
 	}
 
+	.line-warning {
+		display: block;
+		color: #b00020;
+		font-size: 0.9rem;
+	}
+
 	.hint {
 		color: #555;
 		font-size: 0.9rem;
@@ -345,6 +408,10 @@
 	.outcome {
 		padding: 0.5rem 0.75rem;
 		border-radius: 4px;
+	}
+
+	.outcome ul {
+		margin: 0.5rem 0;
 	}
 
 	.outcome.success {

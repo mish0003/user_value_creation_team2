@@ -1,11 +1,12 @@
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { createMeta } from '../lib/messages.js';
-import { nextOrderNumber } from '../lib/orderNumber.js';
+import { formatOrderNumber } from '../lib/orderNumber.js';
 import { calculatePromisedDeliveryDate, isRequiredDateAllowed } from '../lib/deliveryDate.js';
 import { customerTypeFor } from '../lib/accounts.js';
-import { numberLines, totalQuantityBySku, type RequestedLine } from '../lib/orderRules.js';
+import { findShortfalls, linesOverLimit, MAX_B2C_QUANTITY_PER_LINE, numberLines, totalQuantityBySku, type RequestedLine } from '../lib/orderRules.js';
 import {
+  fetchAvailableQuantity,
   fetchProducts,
   releaseReservation,
   reserveStock,
@@ -53,6 +54,9 @@ export interface PlaceOrderResult {
   deliveries: DeliveryResult[];
 }
 
+// The message the customer sees when someone else bought the last units while they were ordering (US-WS-09)
+export const NO_LONGER_AVAILABLE_MESSAGE = 'No longer available';
+
 // Reads the shortfall per product from the warehouse's 409 details, for the rejected_demand event
 function toShortfalls(details: unknown[] | undefined, lines: RequestedLine[]): Shortfall[] {
   const shortfalls = (details ?? []).filter(
@@ -80,7 +84,7 @@ export class OrderService {
   }
 
   // Checks everything about an order that can be checked without reserving stock:
-  // every product exists and the required date is not too early.
+  // every product exists, the quantities are allowed for this customer, and the required date is not too early.
   async prepareOrder(input: PlaceOrderInput, customer: Customer, now = new Date()): Promise<PreparedOrder> {
     const customerType = customerTypeFor(customer.accountType);
 
@@ -91,6 +95,14 @@ export class OrderService {
     if (unknown.length > 0) {
       throw new AppError(400, 'VALIDATION_ERROR', 'One or more products do not exist', unknown.map((index) => ({
         field: `lines.${index}.sku`, message: `Product ${input.lines[index].sku} does not exist`,
+      })));
+    }
+
+    // US-WS-06: only a business account may order more than 1000 of a product
+    const overLimit = linesOverLimit(input.lines, customerType);
+    if (overLimit.length > 0) {
+      throw new AppError(400, 'VALIDATION_ERROR', `You can order at most ${MAX_B2C_QUANTITY_PER_LINE} per product. For larger quantities, use a business account.`, overLimit.map((index) => ({
+        field: `lines.${index}.quantity`, message: `must be at most ${MAX_B2C_QUANTITY_PER_LINE}`,
       })));
     }
 
@@ -107,10 +119,20 @@ export class OrderService {
     return { customerType, lines, promisedDeliveryDate, requiredDeliveryDate };
   }
 
-  // US-WS-07: the order summary the customer sees before confirming, with both delivery dates.
-  // Nothing is reserved or stored yet.
+  // US-WS-08: the order summary the customer sees before confirming. It checks the stock at the warehouse
+  // (nothing is reserved). When there is not enough, the order is rejected before it is confirmed:
+  // the answer lists the available quantity per product, and the control tower gets rejected_demand.
   async reviewOrder(input: PlaceOrderInput, customer: Customer, now = new Date()): Promise<PreparedOrder> {
-    return this.prepareOrder(input, customer, now);
+    const prepared = await this.prepareOrder(input, customer, now);
+
+    const totals = totalQuantityBySku(input.lines);
+    const available = await Promise.all([...totals].map(async ([sku, quantity]) => [sku, await fetchAvailableQuantity(sku, quantity)] as const));
+    const shortfalls = findShortfalls(input.lines, new Map(available));
+    if (shortfalls.length > 0) {
+      await this.reportRejectedDemand(prepared.customerType, shortfalls);
+      throw new AppError(409, 'INSUFFICIENT_STOCK', 'There is not enough stock for your order', shortfalls);
+    }
+    return prepared;
   }
 
   // Place order (contracts.md section 4, steps 1–2):
@@ -121,25 +143,21 @@ export class OrderService {
     const prepared = await this.prepareOrder(input, customer, now);
     const { customerType, lines, promisedDeliveryDate, requiredDeliveryDate } = prepared;
 
-    const year = now.getUTCFullYear();
-    const last = await prisma.order.findFirst({
-      where: { orderNumber: { startsWith: `ORD-${year}-` } },
-      orderBy: { orderNumber: 'desc' },
-      select: { orderNumber: true },
-    });
-    const orderNumber = nextOrderNumber(last?.orderNumber ?? null, year);
+    const orderNumber = await this.claimOrderNumber(now.getUTCFullYear());
     const orderLines = lines.map(({ line_number, sku, quantity }) => ({ line_number, sku, quantity }));
 
-    // Step 2: the order is only stored after the warehouse reserved every line (all lines together, or none).
-    // On 409 the customer sees the available quantity, the control tower gets rejected_demand,
-    // and no order is stored (contracts.md, section 4, step 1).
+    // Step 2 (US-WS-09): the order is only stored after the warehouse reserved every line. The warehouse reserves
+    // all lines in one transaction, so two customers can never both get the last unit. When the reservation fails,
+    // the customer sees "No longer available", the control tower gets rejected_demand, and no order is stored.
     let reservationRefs: Map<number, string>;
     try {
       const reservations = await reserveStock(orderNumber, orderLines);
       reservationRefs = new Map(reservations.map((r) => [r.line_number, r.reservation_ref]));
     } catch (error) {
       if (error instanceof AppError && error.code === 'INSUFFICIENT_STOCK') {
-        await this.reportRejectedDemand(customerType, toShortfalls(error.details, orderLines));
+        const shortfalls = toShortfalls(error.details, orderLines);
+        await this.reportRejectedDemand(customerType, shortfalls);
+        throw new AppError(409, 'INSUFFICIENT_STOCK', NO_LONGER_AVAILABLE_MESSAGE, shortfalls);
       }
       throw error;
     }
@@ -192,12 +210,14 @@ export class OrderService {
           },
         }));
 
-        // Event for the control tower: new order, status received_reserved (contracts.md, section 6)
+        // Event for the control tower: new order, status received_reserved (contracts.md, section 6).
+        // company_name is the company of a business account (US-WS-06), null for B2C.
         const orderCreated = {
           meta: createMeta('order_created'),
           data: {
             order_number: orderNumber,
             customer_type: customerType,
+            company_name: customer.companyName,
             lines: lines.map((line) => ({
               line_number: line.line_number,
               sku: line.sku,
@@ -231,6 +251,20 @@ export class OrderService {
     // Step 4: send right away. Anything that fails stays in the outbox and is retried automatically.
     const deliveries = await outboxService.deliver(created.messages);
     return { order: created.order, deliveries };
+  }
+
+  // Hands out the next order number of the year in one SQL statement, so two orders placed at the same moment
+  // never get the same number. The first time in a year it continues after the highest stored order number
+  // (e.g. the seeded demo orders); after that it always continues after both the counter and the stored orders.
+  // A number of an order that was rejected is not used again.
+  async claimOrderNumber(year: number): Promise<string> {
+    const prefix = `ORD-${year}-%`;
+    const rows = await prisma.$queryRaw<{ last_number: number | bigint }[]>`
+      INSERT INTO order_number_counters (year, last_number)
+      VALUES (${year}, COALESCE((SELECT MAX(CAST(substr(order_number, 10) AS INTEGER)) FROM orders WHERE order_number LIKE ${prefix}), 0) + 1)
+      ON CONFLICT (year) DO UPDATE SET last_number = MAX(order_number_counters.last_number + 1, excluded.last_number)
+      RETURNING last_number`;
+    return formatOrderNumber(year, Number(rows[0].last_number));
   }
 
   // rejected_demand to the control tower (contracts.md, section 6). No order is stored, so orderId stays null.
