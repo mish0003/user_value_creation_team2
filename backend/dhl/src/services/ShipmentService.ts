@@ -75,6 +75,10 @@ export class ShipmentService {
     const existing = await prisma.shipment.findUnique({ where: { shipmentId } });
     if (!existing) return null;
 
+    if (existing.status === 'delivered') {
+      throw new ConflictError('Delivered shipments cannot change status');
+    }
+
     const now = new Date();
     const eventTime = input.timestamp ?? now;
     const eventType = input.status === 'failed_delivery' ? 'delivery_failed' : input.status;

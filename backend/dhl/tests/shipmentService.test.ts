@@ -69,3 +69,22 @@ describe('ShipmentService.updateEta', () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+
+describe('ShipmentService.updateStatus', () => {
+  it('blocks status changes once a shipment is delivered', async () => {
+    findUnique.mockResolvedValue({
+      id: 3,
+      shipmentId: 'SHP-000314',
+      orderNumber: 'ORD-2026-000125',
+      status: 'delivered',
+      deliveredAt: new Date('2026-12-03T12:00:00Z'),
+      eta: new Date('2026-12-03T12:00:00Z'),
+    });
+
+    await expect(
+      service.updateStatus('SHP-000314', { status: 'picked_up' }),
+    ).rejects.toThrow(ConflictError);
+
+    expect(update).not.toHaveBeenCalled();
+  });
+});

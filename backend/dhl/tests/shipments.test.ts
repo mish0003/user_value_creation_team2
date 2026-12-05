@@ -288,6 +288,23 @@ describe('POST /api/shipments/:shipmentId/status', () => {
     expect(updateStatus).not.toHaveBeenCalled();
   });
 
+  it('returns 409 when shipment is already delivered and does not notify control tower', async () => {
+    updateStatus.mockRejectedValue(
+      new ConflictError('Delivered shipments cannot change status'),
+    );
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'in_transit' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body.error.code).toBe('CONFLICT');
+    expect(sendControlTowerEvent).not.toHaveBeenCalled();
+  });
+
   it('returns 404 when shipment does not exist', async () => {
     updateStatus.mockResolvedValue(null);
 
