@@ -146,7 +146,7 @@ export class ShipmentService {
     >();
 
     for (const log of openLogs) {
-      const date = log.shipment.capacityDate ?? 'unknown';
+      const date = log.nextAttemptDate ?? log.shipment.capacityDate ?? 'unknown';
       const existing = byDate.get(date);
       const entry = {
         shipment_id: log.shipment.shipmentId,
@@ -168,12 +168,32 @@ export class ShipmentService {
     return Array.from(byDate.values());
   }
 
-  async reportCapacityShortage(capacityDate: string, reason: string) {
-    const affected = await prisma.shipment.findMany({
+  async reportCapacityShortage(capacityDate: string, reason: string, shipmentIds?: string[]) {
+    const activeLogs = await prisma.shipmentLog.findMany({
       where: {
-        capacityDate,
-        status: { not: 'delivered' },
+        eventType: 'capacity_shortage',
+        resolved: false,
+        OR: [
+          { nextAttemptDate: capacityDate },
+          { nextAttemptDate: null, shipment: { capacityDate } },
+        ],
       },
+    });
+
+    if (activeLogs.length > 0) {
+      throw new ConflictError(`A capacity shortage is already active for ${capacityDate}`);
+    }
+
+    const affected = await prisma.shipment.findMany({
+      where: shipmentIds
+        ? {
+            shipmentId: { in: shipmentIds },
+            status: { not: 'delivered' },
+          }
+        : {
+            capacityDate,
+            status: { not: 'delivered' },
+          },
       orderBy: { id: 'asc' },
     });
 
@@ -188,6 +208,7 @@ export class ShipmentService {
           messageId: randomUUID(),
           eventType: 'capacity_shortage',
           reason,
+          nextAttemptDate: capacityDate,
           resolved: false,
         },
       });
@@ -201,7 +222,10 @@ export class ShipmentService {
       where: {
         eventType: 'capacity_shortage',
         resolved: false,
-        shipment: { capacityDate },
+        OR: [
+          { nextAttemptDate: capacityDate },
+          { nextAttemptDate: null, shipment: { capacityDate } },
+        ],
       },
       include: { shipment: true },
     });

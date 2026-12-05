@@ -10,6 +10,7 @@ export const capacityRouter = Router();
 const reportShortageSchema = z.object({
   capacity_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
   reason: z.string().min(1).optional(),
+  shipment_ids: z.array(z.string().min(1)).min(1).optional(),
 });
 
 const endShortageSchema = z.object({
@@ -31,7 +32,11 @@ capacityRouter.post('/shortage', asyncHandler(async (req, res) => {
   const body = reportShortageSchema.parse(req.body);
   const reason = body.reason ?? 'Vans available, no drivers';
 
-  const affected = await shipmentService.reportCapacityShortage(body.capacity_date, reason);
+  const affected = await shipmentService.reportCapacityShortage(
+    body.capacity_date,
+    reason,
+    body.shipment_ids,
+  );
 
   if (affected.length === 0) {
     res.status(404).json({

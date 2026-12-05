@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { findUnique, update, findMany, createLog, updateManyLogs } = vi.hoisted(() => ({
+const { findUnique, update, findMany, findManyLogs, createLog, updateManyLogs } = vi.hoisted(() => ({
   findUnique: vi.fn(),
   update: vi.fn(),
   findMany: vi.fn(),
+  findManyLogs: vi.fn(),
   createLog: vi.fn(),
   updateManyLogs: vi.fn(),
 }));
@@ -16,14 +17,14 @@ vi.mock('../src/lib/prisma.js', () => ({
       findMany,
     },
     shipmentLog: {
-      findMany: vi.fn(),
+      findMany: findManyLogs,
       create: createLog,
       updateMany: updateManyLogs,
     },
   },
 }));
 
-import { ShipmentService } from '../src/services/shipmentService.js';
+import { ShipmentService } from '../src/services/ShipmentService.js';
 import { ConflictError } from '../src/middleware/errorHandling.js';
 
 const service = new ShipmentService();
@@ -32,6 +33,7 @@ beforeEach(() => {
   findUnique.mockReset();
   update.mockReset();
   findMany.mockReset();
+  findManyLogs.mockReset();
   createLog.mockReset();
   updateManyLogs.mockReset();
 });
@@ -86,5 +88,40 @@ describe('ShipmentService.updateStatus', () => {
     ).rejects.toThrow(ConflictError);
 
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('ShipmentService.reportCapacityShortage', () => {
+  it('throws ConflictError if a shortage is already active for that date', async () => {
+    findManyLogs.mockResolvedValue([{ id: 10, eventType: 'capacity_shortage', resolved: false }]);
+
+    await expect(
+      service.reportCapacityShortage('2026-12-06', 'Vans available, no drivers'),
+    ).rejects.toThrow(ConflictError);
+
+    expect(createLog).not.toHaveBeenCalled();
+  });
+
+  it('only marks selected open shipments when shipmentIds are provided', async () => {
+    findManyLogs.mockResolvedValue([]);
+    findMany.mockResolvedValue([
+      { id: 1, shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked' },
+    ]);
+
+    const affected = await service.reportCapacityShortage(
+      '2026-12-06',
+      'Vans available, no drivers',
+      ['SHP-000301'],
+    );
+
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        shipmentId: { in: ['SHP-000301'] },
+        status: { not: 'delivered' },
+      },
+      orderBy: { id: 'asc' },
+    });
+    expect(affected).toHaveLength(1);
+    expect(createLog).toHaveBeenCalledTimes(1);
   });
 });

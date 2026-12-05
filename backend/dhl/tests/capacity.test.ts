@@ -19,6 +19,7 @@ vi.mock('../src/lib/controlTower.js', () => ({
 }));
 
 import { app } from '../src/app.js';
+import { ConflictError } from '../src/middleware/errorHandling.js';
 
 let server: Server;
 let baseUrl: string;
@@ -103,6 +104,48 @@ describe('POST /api/capacity/shortage', () => {
     expect(res.status).toBe(400);
     expect(body.error.code).toBe('VALIDATION_ERROR');
     expect(reportCapacityShortage).not.toHaveBeenCalled();
+  });
+
+  it('passes selected shipment_ids when provided', async () => {
+    reportCapacityShortage.mockResolvedValue([
+      { shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked' },
+    ]);
+    sendControlTowerEvent.mockResolvedValue({ sent: true });
+
+    const res = await fetch(`${baseUrl}/api/capacity/shortage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        capacity_date: '2026-12-06',
+        shipment_ids: ['SHP-000301'],
+      }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(reportCapacityShortage).toHaveBeenCalledWith(
+      '2026-12-06',
+      'Vans available, no drivers',
+      ['SHP-000301'],
+    );
+    expect(body.data.affected_shipments).toHaveLength(1);
+  });
+
+  it('returns 409 when a shortage is already active for that date', async () => {
+    reportCapacityShortage.mockRejectedValue(
+      new ConflictError('A capacity shortage is already active for 2026-11-28'),
+    );
+
+    const res = await fetch(`${baseUrl}/api/capacity/shortage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ capacity_date: '2026-11-28' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body.error.code).toBe('CONFLICT');
+    expect(sendControlTowerEvent).not.toHaveBeenCalled();
   });
 
   it('returns 404 when no open shipments exist for that date', async () => {
