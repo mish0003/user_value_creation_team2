@@ -180,23 +180,21 @@ describe('POST /api/orders', () => {
     expect(placeOrder).not.toHaveBeenCalled();
   });
 
-  it('limits every line to 1000', async () => {
-    const response = await post({ lines: [{ sku: 'SKU02LW', quantity: 1001 }], delivery_address: address });
-    const body = await response.json();
-    expect(response.status).toBe(400);
-    expect(body.error.details).toEqual([{ field: 'lines.0.quantity', message: 'must be at most 1000' }]);
-    expect(placeOrder).not.toHaveBeenCalled();
+  it('accepts a quantity above 1000 here: the limit depends on the account type and is checked in the service', async () => {
+    placeOrder.mockResolvedValue({ order: fakeOrder, deliveries: [] });
+    const response = await post({ lines: [{ sku: 'SKU02LW', quantity: 2500 }], delivery_address: address });
+    expect(response.status).toBe(201);
   });
 
   it('passes 409 INSUFFICIENT_STOCK on with the available quantity', async () => {
     const details = [{ sku: 'SKU02LW', requested: 5, available: 3 }];
-    placeOrder.mockRejectedValue(new AppError(409, 'INSUFFICIENT_STOCK', 'Not enough stock for SKU02LW', details));
+    placeOrder.mockRejectedValue(new AppError(409, 'INSUFFICIENT_STOCK', 'No longer available', details));
 
     const response = await post({ lines, delivery_address: address });
     const body = await response.json();
 
     expect(response.status).toBe(409);
-    expect(body.error).toEqual({ code: 'INSUFFICIENT_STOCK', message: 'Not enough stock for SKU02LW', details });
+    expect(body.error).toEqual({ code: 'INSUFFICIENT_STOCK', message: 'No longer available', details });
   });
 
   it('returns 502 when the warehouse is down', async () => {
@@ -207,7 +205,7 @@ describe('POST /api/orders', () => {
   });
 });
 
-describe('POST /api/orders/review (US-WS-07)', () => {
+describe('POST /api/orders/review (US-WS-07, US-WS-08)', () => {
   const fionaToken = signToken(1, 'personal', 'fiona-session').token;
   const mug = { sku: 'SKU02LW', name: 'Mug', size: 'L', colour: 'White', unit_price_cents: 1295, available_quantity: 40 };
   const shirt = { sku: 'SKU07MB', name: 'T-shirt', size: 'M', colour: 'Black', unit_price_cents: 1995, available_quantity: 5 };
@@ -242,6 +240,15 @@ describe('POST /api/orders/review (US-WS-07)', () => {
       promised_delivery_date: '2026-12-04',
       required_delivery_date: '2026-12-10',
     });
+  });
+
+  it('passes 409 INSUFFICIENT_STOCK on with the available quantity per product', async () => {
+    const details = [{ sku: 'SKU07MB', requested: 8, available: 5 }];
+    reviewOrder.mockRejectedValue(new AppError(409, 'INSUFFICIENT_STOCK', 'There is not enough stock for your order', details));
+
+    const response = await review({ lines, delivery_address: address });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.details).toEqual(details);
   });
 
   it('needs a login', async () => {

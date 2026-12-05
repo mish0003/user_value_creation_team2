@@ -1,6 +1,9 @@
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
 import { getWarehouseUrl } from '../lib/partners.js';
+import type { Shortfall } from '../lib/orderRules.js';
+
+export type { Shortfall };
 
 // Wait at most 5 seconds for a partner, so the customer never waits forever
 export const PARTNER_TIMEOUT_MS = 5000;
@@ -21,13 +24,6 @@ export interface Reservation {
   reservation_ref: string;
   sku: string;
   quantity: number;
-}
-
-// One order line that could not be reserved (contracts.md, section 2, 409 INSUFFICIENT_STOCK)
-export interface Shortfall {
-  sku: string;
-  requested: number;
-  available: number;
 }
 
 // The parts of a partner's answer that we read (contracts.md, section 2: "data" on success, "error" on failure)
@@ -64,6 +60,21 @@ export async function fetchProducts(): Promise<Product[]> {
     throw unexpected('warehouse', status, body);
   }
   return products as Product[];
+}
+
+// GET /stock/availability at the warehouse (contracts.md, section 5.1, WH-03, US-WH-04).
+// Returns how many units of one SKU are available. Reserves nothing.
+export async function fetchAvailableQuantity(sku: string, quantity: number): Promise<number> {
+  const query = new URLSearchParams({ sku, quantity: String(quantity) });
+  const { status, body } = await call('warehouse', `${getWarehouseUrl()}/stock/availability?${query}`);
+  if (status === 404) {
+    return 0; // not on the product list: nothing can be ordered
+  }
+  const available = body?.data?.available_quantity;
+  if (status !== 200 || typeof available !== 'number') {
+    throw unexpected('warehouse', status, body);
+  }
+  return available;
 }
 
 // POST /reservations at the warehouse (contracts.md, section 5.1, WH-04). All lines are reserved together, or none.

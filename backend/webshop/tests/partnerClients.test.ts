@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchProducts, postEnvelope, releaseReservation, reserveStock } from '../src/services/partnerClients.js';
+import { fetchAvailableQuantity, fetchProducts, postEnvelope, releaseReservation, reserveStock } from '../src/services/partnerClients.js';
 import { AppError } from '../src/lib/errors.js';
 
 // Replace fetch, so the tests never call a real warehouse
@@ -35,6 +35,25 @@ describe('fetchProducts', () => {
   it('throws 502 when the warehouse answers with an error', async () => {
     fetchMock.mockResolvedValue(answer(500, { error: { message: 'boom' } }));
     await expect(fetchProducts()).rejects.toMatchObject({ status: 502, message: expect.stringContaining('boom') });
+  });
+});
+
+describe('fetchAvailableQuantity (US-WS-08)', () => {
+  it('asks GET /stock/availability and returns the available quantity, reserving nothing', async () => {
+    fetchMock.mockResolvedValue(answer(200, { meta: {}, data: { sku: 'SKU02LW', requested: 5, available_quantity: 3, shortfall: 2 } }));
+    expect(await fetchAvailableQuantity('SKU02LW', 5)).toBe(3);
+    expect(fetchMock.mock.calls[0][0]).toBe('http://warehouse:3002/api/stock/availability?sku=SKU02LW&quantity=5');
+    expect(fetchMock.mock.calls[0][1].method).toBeUndefined();
+  });
+
+  it('counts a product that is not on the product list (404) as 0 available', async () => {
+    fetchMock.mockResolvedValue(answer(404, { error: { code: 'NOT_FOUND', message: 'SKU SKU99XX is not on the product list' } }));
+    expect(await fetchAvailableQuantity('SKU99XX', 1)).toBe(0);
+  });
+
+  it('throws 502 when the warehouse is down', async () => {
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+    await expect(fetchAvailableQuantity('SKU02LW', 1)).rejects.toMatchObject({ status: 502, code: 'WAREHOUSE_UNAVAILABLE' });
   });
 });
 
