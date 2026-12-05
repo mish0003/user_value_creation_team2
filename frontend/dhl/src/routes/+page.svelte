@@ -766,6 +766,10 @@
 		border-bottom: 1px solid #d1d5db;
 	}
 
+	th {
+		white-space: nowrap;
+	}
+
 	th,
 	td {
 		text-align: left;
@@ -836,7 +840,6 @@
 	}
 
 	.problems-btn:disabled {
-		opacity: 0.6;
 		cursor: not-allowed;
 	}
 
@@ -988,8 +991,9 @@
 
 	.shortage-header h2 {
 		margin: 0;
-		font-size: 0.95rem;
-		font-weight: 600;
+		font-size: 1rem;
+		line-height: normal;
+		font-weight: 700;
 	}
 
 	.shortage-body {
