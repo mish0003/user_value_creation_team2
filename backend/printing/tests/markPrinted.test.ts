@@ -151,3 +151,33 @@ describe('markPrinted – order with several print jobs (US-PR-09)', () => {
     expect(result.jobsStillToPrint).toBe(0);
   });
 });
+
+// Review of #234 (Mikolay): two operators click "Printed" on the last two lines of one order at the same moment
+describe('markPrinted – two clicks at the same time (review of #234)', () => {
+  it('books the order only once, and both jobs share one shipment number', async () => {
+    // A small fake database that remembers changes, so both clicks see each other's work
+    const rows = [
+      { ...startedJob, id: 4, lineNumber: 1 },
+      { ...startedJob, id: 5, lineNumber: 2 },
+    ];
+    findUnique.mockImplementation(async ({ where }) => ({ ...rows.find((row) => row.id === where.id)! }));
+    update.mockImplementation(async ({ where, data }) => {
+      const row = rows.find((r) => r.id === where.id)!;
+      Object.assign(row, data);
+      return { ...row };
+    });
+    findMany.mockImplementation(async () => rows.map((row) => ({ ...row })));
+    updateMany.mockImplementation(async ({ where, data }) => {
+      rows.filter((row) => where.id.in.includes(row.id)).forEach((row) => Object.assign(row, data));
+    });
+    bookShipment.mockResolvedValueOnce('SHP-000401').mockResolvedValueOnce('SHP-000402');
+
+    // Both clicks start before either one is finished
+    const results = await Promise.all([service.markPrinted(4), service.markPrinted(5)]);
+
+    expect(bookShipment).toHaveBeenCalledOnce();
+    expect(rows.map((row) => row.shipmentId)).toEqual(['SHP-000401', 'SHP-000401']);
+    // One click waited for the other line; the other booked the whole order
+    expect(results.map((result) => result.jobsStillToPrint).sort()).toEqual([0, 1]);
+  });
+});

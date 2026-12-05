@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
+import { oneAtATimePerOrder } from '../lib/orderLock.js';
 import { toPrintNumber } from '../lib/printNumber.js';
 import { STATUSES_A_BREAKDOWN_CAN_AFFECT } from '../types/index.js';
 import {
@@ -256,6 +257,18 @@ export class PrintJobService {
   // "Printed / ready to ship" (use case specification Mark printed / ready to ship, steps 6–9).
   // US-PR-09: DHL is booked once per order, when the LAST print job of the order is printed.
   async markPrinted(printJobId: number): Promise<PrintedResult> {
+    const job = await prisma.printJob.findUnique({ where: { id: printJobId } });
+    if (!job) {
+      throw new AppError(404, 'NOT_FOUND', `Print job ${printJobId} does not exist`);
+    }
+
+    // Review of #234: clicks for the same order wait for each other, so the order is booked only once
+    return oneAtATimePerOrder(job.orderNumber, () => this.markPrintedInOrder(printJobId));
+  }
+
+  // The steps of markPrinted. Runs for one order at a time, so it reads the job again:
+  // another click for the same order may have changed it while this click was waiting.
+  private async markPrintedInOrder(printJobId: number): Promise<PrintedResult> {
     const job = await prisma.printJob.findUnique({ where: { id: printJobId } });
     if (!job) {
       throw new AppError(404, 'NOT_FOUND', `Print job ${printJobId} does not exist`);
