@@ -563,9 +563,7 @@
 													<ul class="log-list">
 														{#each selectedShipment.logs as log}
 															<li>
-																<strong>{formatLabel(log.event_type)}:</strong> {formatDate(log.created_at)}
-																{#if log.reason} ({formatLabel(log.reason)}){/if}
-																{#if log.next_attempt_date}, next attempt: {log.next_attempt_date}{/if}
+																<strong>{formatLabel(log.event_type)}:</strong> {formatDate(log.created_at)}{#if log.event_type === 'delivery_failed' && log.reason} ({formatLabel(log.reason)}{#if log.next_attempt_date}, retry {log.next_attempt_date}{/if}){:else if log.event_type === 'shipment_unknown' && log.reason} ({formatLabel(log.reason)}){/if}
 															</li>
 														{/each}
 													</ul>
@@ -605,14 +603,12 @@
 											</div>
 
 											<div class="detail-group">
-												<p>
-													<strong>Delivered at:</strong>
-													{#if selectedShipment.delivered_at}
-														{formatDate(selectedShipment.delivered_at)}
-													{:else}
-														<span class="muted">Not delivered yet</span>
-													{/if}
-												</p>
+												{#if selectedShipment.delivered_at}
+													<p><strong>Delivered at:</strong> {formatDate(selectedShipment.delivered_at)}</p>
+												{:else}
+													<p><strong>Delivered at:</strong></p>
+													<p class="muted">Not delivered yet.</p>
+												{/if}
 											</div>
 										</div>
 									</div>
@@ -744,10 +740,7 @@
 	}
 
 	.actions {
-		display: flex;
-		flex-direction: column;
-		gap: 0.4rem;
-		align-items: flex-start;
+		vertical-align: middle;
 	}
 
 	.status-buttons {
