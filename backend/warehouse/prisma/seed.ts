@@ -17,6 +17,7 @@ async function main() {
   await prisma.stockMovement.deleteMany();
   await prisma.replenishmentOrderLine.deleteMany();
   await prisma.replenishmentOrder.deleteMany();
+  await prisma.warehouseReturn.deleteMany(); // returns point to reservations
   await prisma.reservation.deleteMany();
   await prisma.inventory.deleteMany();
 

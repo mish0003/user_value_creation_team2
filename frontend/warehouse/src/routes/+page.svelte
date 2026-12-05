@@ -29,6 +29,15 @@
 		type PurchaseOrder,
 		type ReceiptLine
 	} from '#lib/warehouse/goodsReceipt.js';
+	import {
+		loadReturnLines,
+		notReturnableReason,
+		registerReturns,
+		returnFormLines,
+		returnLinesError,
+		RETURN_CONDITION_LABELS,
+		type ReturnFormLine
+	} from '#lib/warehouse/returns.js';
 
 	let stock = $state<StockRow[]>([]);
 	let orders = $state<OrderReservations[]>([]);
@@ -57,6 +66,12 @@
 	let receiptPoNumber = $state('');
 	let receiptLines = $state<ReceiptLine[]>([]);
 	let isReceiving = $state(false);
+
+	// Returns form (US-WH-11): the order the products came back from and its lines
+	let returnOrderNumber = $state('');
+	let returnOrderShown = $state(''); // the order whose lines are shown below the field
+	let returnLines = $state<ReturnFormLine[]>([]);
+	let isReturning = $state(false);
 
 	async function refresh() {
 		try {
@@ -145,6 +160,45 @@
 		if (outcome.kind !== 'error') {
 			receiptPoNumber = '';
 			receiptLines = [];
+		}
+		await refresh();
+	}
+
+	// "Show lines": loads the lines of the order the products came back from
+	async function handleFindReturnOrder(event: SubmitEvent) {
+		event.preventDefault();
+		const orderNumber = returnOrderNumber.trim().toUpperCase();
+		if (!orderNumber) {
+			outcome = { kind: 'error', message: 'Enter the order number of the returned products.' };
+			return;
+		}
+		const result = await loadReturnLines(orderNumber);
+		if ('error' in result) {
+			outcome = { kind: 'error', message: result.error };
+			returnLines = [];
+			returnOrderShown = '';
+			return;
+		}
+		returnOrderShown = orderNumber;
+		returnLines = returnFormLines(result.lines);
+		outcome = null;
+	}
+
+	// "Register return" (US-WH-11): sellable products go back into the available stock, written-off ones are recorded
+	async function handleRegisterReturn() {
+		const error = returnLinesError(returnLines);
+		if (error) {
+			outcome = { kind: 'error', message: error };
+			return;
+		}
+
+		isReturning = true;
+		outcome = await registerReturns(returnOrderShown, returnLines, operatorName);
+		isReturning = false;
+		if (outcome.kind !== 'error') {
+			// Show what can still come back now, and the higher stock in the tables
+			const result = await loadReturnLines(returnOrderShown);
+			returnLines = 'error' in result ? [] : returnFormLines(result.lines);
 		}
 		await refresh();
 	}
@@ -367,6 +421,65 @@
 				</tbody>
 			</table>
 		{/if}
+
+		<h2>Returns</h2>
+		<form class="returns" onsubmit={handleFindReturnOrder}>
+			<label>
+				Order number of the returned products
+				<input bind:value={returnOrderNumber} placeholder="e.g. ORD-2026-000102" autocomplete="off" />
+			</label>
+			<button type="submit">Show lines</button>
+		</form>
+		{#if returnOrderShown && returnLines.length > 0}
+			<table class="return-lines">
+				<thead>
+					<tr>
+						<th>Line</th>
+						<th>SKU</th>
+						<th class="number">Shipped</th>
+						<th class="number">Already returned</th>
+						<th class="number">Returned now</th>
+						<th>Condition</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each returnLines as line (line.line_number)}
+						<tr>
+							<td>{line.line_number}</td>
+							<td>{line.sku}</td>
+							<td class="number">{line.quantity_shipped}</td>
+							<td class="number">{line.quantity_returned}</td>
+							{#if notReturnableReason(line)}
+								<td colspan="2" class="hint">{notReturnableReason(line)}</td>
+							{:else}
+								<td class="number">
+									<input
+										type="number"
+										min="0"
+										max={line.returnable_quantity}
+										step="1"
+										bind:value={line.quantity}
+										aria-label="Returned quantity of {line.sku}, line {line.line_number}"
+									/>
+								</td>
+								<td>
+									<select bind:value={line.condition} aria-label="Condition of {line.sku}, line {line.line_number}">
+										{#each Object.entries(RETURN_CONDITION_LABELS) as [value, label] (value)}
+											<option {value}>{label}</option>
+										{/each}
+									</select>
+								</td>
+							{/if}
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+			<p class="hint">
+				Sellable products go back on the shelf and into the available stock. Written-off products are only recorded. To
+				return some of a line as sellable and some as written off, register them one after the other.
+			</p>
+			<button onclick={handleRegisterReturn} disabled={isReturning}>Register return</button>
+		{/if}
 	{/if}
 </main>
 
@@ -455,6 +568,30 @@
 	select {
 		padding: 0.4rem;
 		font: inherit;
+	}
+
+	.returns {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: 0.75rem;
+		margin-bottom: 1rem;
+	}
+
+	.returns label {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+	}
+
+	.return-lines {
+		max-width: 48rem;
+		margin-bottom: 0.5rem;
+	}
+
+	.return-lines input {
+		width: 5rem;
+		text-align: right;
 	}
 
 	.receipt {
