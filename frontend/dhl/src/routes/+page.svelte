@@ -48,6 +48,9 @@
 	let shipments = $state<Shipment[]>([]);
 	let shortages = $state<ActiveShortage[]>([]);
 	let reportingShortage = $state(false);
+	let shortageDate = $state(new Date().toISOString().slice(0, 10));
+	let selectedShortageIds = $state<string[]>([]);
+	let endShortageEta = $state('');
 	let selectedShipment = $state<ShipmentDetail | null>(null);
 	let loadingDetailId = $state('');
 	let isLoading = $state(true);
@@ -57,6 +60,16 @@
 	let busyId = $state('');
 	let openProblemsId = $state('');
 	let editEtaValue = $state('');
+
+	let openShipments = $derived(shipments.filter((s) => s.status !== 'delivered'));
+
+	function toggleShortageShipment(shipmentId: string) {
+		if (selectedShortageIds.includes(shipmentId)) {
+			selectedShortageIds = selectedShortageIds.filter((id) => id !== shipmentId);
+		} else {
+			selectedShortageIds = [...selectedShortageIds, shipmentId];
+		}
+	}
 
 	function defaultTomorrowDate(): string {
 		const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -228,9 +241,8 @@
 		}
 	}
 
-	async function reportShortage(targetDate: string) {
-		if (!targetDate) return;
-		openProblemsId = '';
+	async function reportShortage() {
+		if (!shortageDate || selectedShortageIds.length === 0) return;
 		reportingShortage = true;
 		feedback = '';
 		warning = '';
@@ -240,11 +252,13 @@
 			const body = await api('/dhl/api/capacity/shortage', {
 				method: 'POST',
 				body: JSON.stringify({
-					capacity_date: targetDate,
+					capacity_date: shortageDate,
 					reason: 'Vans available, no drivers',
+					shipment_ids: selectedShortageIds,
 				}),
 			});
 
+			selectedShortageIds = [];
 			await loadShortages();
 			if (selectedShipment) {
 				await openDetail(selectedShipment.shipment_id, true);
@@ -253,7 +267,7 @@
 			if (body.data.warning) {
 				warning = body.data.warning;
 			} else {
-				feedback = `Capacity shortage reported for ${targetDate} (${body.data.affected_shipments.length} shipment(s) affected).`;
+				feedback = `Capacity shortage reported for ${shortageDate} (${body.data.affected_shipments.length} shipment(s) affected).`;
 			}
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : 'Could not report capacity shortage';
@@ -269,11 +283,17 @@
 		errorMessage = '';
 
 		try {
+			const payload: Record<string, string> = { capacity_date: date };
+			if (endShortageEta) {
+				payload.new_eta = new Date(endShortageEta).toISOString();
+			}
+
 			const body = await api('/dhl/api/capacity/shortage/end', {
 				method: 'POST',
-				body: JSON.stringify({ capacity_date: date }),
+				body: JSON.stringify(payload),
 			});
 
+			await loadShipments();
 			await loadShortages();
 			if (selectedShipment) {
 				await openDetail(selectedShipment.shipment_id, true);
@@ -282,7 +302,7 @@
 			if (body.data.warning) {
 				warning = body.data.warning;
 			} else {
-				feedback = `Capacity shortage ended for ${date}.`;
+				feedback = `Capacity shortage ended for ${date} and new ETAs set.`;
 			}
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : 'Could not end capacity shortage';
@@ -292,6 +312,7 @@
 	}
 
 	onMount(() => {
+		endShortageEta = toLocalDateTimeInput(new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString());
 		loadShipments();
 		loadShortages();
 	});
@@ -347,7 +368,7 @@
 							<div class="status-buttons">
 								<span class="split-btn">
 									<button
-										disabled={busyId === shipment.shipment_id}
+										disabled={busyId === shipment.shipment_id || shipment.status === 'delivered'}
 										onclick={() => setStatus(shipment.shipment_id, 'picked_up')}
 									>
 										Picked up
@@ -368,7 +389,7 @@
 									<button
 										class="arrow-btn"
 										title="Pick a custom date/time for Picked up"
-										disabled={busyId === shipment.shipment_id}
+										disabled={busyId === shipment.shipment_id || shipment.status === 'delivered'}
 										onclick={(e) => openNativePicker(e.currentTarget)}
 									>
 										▾
@@ -377,7 +398,7 @@
 
 								<span class="split-btn">
 									<button
-										disabled={busyId === shipment.shipment_id}
+										disabled={busyId === shipment.shipment_id || shipment.status === 'delivered'}
 										onclick={() => setStatus(shipment.shipment_id, 'in_transit')}
 									>
 										In transit
@@ -398,7 +419,7 @@
 									<button
 										class="arrow-btn"
 										title="Pick a custom ETA date/time for In transit"
-										disabled={busyId === shipment.shipment_id}
+										disabled={busyId === shipment.shipment_id || shipment.status === 'delivered'}
 										onclick={(e) => openNativePicker(e.currentTarget)}
 									>
 										▾
@@ -407,7 +428,7 @@
 
 								<span class="split-btn">
 									<button
-										disabled={busyId === shipment.shipment_id}
+										disabled={busyId === shipment.shipment_id || shipment.status === 'delivered'}
 										onclick={() => setStatus(shipment.shipment_id, 'delivered')}
 									>
 										Delivered
@@ -428,7 +449,7 @@
 									<button
 										class="arrow-btn"
 										title="Pick a custom date/time for Delivered"
-										disabled={busyId === shipment.shipment_id}
+										disabled={busyId === shipment.shipment_id || shipment.status === 'delivered'}
 										onclick={(e) => openNativePicker(e.currentTarget)}
 									>
 										▾
@@ -438,7 +459,7 @@
 								<span class="problems-wrap">
 									<button
 										class="problems-btn"
-										disabled={busyId === shipment.shipment_id || reportingShortage}
+										disabled={busyId === shipment.shipment_id || shipment.status === 'delivered'}
 										onclick={() =>
 											(openProblemsId =
 												openProblemsId === shipment.shipment_id ? '' : shipment.shipment_id)}
@@ -500,26 +521,6 @@
 											>
 												Unknown status (package lost)
 											</button>
-
-											<div class="menu-item-wrap">
-												<input
-													type="date"
-													class="hidden-picker"
-													tabindex="-1"
-													aria-hidden="true"
-													onchange={(e) => {
-														if (e.currentTarget.value) {
-															reportShortage(e.currentTarget.value);
-														}
-													}}
-												/>
-												<button
-													class="menu-item"
-													onclick={(e) => openDatePicker(e.currentTarget, '2026-11-28')}
-												>
-													Capacity shortage (pick new date)
-												</button>
-											</div>
 										</div>
 									{/if}
 								</span>
@@ -578,19 +579,23 @@
 
 											<div class="detail-group">
 												<p><strong>ETA:</strong> {formatDate(selectedShipment.eta)}</p>
-												<p class="eta-edit">
-													<input
-														type="datetime-local"
-														aria-label="Update ETA"
-														bind:value={editEtaValue}
-													/>
-													<button
-														disabled={busyId === selectedShipment.shipment_id || !editEtaValue}
-														onclick={() => selectedShipment && saveEta(selectedShipment.shipment_id)}
-													>
-														Update ETA
-													</button>
-												</p>
+												{#if selectedShipment.status === 'in_transit'}
+													<p class="eta-edit">
+														<input
+															type="datetime-local"
+															aria-label="Update ETA"
+															bind:value={editEtaValue}
+														/>
+														<button
+															disabled={busyId === selectedShipment.shipment_id || !editEtaValue}
+															onclick={() => selectedShipment && saveEta(selectedShipment.shipment_id)}
+														>
+															Update ETA
+														</button>
+													</p>
+												{:else}
+													<p class="muted">ETA can only be updated while in transit.</p>
+												{/if}
 											</div>
 
 											<div class="detail-group">
@@ -607,26 +612,70 @@
 		</table>
 	{/if}
 
-	{#if shortages.length > 0}
-		<section class="shortage-card">
-			<h2>Active capacity shortages</h2>
+	<section class="shortage-card">
+		<h2>Capacity shortages</h2>
+
+		<div class="shortage-form">
+			<label>
+				Shortage date:
+				<input type="date" bind:value={shortageDate} />
+			</label>
+
+			{#if openShipments.length === 0}
+				<p class="muted">No open shipments available to select.</p>
+			{:else}
+				<div class="shipment-checks">
+					<span>Affected shipments:</span>
+					{#each openShipments as s (s.shipment_id)}
+						<label class="check-item">
+							<input
+								type="checkbox"
+								checked={selectedShortageIds.includes(s.shipment_id)}
+								onchange={() => toggleShortageShipment(s.shipment_id)}
+							/>
+							{s.shipment_id} ({s.order_number})
+						</label>
+					{/each}
+				</div>
+			{/if}
+
+			<button
+				class="problems-btn"
+				disabled={reportingShortage || !shortageDate || selectedShortageIds.length === 0}
+				onclick={reportShortage}
+			>
+				Report capacity shortage
+			</button>
+		</div>
+
+		{#if shortages.length > 0}
+			<h3>Active shortages</h3>
 			<ul class="shortage-list">
 				{#each shortages as shortage}
-					<li>
-						<strong>{shortage.capacity_date}</strong> — {shortage.reason}
-						(affected:
-						{shortage.affected_shipments.map((s) => `${s.shipment_id} / ${s.order_number}`).join(', ')})
-						<button
-							disabled={reportingShortage}
-							onclick={() => endShortage(shortage.capacity_date)}
-						>
-							End shortage
-						</button>
+					<li class="shortage-item">
+						<span>
+							<strong>{shortage.capacity_date}</strong> — {shortage.reason}
+							(affected:
+							{shortage.affected_shipments.map((s) => `${s.shipment_id} / ${s.order_number}`).join(', ')})
+						</span>
+						<span class="end-shortage-controls">
+							<input
+								type="datetime-local"
+								aria-label="New ETA after shortage"
+								bind:value={endShortageEta}
+							/>
+							<button
+								disabled={reportingShortage}
+								onclick={() => endShortage(shortage.capacity_date)}
+							>
+								End shortage
+							</button>
+						</span>
 					</li>
 				{/each}
 			</ul>
-		</section>
-	{/if}
+		{/if}
+	</section>
 </main>
 
 <style>
@@ -851,5 +900,46 @@
 	.shortage-list {
 		padding-left: 1.25rem;
 		margin: 0.5rem 0 0;
+	}
+
+	.shortage-form {
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
+		align-items: flex-start;
+		margin-bottom: 1rem;
+	}
+
+	.shipment-checks {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem 1rem;
+		align-items: center;
+	}
+
+	.check-item {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		font-size: 0.9rem;
+	}
+
+	.shortage-item {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		align-items: center;
+		margin-bottom: 0.5rem;
+	}
+
+	.end-shortage-controls {
+		display: inline-flex;
+		gap: 0.35rem;
+		align-items: center;
+	}
+
+	.muted {
+		color: #666;
+		font-size: 0.85rem;
 	}
 </style>
