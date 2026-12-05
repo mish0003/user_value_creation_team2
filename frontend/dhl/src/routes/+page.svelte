@@ -800,16 +800,21 @@
 		pointer-events: none;
 	}
 
-	.split-btn button:first-child {
-		border-top-right-radius: 0;
-		border-bottom-right-radius: 0;
+	.split-btn button {
+		background: #f9fafb;
+		color: #111827;
+		border: 1px solid #9ca3af;
+		border-radius: 0;
+		cursor: pointer;
+	}
+
+	.split-btn button:hover:not(:disabled) {
+		background: #f3f4f6;
 	}
 
 	.arrow-btn {
 		border-left: none;
 		padding: 0.25rem 0.4rem;
-		border-top-left-radius: 0;
-		border-bottom-left-radius: 0;
 		cursor: pointer;
 	}
 
@@ -819,15 +824,21 @@
 	}
 
 	.problems-btn {
-		background: #f5b7b1;
-		color: #3b0a0a;
-		border: 1px solid #d98880;
-		border-radius: 3px;
+		background: #c94a4a;
+		color: #ffffff;
+		border: 1px solid #b53d3d;
+		border-radius: 0;
+		font-weight: 500;
 		cursor: pointer;
 	}
 
-	.problems-btn:hover {
-		background: #f1948a;
+	.problems-btn:hover:not(:disabled) {
+		background: #b53d3d;
+	}
+
+	.problems-btn:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
 	}
 
 	.problems-menu {
@@ -837,9 +848,8 @@
 		z-index: 20;
 		min-width: 270px;
 		background: #fff;
-		border: 1px solid #d98880;
-		border-radius: 5px;
-		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+		border: 1px solid #d1d5db;
+		box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 		display: flex;
 		flex-direction: column;
 		padding: 0.25rem;
@@ -853,22 +863,29 @@
 	.menu-item {
 		width: 100%;
 		text-align: left;
-		background: #fff5f5;
-		color: #3b0a0a;
+		background: #ffffff;
+		color: #111827;
 		border: 1px solid transparent;
-		border-radius: 3px;
+		border-radius: 0;
 		padding: 0.35rem 0.5rem;
 		cursor: pointer;
 	}
 
 	.menu-item:hover {
-		background: #f5b7b1;
+		background: #f3f4f6;
 	}
 
 	button,
 	input {
-		padding: 0.25rem 0.5rem;
+		padding: 0.3rem 0.55rem;
 		font-size: 0.85rem;
+		border-radius: 0;
+	}
+
+	input {
+		border: 1px solid #9ca3af;
+		background: #ffffff;
+		color: #111827;
 	}
 
 	.success {
@@ -886,7 +903,8 @@
 	.link-btn {
 		background: none;
 		border: none;
-		color: #0b57d0;
+		color: #a83232;
+		font-weight: 500;
 		text-decoration: underline;
 		cursor: pointer;
 		padding: 0;
