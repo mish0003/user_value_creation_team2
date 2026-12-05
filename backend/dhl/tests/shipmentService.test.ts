@@ -125,3 +125,44 @@ describe('ShipmentService.reportCapacityShortage', () => {
     expect(createLog).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ShipmentService.endCapacityShortage', () => {
+  it('updates the ETA of each affected shipment when ending a shortage', async () => {
+    const oldEta = new Date('2026-12-06T12:00:00Z');
+    const newEta = new Date('2026-12-08T15:00:00Z');
+
+    findManyLogs.mockResolvedValue([
+      {
+        id: 21,
+        shipment: {
+          id: 1,
+          shipmentId: 'SHP-000301',
+          orderNumber: 'ORD-2026-000101',
+          status: 'booked',
+          eta: oldEta,
+        },
+      },
+    ]);
+    update.mockResolvedValue({
+      id: 1,
+      shipmentId: 'SHP-000301',
+      orderNumber: 'ORD-2026-000101',
+      status: 'booked',
+      eta: newEta,
+    });
+
+    const updated = await service.endCapacityShortage('2026-12-06', newEta);
+
+    expect(updateManyLogs).toHaveBeenCalledWith({
+      where: { id: { in: [21] } },
+      data: { resolved: true },
+    });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 1 },
+        data: expect.objectContaining({ eta: newEta }),
+      }),
+    );
+    expect(updated[0].eta).toEqual(newEta);
+  });
+});

@@ -15,6 +15,7 @@ const reportShortageSchema = z.object({
 
 const endShortageSchema = z.object({
   capacity_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  new_eta: z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }).optional(),
 });
 
 // GET /api/capacity/shortages - list currently open capacity shortages
@@ -80,7 +81,8 @@ capacityRouter.post('/shortage', asyncHandler(async (req, res) => {
 // POST /api/capacity/shortage/end - end an active capacity shortage (US-LSP-18)
 capacityRouter.post('/shortage/end', asyncHandler(async (req, res) => {
   const body = endShortageSchema.parse(req.body);
-  const affected = await shipmentService.endCapacityShortage(body.capacity_date);
+  const newEta = body.new_eta ? new Date(body.new_eta) : undefined;
+  const affected = await shipmentService.endCapacityShortage(body.capacity_date, newEta);
 
   if (affected.length === 0) {
     res.status(404).json({
@@ -95,22 +97,29 @@ capacityRouter.post('/shortage/end', asyncHandler(async (req, res) => {
 
   const affectedOrderNumbers = [...new Set(affected.map((s) => s.orderNumber))];
   const affectedShipmentIds = affected.map((s) => s.shipmentId);
+  const updatedShipments = affected.map((s) => ({
+    shipment_id: s.shipmentId,
+    order_number: s.orderNumber,
+    status: s.status,
+    eta: s.eta ? s.eta.toISOString() : null,
+  }));
 
   const ctResult = await sendControlTowerEvent('capacity_shortage_ended', {
     capacity_date: body.capacity_date,
     affected_order_numbers: affectedOrderNumbers,
     affected_shipment_ids: affectedShipmentIds,
+    updated_etas: updatedShipments.map((s) => ({
+      shipment_id: s.shipment_id,
+      order_number: s.order_number,
+      eta: s.eta,
+    })),
   });
 
   res.json({
     meta: createMeta('capacity_shortage_ended'),
     data: {
       capacity_date: body.capacity_date,
-      affected_shipments: affected.map((s) => ({
-        shipment_id: s.shipmentId,
-        order_number: s.orderNumber,
-        status: s.status,
-      })),
+      affected_shipments: updatedShipments,
       control_tower_notified: ctResult.sent,
       warning: ctResult.sent
         ? null

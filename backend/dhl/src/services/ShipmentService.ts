@@ -217,7 +217,7 @@ export class ShipmentService {
     return affected;
   }
 
-  async endCapacityShortage(capacityDate: string) {
+  async endCapacityShortage(capacityDate: string, newEta?: Date) {
     const openLogs = await prisma.shipmentLog.findMany({
       where: {
         eventType: 'capacity_shortage',
@@ -241,18 +241,28 @@ export class ShipmentService {
 
     const uniqueShipments = new Map(openLogs.map((log) => [log.shipment.id, log.shipment]));
     const affected = Array.from(uniqueShipments.values());
+    const updatedShipments = [];
 
     for (const shipment of affected) {
-      await prisma.shipmentLog.create({
+      const baseTime = shipment.eta ? shipment.eta.getTime() : Date.now();
+      const updatedEta = newEta ?? new Date(baseTime + 24 * 60 * 60 * 1000);
+
+      const updated = await prisma.shipment.update({
+        where: { id: shipment.id },
         data: {
-          shipmentId: shipment.id,
-          messageId: randomUUID(),
-          eventType: 'capacity_shortage_ended',
-          resolved: true,
+          eta: updatedEta,
+          logs: {
+            create: {
+              messageId: randomUUID(),
+              eventType: 'capacity_shortage_ended',
+              resolved: true,
+            },
+          },
         },
       });
+      updatedShipments.push(updated);
     }
 
-    return affected;
+    return updatedShipments;
   }
 }

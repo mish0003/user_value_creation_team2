@@ -165,28 +165,39 @@ describe('POST /api/capacity/shortage', () => {
 });
 
 describe('POST /api/capacity/shortage/end', () => {
-  it('ends an active capacity shortage and notifies the control tower', async () => {
+  it('ends an active capacity shortage, sets new ETAs, and notifies the control tower', async () => {
+    const eta1 = new Date('2026-12-07T14:00:00Z');
+    const eta2 = new Date('2026-12-07T14:00:00Z');
     endCapacityShortage.mockResolvedValue([
-      { shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked' },
-      { shipmentId: 'SHP-000302', orderNumber: 'ORD-2026-000102', status: 'in_transit' },
+      { shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked', eta: eta1 },
+      { shipmentId: 'SHP-000302', orderNumber: 'ORD-2026-000102', status: 'in_transit', eta: eta2 },
     ]);
     sendControlTowerEvent.mockResolvedValue({ sent: true });
 
     const res = await fetch(`${baseUrl}/api/capacity/shortage/end`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ capacity_date: '2026-11-28' }),
+      body: JSON.stringify({
+        capacity_date: '2026-11-28',
+        new_eta: '2026-12-07T14:00:00Z',
+      }),
     });
     const body = await res.json();
 
     expect(res.status).toBe(200);
     expect(body.meta.message_type).toBe('capacity_shortage_ended');
     expect(body.data.affected_shipments).toHaveLength(2);
+    expect(body.data.affected_shipments[0].eta).toBe('2026-12-07T14:00:00.000Z');
     expect(body.data.control_tower_notified).toBe(true);
+    expect(endCapacityShortage).toHaveBeenCalledWith('2026-11-28', eta1);
     expect(sendControlTowerEvent).toHaveBeenCalledWith('capacity_shortage_ended', {
       capacity_date: '2026-11-28',
       affected_order_numbers: ['ORD-2026-000101', 'ORD-2026-000102'],
       affected_shipment_ids: ['SHP-000301', 'SHP-000302'],
+      updated_etas: [
+        { shipment_id: 'SHP-000301', order_number: 'ORD-2026-000101', eta: '2026-12-07T14:00:00.000Z' },
+        { shipment_id: 'SHP-000302', order_number: 'ORD-2026-000102', eta: '2026-12-07T14:00:00.000Z' },
+      ],
     });
   });
 
