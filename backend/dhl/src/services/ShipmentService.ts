@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
+import { ConflictError } from '../middleware/errorHandling.js';
 import type { FailedDeliveryReason, ShipmentStatus } from '../types/index.js';
 
 export interface CreateBookingInput {
@@ -105,6 +106,10 @@ export class ShipmentService {
   async updateEta(shipmentId: string, eta: Date) {
     const existing = await prisma.shipment.findUnique({ where: { shipmentId } });
     if (!existing) return null;
+
+    if (existing.status !== 'in_transit') {
+      throw new ConflictError('ETA can only be updated while the shipment is in transit');
+    }
 
     return prisma.shipment.update({
       where: { shipmentId },

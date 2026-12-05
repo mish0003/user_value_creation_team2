@@ -20,6 +20,7 @@ vi.mock('../src/lib/controlTower.js', () => ({
 }));
 
 import { app } from '../src/app.js';
+import { ConflictError } from '../src/middleware/errorHandling.js';
 
 const sampleShipment = {
   id: 1,
@@ -338,6 +339,23 @@ describe('PATCH /api/shipments/:shipmentId/eta', () => {
     expect(res.status).toBe(400);
     expect(body.error.code).toBe('VALIDATION_ERROR');
     expect(updateEta).not.toHaveBeenCalled();
+  });
+
+  it('returns 409 when shipment is not in transit and does not send in_transit event', async () => {
+    updateEta.mockRejectedValue(
+      new ConflictError('ETA can only be updated while the shipment is in transit'),
+    );
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/eta`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eta: '2026-12-06T18:00:00Z' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body.error.code).toBe('CONFLICT');
+    expect(sendControlTowerEvent).not.toHaveBeenCalled();
   });
 
   it('returns 404 when shipment does not exist', async () => {
