@@ -758,11 +758,9 @@
 	table {
 		width: 100%;
 		border-collapse: collapse;
-		background: #ffffff;
 	}
 
 	thead tr {
-		background: #ffffff;
 		border-bottom: 1px solid #d1d5db;
 	}
 
@@ -807,7 +805,6 @@
 		background: #f9fafb;
 		color: #111827;
 		border: 1px solid #9ca3af;
-		border-radius: 0;
 		cursor: pointer;
 	}
 
@@ -830,7 +827,6 @@
 		background: #c94a4a;
 		color: #ffffff;
 		border: 1px solid #b53d3d;
-		border-radius: 0;
 		font-weight: 500;
 		cursor: pointer;
 	}
@@ -868,7 +864,6 @@
 		background: #ffffff;
 		color: #111827;
 		border: 1px solid transparent;
-		border-radius: 0;
 		padding: 0.35rem 0.5rem;
 		cursor: pointer;
 	}
@@ -980,19 +975,16 @@
 	.shortage-card {
 		position: sticky;
 		top: 1rem;
-		background: #ffffff;
 	}
 
 	.shortage-header {
 		padding: 0.65rem 0;
-		background: #ffffff;
 		border-bottom: 1px solid #d1d5db;
 	}
 
 	.shortage-header h2 {
 		margin: 0;
 		font-size: 1rem;
-		line-height: normal;
 		font-weight: 700;
 	}
 
@@ -1048,7 +1040,6 @@
 		text-align: left;
 		background: #ffffff;
 		border: 1px solid #9ca3af;
-		border-radius: 0;
 		padding: 0.35rem 0.55rem;
 		cursor: pointer;
 	}
@@ -1100,7 +1091,6 @@
 		background: #e6b400;
 		color: #ffffff;
 		border: 1px solid #cca000;
-		border-radius: 0;
 		font-weight: 600;
 		cursor: pointer;
 	}
