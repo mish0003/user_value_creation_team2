@@ -327,7 +327,6 @@
 <main>
 	<header class="page-header">
 		<div class="dhl-badge">DHL</div>
-		<p class="subtitle">Current transport bookings and shipment statuses.</p>
 	</header>
 
 	{#if feedback}
@@ -745,12 +744,6 @@
 		letter-spacing: 0.04em;
 	}
 
-	.subtitle {
-		margin: 0.5rem 0 0;
-		color: #555555;
-		font-size: 0.9rem;
-	}
-
 	.page-layout {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) 320px;
@@ -766,11 +759,10 @@
 		width: 100%;
 		border-collapse: collapse;
 		background: #ffffff;
-		border: 1px solid #d1d5db;
 	}
 
 	thead tr {
-		background: #f3f4f6;
+		background: #ffffff;
 		border-bottom: 1px solid #d1d5db;
 	}
 
@@ -985,13 +977,12 @@
 	.shortage-card {
 		position: sticky;
 		top: 1rem;
-		border: 1px solid #d1d5db;
 		background: #ffffff;
 	}
 
 	.shortage-header {
-		padding: 0.65rem 0.9rem;
-		background: #f3f4f6;
+		padding: 0.65rem 0;
+		background: #ffffff;
 		border-bottom: 1px solid #d1d5db;
 	}
 
@@ -1002,7 +993,7 @@
 	}
 
 	.shortage-body {
-		padding: 1rem;
+		padding: 1rem 0;
 	}
 
 	.active-shortages {
