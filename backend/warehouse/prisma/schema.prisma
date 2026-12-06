@@ -56,6 +56,7 @@ model Reservation {
   status         String    @default("reserved") // reserved, picked or released (contracts.md)
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
+  returns        WarehouseReturn[]
 
   @@unique([orderNumber, lineNumber]) // one reservation per order line
   @@map("reservations")
@@ -106,6 +107,21 @@ model ReplenishmentOrderLine {
 
   @@unique([replenishmentId, lineNumber]) // one line per position on a purchase order
   @@map("replenishment_order_lines")
+}
+
+// A product that came back from a customer, registered on the warehouse page (WH-11, US-WH-11).
+// It belongs to the order line it was shipped on (a picked reservation), so no more can come back than was shipped.
+// SELLABLE goes back on the shelf (a RETURN stock movement raises the stock on hand); WRITTEN_OFF is only recorded.
+model WarehouseReturn {
+  id            Int         @id @default(autoincrement()) @map("return_id")
+  reservationId Int         @map("reservation_id")
+  reservation   Reservation @relation(fields: [reservationId], references: [id])
+  quantity      Int
+  condition     String // SELLABLE or WRITTEN_OFF
+  operatorId    String?     @map("operator_id") // free-text name of the warehouse user; the warehouse has no login
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  @@map("warehouse_returns")
 }
 
 // Problems the warehouse reports, e.g. a SKU whose available stock dropped below its reorder point (WH-05, US-WH-07).

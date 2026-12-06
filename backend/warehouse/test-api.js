@@ -37,6 +37,8 @@ let mugAvailableBefore; // available mugs before this run reserves anything (US-
 let mugBeforePick; // the mug's stock row just before 'Sent to print' (US-WH-10)
 let animalOnHandBefore; // SKU01MW on hand before the stock correction, to put it back afterwards (US-WH-15)
 let receivedPoNumber; // the purchase order received by the goods receipt test (US-WH-09)
+let mugBeforeReturn; // the mug's stock row just before the sellable return (US-WH-11)
+const PICK_QUANTITY = 2; // mugs sent to print for ORDER_C: 1 comes back sellable, 1 written off (US-WH-11)
 let animalReorderBefore; // SKU01MW reorder point and quantity before the change, to put them back (US-WH-16)
 
 // A POST /api/reservations body for one mug (contracts.md, section 5.1)
@@ -415,7 +417,7 @@ const tests = [
   },
   {
     name: 'Reserve stock for an order to send to print', expect: 201,
-    fn: () => request('POST', '/api/reservations', { body: reservationBody(ORDER_C, 1) }),
+    fn: () => request('POST', '/api/reservations', { body: reservationBody(ORDER_C, PICK_QUANTITY) }),
   },
   {
     // 200 also when printing or the control tower is not running; "warning" then says who was not told
@@ -435,14 +437,63 @@ const tests = [
       const after = await mugStock();
       return { status: 200, data: { before: mugBeforePick, after } };
     },
-    check: (res) => res.data.after.quantity_on_hand === res.data.before.quantity_on_hand - 1
-      && res.data.after.quantity_reserved === res.data.before.quantity_reserved - 1
+    check: (res) => res.data.after.quantity_on_hand === res.data.before.quantity_on_hand - PICK_QUANTITY
+      && res.data.after.quantity_reserved === res.data.before.quantity_reserved - PICK_QUANTITY
       && res.data.after.available_quantity === res.data.before.available_quantity,
   },
   {
     name: 'Sent to print twice', expect: 409,
     fn: () => request('POST', `/api/orders/${ORDER_C}/sent-to-print`),
     check: (res) => res.data.error.code === 'DUPLICATE',
+  },
+  {
+    // US-WH-11: the shipped (picked) line can come back
+    name: 'Shipped order lines can be returned', expect: 200,
+    fn: () => request('GET', `/api/orders/${ORDER_C}/returns`),
+    check: (res) => res.data.data.lines.length === 1
+      && res.data.data.lines[0].quantity_shipped === PICK_QUANTITY
+      && res.data.data.lines[0].returnable_quantity === PICK_QUANTITY,
+  },
+  {
+    // US-WH-11: "Sellable products are added back to the available stock"
+    name: 'A sellable return goes back into the available stock', expect: 200,
+    fn: async () => {
+      mugBeforeReturn = await mugStock();
+      const res = await request('POST', `/api/orders/${ORDER_C}/returns`, {
+        body: { data: { lines: [{ line_number: 1, quantity: 1, condition: 'SELLABLE' }], operator_id: 'Smoke test' } },
+      });
+      return { status: res.status, data: { before: mugBeforeReturn, after: await mugStock() } };
+    },
+    check: (res) => res.data.after.quantity_on_hand === res.data.before.quantity_on_hand + 1
+      && res.data.after.available_quantity === res.data.before.available_quantity + 1,
+  },
+  {
+    // A written-off product is recorded, but the stock does not change
+    name: 'A written-off return leaves the stock unchanged', expect: 200,
+    fn: async () => {
+      const before = await mugStock();
+      const res = await request('POST', `/api/orders/${ORDER_C}/returns`, {
+        body: { data: { lines: [{ line_number: 1, quantity: 1, condition: 'WRITTEN_OFF' }] } },
+      });
+      return { status: res.status, data: { before, after: await mugStock(), lines: res.data.data?.lines } };
+    },
+    check: (res) => res.data.after.quantity_on_hand === res.data.before.quantity_on_hand
+      && res.data.lines[0].quantity_returned === PICK_QUANTITY && res.data.lines[0].returnable_quantity === 0,
+  },
+  {
+    name: 'Nothing more comes back than was shipped', expect: 400,
+    fn: () => request('POST', `/api/orders/${ORDER_C}/returns`, {
+      body: { data: { lines: [{ line_number: 1, quantity: 1, condition: 'SELLABLE' }] } },
+    }),
+    check: (res) => res.data.error.code === 'VALIDATION_ERROR',
+  },
+  {
+    // A reserved line never left the warehouse, so it cannot come back
+    name: 'A line that was never shipped cannot be returned', expect: 409,
+    fn: () => request('POST', '/api/orders/ORD-2026-000101/returns', {
+      body: { data: { lines: [{ line_number: 1, quantity: 1, condition: 'SELLABLE' }] } },
+    }),
+    check: (res) => res.data.error.code === 'INVALID_STATUS',
   },
 ];
 
