@@ -1,10 +1,11 @@
 <script lang="ts">
 	// US-PR-04: open a print job and view the photo and text, so the operator prints exactly what was ordered
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
 	import {
 		loadPrintJob,
 		loadPhoto,
+		releasePhoto,
 		photoFileName,
 		NO_PHOTO_MESSAGE,
 		NO_TEXT_MESSAGE,
@@ -15,6 +16,14 @@
 	let printJob = $state<PrintJobDetail | null>(null);
 	let photo = $state<PhotoResult | null>(null);
 	let errorMessage = $state('');
+	// True after the operator left the page
+	let pageClosed = false;
+
+	// Review of #236 (Mikolay): free the photo memory when the operator leaves the page
+	onDestroy(() => {
+		pageClosed = true;
+		releasePhoto(photo);
+	});
 
 	onMount(async () => {
 		const printJobId = Number(page.params.id);
@@ -26,7 +35,13 @@
 		}
 		// Only ask for the photo when the customer added one
 		if (printJob.has_photo) {
-			photo = await loadPhoto(printJobId);
+			const loadedPhoto = await loadPhoto(printJobId);
+			// The operator may have left while the photo was loading: then free it right away
+			if (pageClosed) {
+				releasePhoto(loadedPhoto);
+				return;
+			}
+			photo = loadedPhoto;
 		}
 	});
 </script>

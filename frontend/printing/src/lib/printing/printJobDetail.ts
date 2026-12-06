@@ -42,6 +42,14 @@ export async function loadPhoto(printJobId: number): Promise<PhotoResult> {
 	return { ok: true, url: URL.createObjectURL(photo), contentType: photo.type };
 }
 
+// Review of #236: the browser keeps the photo in memory until its local link is released.
+// Called when the operator leaves the page, so big photos do not pile up.
+export function releasePhoto(photo: PhotoResult | null): void {
+	if (photo?.ok) {
+		URL.revokeObjectURL(photo.url);
+	}
+}
+
 // The file name for the Download button, e.g. PRN-000001-photo.jpg
 export function photoFileName(printJob: PrintJobDetail, contentType: string): string {
 	const extension = contentType === 'image/png' ? 'png' : 'jpg';

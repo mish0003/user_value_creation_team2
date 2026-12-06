@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { loadPhoto, photoFileName, type PrintJobDetail } from './printJobDetail';
+import { loadPhoto, photoFileName, releasePhoto, type PrintJobDetail } from './printJobDetail';
 
 // US-PR-04: open a print job and view the photo and text
 const printJob = { print_number: 'PRN-000001' } as PrintJobDetail;
@@ -40,5 +40,27 @@ describe('photoFileName', () => {
 	it('names the download after the print number and the image type', () => {
 		expect(photoFileName(printJob, 'image/jpeg')).toBe('PRN-000001-photo.jpg');
 		expect(photoFileName(printJob, 'image/png')).toBe('PRN-000001-photo.png');
+	});
+});
+
+// Review of #236 (Mikolay): free the photo memory when the page closes
+describe('releasePhoto', () => {
+	it('releases the local link of a loaded photo', () => {
+		const revokeObjectURL = vi.fn();
+		vi.stubGlobal('URL', { revokeObjectURL });
+
+		releasePhoto({ ok: true, url: 'blob:photo-1', contentType: 'image/jpeg' });
+
+		expect(revokeObjectURL).toHaveBeenCalledWith('blob:photo-1');
+	});
+
+	it('does nothing when there is no loaded photo', () => {
+		const revokeObjectURL = vi.fn();
+		vi.stubGlobal('URL', { revokeObjectURL });
+
+		releasePhoto(null);
+		releasePhoto({ ok: false, message: 'not available' });
+
+		expect(revokeObjectURL).not.toHaveBeenCalled();
 	});
 });
