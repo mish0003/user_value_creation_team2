@@ -223,3 +223,36 @@ printJobsRouter.post('/:id/printed', asyncHandler(async (req, res) => {
     },
   });
 }));
+
+// GET /api/print-jobs/{id} – open one print job (US-PR-04), our own frontend endpoint.
+// The text is sent exactly as the customer entered it, so the operator prints exactly what was ordered.
+printJobsRouter.get('/:id', asyncHandler(async (req, res) => {
+  const { id } = printJobIdSchema.parse(req.params);
+
+  const job = await printJobService.getPrintJob(id);
+
+  res.json({
+    meta: createMeta('print_job_detail'),
+    data: {
+      print_job: {
+        ...toPrintJobSummary(job),
+        product_type: job.productType,
+        size: job.size,
+        quantity: job.quantity,
+        text: job.text,
+        // The page loads the photo through the photo endpoint below; the web shop address is only reachable inside Docker
+        has_photo: job.photoUrl !== null,
+      },
+    },
+  });
+}));
+
+// GET /api/print-jobs/{id}/photo – the customer photo at full size (US-PR-04).
+// Not JSON but the image itself, so the page can show it and the operator can download it.
+printJobsRouter.get('/:id/photo', asyncHandler(async (req, res) => {
+  const { id } = printJobIdSchema.parse(req.params);
+
+  const photo = await printJobService.getPhoto(id);
+
+  res.type(photo.contentType).send(photo.bytes);
+}));

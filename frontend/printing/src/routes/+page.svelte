@@ -166,7 +166,8 @@
 								/>
 							{/if}
 						</td>
-						<td>{printJob.print_number}</td>
+						<!-- US-PR-04: open the print job to see the photo and text -->
+						<td><a href="/print-jobs/{printJob.print_job_id}">{printJob.print_number}</a></td>
 						<td>{printJob.order_number}</td>
 						<td>{printJob.line_number}</td>
 						<td>{printJob.sku}</td>
