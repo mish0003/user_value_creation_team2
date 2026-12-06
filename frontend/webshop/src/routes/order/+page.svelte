@@ -17,7 +17,9 @@
 		type PlacedOrder,
 		type Product
 	} from '#lib/webshop/orders.js';
-	import { cartShortfalls, cartTotalCents, type Shortfall } from '#lib/webshop/cart.js';
+	import { cartShortfalls, cartTotalCents, MAX_TEXT_LENGTH, type Shortfall } from '#lib/webshop/cart.js';
+	import { photoSrc, uploadPhoto } from '#lib/webshop/photos.js';
+	import Personalisation from '#lib/webshop/Personalisation.svelte';
 	import { cart } from '#lib/webshop/cart.svelte.js';
 	import { displayName, loginUrl } from '#lib/webshop/auth.js';
 	import { session } from '#lib/webshop/session.svelte.js';
@@ -66,7 +68,38 @@
 	}
 
 	function form(): OrderForm {
-		return { lines: cart.lines, delivery_address: address, required_delivery_date: requiredDeliveryDate };
+		const lines = cart.lines.map((line) => ({
+			sku: line.sku,
+			quantity: line.quantity,
+			photo_file: line.photo_file,
+			text: line.text.trim() === '' ? null : line.text
+		}));
+		return { lines, delivery_address: address, required_delivery_date: requiredDeliveryDate };
+	}
+
+	// US-WS-05: a photo per order line. It is uploaded straight away, and can be replaced or removed until
+	// the order is confirmed. photoBusy and photoErrors are per line id.
+	let photoBusy = $state<Record<string, boolean>>({});
+	let photoErrors = $state<Record<string, string>>({});
+
+	async function choosePhoto(lineId: string, event: Event & { currentTarget: HTMLInputElement }) {
+		const input = event.currentTarget;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+
+		photoErrors[lineId] = '';
+		photoBusy[lineId] = true;
+		const outcome = await uploadPhoto(file, session.token);
+		photoBusy[lineId] = false;
+
+		if (outcome.ok) {
+			cart.setPhoto(lineId, outcome.fileName);
+		} else if (outcome.loginRequired) {
+			await toLogin(outcome.loginRequired);
+		} else {
+			photoErrors[lineId] = outcome.message;
+		}
 	}
 
 	async function toLogin(reason: 'expired' | 'login') {
@@ -156,7 +189,7 @@
 			{#each placed.lines as line (line.line_number)}
 				<tr>
 					<td>{line.line_number}</td>
-					<td>{productLabel(line)}</td>
+					<td>{productLabel(line)}<br /><Personalisation photoFile={line.photo_file} text={line.text} /></td>
 					<td>{line.quantity}</td>
 					<td>{formatPrice(line.unit_price_cents)}</td>
 					<td>{formatPrice(line.line_total_cents)}</td>
@@ -164,7 +197,7 @@
 			{/each}
 		</tbody>
 	</table>
-	<p><a href="/">Continue shopping</a> · <a href="/orders">See all orders</a></p>
+	<p><a href="/">Continue shopping</a> · <a href="/orders/{placed.order.order_number}">Follow this order</a></p>
 {:else if step === 'review' && review}
 	<!-- US-WS-07: both delivery dates are shown before the customer confirms -->
 	<h1>Check your order</h1>
@@ -176,7 +209,7 @@
 			{#each review.lines as line (line.line_number)}
 				<tr>
 					<td>{line.line_number}</td>
-					<td>{productLabel(line)}</td>
+					<td>{productLabel(line)}<br /><Personalisation photoFile={line.photo_file} text={line.text} /></td>
 					<td>{line.quantity}</td>
 					<td>{formatPrice(line.unit_price_cents)}</td>
 					<td>{formatPrice(line.line_total_cents)}</td>
@@ -237,10 +270,10 @@
 				<tr><th>Product</th><th>Price</th><th>Quantity</th><th>Line total</th><th><span class="visually-hidden">Remove</span></th></tr>
 			</thead>
 			<tbody>
-				{#each cart.lines as line (line.sku)}
+				{#each cart.lines as line (line.id)}
 					{@const product = productBySku.get(line.sku)}
 					{@const short = shortfalls.find((s) => s.sku === line.sku)}
-					<tr>
+					<tr class="line">
 						<td>
 							{product ? productLabel(product) : line.sku}
 							{#if short}
@@ -258,12 +291,47 @@
 									step="1"
 									value={line.quantity}
 									aria-invalid={!!short}
-									onchange={(event) => cart.setQuantity(line.sku, event.currentTarget.valueAsNumber)}
+									onchange={(event) => cart.setQuantity(line.id, event.currentTarget.valueAsNumber)}
 								/>
 							</label>
 						</td>
 						<td>{product ? formatPrice(product.unit_price_cents * line.quantity) : '–'}</td>
-						<td><button type="button" class="secondary" onclick={() => cart.remove(line.sku)}>Remove</button></td>
+						<td><button type="button" class="secondary" onclick={() => cart.remove(line.id)}>Remove</button></td>
+					</tr>
+					<!-- US-WS-05: a photo and/or a text per order line, optional -->
+					<tr class="personalise">
+						<td colspan="5">
+							<div class="personalise-row">
+								<div class="photo">
+									{#if line.photo_file}
+										<img src={photoSrc(line.photo_file)} alt="Printed on {product ? productLabel(product) : line.sku}" />
+										<label class="file-button">
+											Replace photo
+											<input type="file" accept="image/jpeg,image/png" onchange={(event) => choosePhoto(line.id, event)} disabled={photoBusy[line.id]} />
+										</label>
+										<button type="button" class="link" onclick={() => cart.setPhoto(line.id, null)}>Remove photo</button>
+									{:else}
+										<label class="file-button">
+											{photoBusy[line.id] ? 'Uploading…' : 'Add photo'}
+											<input type="file" accept="image/jpeg,image/png" onchange={(event) => choosePhoto(line.id, event)} disabled={photoBusy[line.id] || !session.customer} />
+										</label>
+										<span class="hint">JPEG or PNG, at most 10 MB</span>
+									{/if}
+									{#if photoErrors[line.id]}<span class="line-warning" role="alert">{photoErrors[line.id]}</span>{/if}
+								</div>
+								<label class="text">
+									<span class="visually-hidden">Text to print</span>
+									<input
+										type="text"
+										maxlength={MAX_TEXT_LENGTH}
+										placeholder="Text to print (optional)"
+										value={line.text}
+										oninput={(event) => cart.setText(line.id, event.currentTarget.value)}
+									/>
+								</label>
+							</div>
+							{#if !session.customer}<span class="hint">Log in to add a photo.</span>{/if}
+						</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -311,7 +379,7 @@
 					<p class="outcome error" role="alert">{errorMessage}</p>
 				{/if}
 
-				<button type="submit" disabled={isBusy || shortfalls.length > 0}>{isBusy ? 'Checking…' : 'Review order'}</button>
+				<button type="submit" disabled={isBusy || shortfalls.length > 0 || Object.values(photoBusy).some(Boolean)}>{isBusy ? 'Checking…' : 'Review order'}</button>
 			</form>
 		{/if}
 	{/if}
@@ -388,6 +456,61 @@
 
 	.summary dd {
 		margin: 0;
+	}
+
+	tr.line td {
+		border-bottom: none;
+	}
+
+	.personalise-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1rem;
+		align-items: center;
+	}
+
+	.photo {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		flex-wrap: wrap;
+	}
+
+	.photo img {
+		width: 64px;
+		height: 64px;
+		object-fit: cover;
+		border-radius: 4px;
+		border: 1px solid #ddd;
+	}
+
+	.file-button {
+		display: inline-block;
+		padding: 0.35rem 0.75rem;
+		border: 1px solid #555;
+		border-radius: 4px;
+		cursor: pointer;
+	}
+
+	.file-button:focus-within {
+		outline: 2px solid #1a73e8;
+		outline-offset: 2px;
+	}
+
+	.file-button input {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		opacity: 0;
+	}
+
+	label.text {
+		flex: 1;
+		min-width: 14rem;
+	}
+
+	label.text input {
+		width: 100%;
 	}
 
 	.line-warning {

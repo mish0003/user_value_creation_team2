@@ -20,7 +20,7 @@
 	<nav aria-label="Shop">
 		<a href="/">Products</a>
 		<a href="/order">Your order ({cart.itemCount})</a>
-		<a href="/orders">Orders</a>
+		<a href="/orders">My orders</a>
 	</nav>
 	<nav aria-label="Account">
 		{#if session.customer}
