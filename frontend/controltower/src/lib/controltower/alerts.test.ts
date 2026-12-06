@@ -3,6 +3,7 @@ import {
   buildFailedDeliveryAlerts,
   formatEventDetails,
   getEventReference,
+  getEventOrderNumbers,
   loadEvents,
 } from './alerts';
 import type { OrderOverview } from './orders';
@@ -76,6 +77,29 @@ describe('failed delivery alerts and activity log', () => {
     expect(formatEventDetails(lowStock)).toBe('8 available, reorder point 15');
     expect(getEventReference(goodsReceived)).toBe('PO-2026-000046');
     expect(formatEventDetails(goodsReceived)).toBe('SKU03MP × 150');
+  });
+
+  // US-CT-33: every feed message that concerns an order links to that order
+  describe('which orders a feed message links to (US-CT-33)', () => {
+    const message = (type: string, data: Record<string, unknown>) => ({ meta: { message_type: type, source: 'printing', sent_at: '2026-12-05T10:00:00Z' }, data });
+
+    it('links a message with one order to that order', () => {
+      expect(getEventOrderNumbers(failedEvent)).toEqual(['ORD-2026-000101']);
+    });
+
+    it('links a print breakdown to every affected order', () => {
+      const breakdown = message('print_breakdown', { affected_order_numbers: ['ORD-2026-000101', 'ORD-2026-000104'], expected_repair_at: '2026-12-05T13:00:00Z' });
+      expect(getEventOrderNumbers(breakdown)).toEqual(['ORD-2026-000101', 'ORD-2026-000104']);
+    });
+
+    it('gives no order link for messages without an order; they show their own reference', () => {
+      const dispatch = message('po_dispatched', { po_number: 'PO-2026-000046' });
+      const rejected = message('rejected_demand', { customer_type: 'B2B', lines: [{ sku: 'SKU02LW', requested: 5, available: 3 }, { sku: 'SKU02LW', requested: 1, available: 0 }] });
+      expect(getEventOrderNumbers(dispatch)).toEqual([]);
+      expect(getEventReference(dispatch)).toBe('PO-2026-000046');
+      expect(getEventOrderNumbers(rejected)).toEqual([]);
+      expect(getEventReference(rejected)).toBe('SKU02LW');
+    });
   });
 
   it('returns an empty list if loading events fails', async () => {

@@ -4,6 +4,7 @@
   import {
     formatEventDetails,
     getEventReference,
+    getEventOrderNumbers,
     loadEvents,
     type ControlTowerEvent,
   } from '#lib/controltower/alerts.ts';
@@ -130,7 +131,14 @@
               <td><time datetime={ev.meta.sent_at}>{ev.meta.sent_at}</time></td>
               <td>{ev.meta.source}</td>
               <td>{label(ev.meta.message_type)}</td>
-              <td>{getEventReference(ev)}</td>
+              <td>
+                <!-- US-CT-33: a message about an order links to that order; other messages show their own reference -->
+                {#each getEventOrderNumbers(ev) as orderNumber, index (orderNumber)}
+                  {#if index > 0}, {/if}<a href={`/orders/${encodeURIComponent(orderNumber)}`}>{orderNumber}</a>
+                {:else}
+                  {getEventReference(ev)}
+                {/each}
+              </td>
               <td>{formatEventDetails(ev)}</td>
             </tr>
           {/each}
