@@ -91,8 +91,11 @@ describe('US-CT-12 no option to change an order status manually', () => {
 
     // Every part of the orders router is a route (no middleware that could handle a write) ...
     expect(routes.every((route) => route.path !== undefined)).toBe(true);
-    // ... and every route only reads
-    expect(routes.filter((route) => route.methods.some((method) => method !== 'get'))).toEqual([]);
+    // ... and every route only reads, except routes that ask a partner for its status.
+    // Mikolay's PR #242: POST /:orderNumber/refresh-dhl asks DHL; the status still only changes through a DHL event.
+    const asksAPartner = (route: { path?: string; methods: string[] }) =>
+      route.path === '/:orderNumber/refresh-dhl' && route.methods.every((method) => method === 'post');
+    expect(routes.filter((route) => !asksAPartner(route) && route.methods.some((method) => method !== 'get'))).toEqual([]);
     // Make sure the check really looked at the routes
     expect(routes.length).toBeGreaterThan(0);
   });
