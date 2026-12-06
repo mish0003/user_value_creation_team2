@@ -9,6 +9,7 @@ const { getOrderStatus, receiveEvent } = vi.hoisted(() => ({ getOrderStatus: vi.
 vi.mock('../src/services/index.js', () => ({ orderService: { getOrderStatus }, eventService: { receiveEvent } }));
 
 import { app } from '../src/app.js';
+import { ordersRouter } from '../src/routes/orders.js';
 import { parseEvent } from '../src/lib/eventSchemas.js';
 import { applyEvent, type OrderState } from '../src/lib/projection.js';
 import { example } from './helpers/events.js';
@@ -78,5 +79,21 @@ describe('US-CT-12 no option to change an order status manually', () => {
     expect(response.status).toBe(404);
     expect(getOrderStatus).not.toHaveBeenCalled();
     expect(receiveEvent).not.toHaveBeenCalled();
+  });
+
+  // Review of #244 (Venelin): also catch a new write route at another address, e.g. PATCH /api/orders/:orderNumber/status.
+  // This reads the list of routes from the orders router itself, so every route that is added later is checked too.
+  it('has only GET routes for orders, at any address', () => {
+    const routes = ordersRouter.stack.map((layer) => ({
+      path: layer.route?.path,
+      methods: Object.keys((layer.route as { methods?: Record<string, boolean> } | undefined)?.methods ?? {}),
+    }));
+
+    // Every part of the orders router is a route (no middleware that could handle a write) ...
+    expect(routes.every((route) => route.path !== undefined)).toBe(true);
+    // ... and every route only reads
+    expect(routes.filter((route) => route.methods.some((method) => method !== 'get'))).toEqual([]);
+    // Make sure the check really looked at the routes
+    expect(routes.length).toBeGreaterThan(0);
   });
 });
