@@ -33,6 +33,7 @@ model User {
 
   orders   Order[]
   sessions Session[]
+  photos   PhotoUpload[]
 
   @@map("users")
 }
@@ -86,7 +87,7 @@ model OrderItem {
   unitPriceCents      Int       @map("unit_price_cents") // price copied from the warehouse at order time
   reservationRef      String?   @map("reservation_ref") // from the warehouse reservation, e.g. RES-000881
 
-  // Personalisation is optional
+  // Personalisation is optional (US-WS-05). photo_path is the file name of a photo in photo_uploads.
   photoPath           String?   @map("photo_path")
   photoWidthPx        Int?      @map("photo_width_px")
   photoHeightPx       Int?      @map("photo_height_px")
@@ -99,6 +100,22 @@ model OrderItem {
   // One row per order line
   @@unique([orderId, lineNumber])
   @@map("order_items")
+}
+
+// A photo a customer uploaded for an order line (US-WS-05). The file is in UPLOADS_DIR under file_name;
+// printing downloads it with GET /api/uploads/{file_name} (contracts.md, section 5.6).
+// Only the customer who uploaded a photo can put it on an order.
+model PhotoUpload {
+  fileName    String   @id @map("file_name") // random UUID + .jpg or .png
+  userId      Int      @map("user_id")
+  contentType String   @map("content_type") // image/jpeg or image/png
+  sizeBytes   Int      @map("size_bytes")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("photo_uploads")
 }
 
 // The last order number handed out per year (US-WS-09). Claiming the next number is one atomic UPDATE,

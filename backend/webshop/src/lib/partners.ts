@@ -16,3 +16,9 @@ export function getPrintingUrl(): string {
 export function getControlTowerUrl(): string {
   return baseUrl('CONTROLTOWER_URL', 'http://localhost:3006/api');
 }
+
+// Where printing downloads customer photos: the web shop's own uploads endpoint as the other services
+// reach it (contracts.md, section 5.6). Inside Docker this is http://webshop:3001/api/uploads.
+export function getPhotoBaseUrl(): string {
+  return baseUrl('PHOTO_BASE_URL', 'http://localhost:3001/api/uploads');
+}
