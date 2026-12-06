@@ -5,8 +5,10 @@ import { asyncHandler } from '../middleware/errorHandling.js';
 import { currentCustomer, requireLogin } from '../middleware/auth.js';
 import { createMeta } from '../lib/messages.js';
 import { isValidOrderNumber } from '../lib/orderNumber.js';
-import type { PreparedOrder } from '../services/OrderService.js';
-import type { OrderSummary } from '../types/index.js';
+import { isPhotoFileName, MAX_TEXT_LENGTH } from '../lib/photos.js';
+import { AppError } from '../lib/errors.js';
+import type { OrderTracking, PreparedOrder } from '../services/OrderService.js';
+import type { OrderSummary, OrderTrackingSummary } from '../types/index.js';
 
 export const ordersRouter = Router();
 
@@ -26,6 +28,9 @@ const placeOrderSchema = z.object({
     .array(z.object({
       sku: text,
       quantity: z.number().int('must be a whole number').min(1, 'must be at least 1'),
+      // US-WS-05: a photo from POST /api/uploads and/or a text; both optional
+      photo_file: z.string().refine(isPhotoFileName, 'is not an uploaded photo').nullish(),
+      text: z.string().max(MAX_TEXT_LENGTH, `can have at most ${MAX_TEXT_LENGTH} characters`).nullish(),
     }), { required_error: 'Add at least one product' })
     .min(1, 'Add at least one product')
     .max(50, 'An order can have at most 50 lines'),
@@ -52,8 +57,8 @@ function toOrderSummary(order: {
   requiredDeliveryDate: string;
   promisedDeliveryDate: string;
   createdAt: Date;
-  items: { lineNumber: number; sku: string; quantity: number; unitPriceCents: number }[];
-}): OrderSummary {
+  items: { lineNumber: number; sku: string; quantity: number; unitPriceCents: number; photoPath: string | null; personalisationText: string | null }[];
+}, tracking?: OrderTracking): OrderSummary {
   return {
     order_number: order.orderNumber,
     customer_type: order.customerType,
@@ -67,7 +72,20 @@ function toOrderSummary(order: {
       sku: item.sku,
       quantity: item.quantity,
       unit_price_cents: item.unitPriceCents,
+      photo_file: item.photoPath,
+      text: item.personalisationText,
     })),
+    ...(tracking ? { tracking: toTrackingSummary(tracking) } : {}),
+  };
+}
+
+function toTrackingSummary({ available, tracking }: OrderTracking): OrderTrackingSummary {
+  return {
+    available,
+    status: tracking?.status ?? null,
+    open_exceptions: tracking?.open_exceptions ?? [],
+    promised_delivery_date: tracking?.promised_delivery_date ?? null,
+    last_update_at: tracking?.last_update_at ?? null,
   };
 }
 
@@ -82,6 +100,8 @@ function toReview(order: PreparedOrder, deliveryAddress: unknown) {
     quantity: line.quantity,
     unit_price_cents: line.product.unit_price_cents,
     line_total_cents: line.quantity * line.product.unit_price_cents,
+    photo_file: line.photoFile,
+    text: line.text,
   }));
   return {
     customer_type: order.customerType,
@@ -115,16 +135,46 @@ ordersRouter.post('/review', requireLogin, asyncHandler(async (req, res) => {
   res.json({ meta: createMeta('order_review'), data: toReview(prepared, input.delivery_address) });
 }));
 
-// GET /api/orders?order_number=ORD-2026-000123 – orders placed in the web shop
-ordersRouter.get('/', asyncHandler(async (req, res) => {
+// GET /api/orders?order_number=ORD-2026-000123 – "My orders" (US-WS-10).
+// Only the orders of the logged-in customer, newest first, each with its status from the control tower.
+ordersRouter.get('/', requireLogin, asyncHandler(async (req, res) => {
   // parse() throws a ZodError for a wrong order_number; the error handler turns it into a 400
   const query = orderQuerySchema.parse(req.query);
 
-  const orders = await orderService.getOrders(query.order_number);
+  const orders = await orderService.getCustomerOrders(currentCustomer(res), query.order_number);
+  const tracking = await orderService.getTracking(orders.map((order) => order.orderNumber));
 
   res.json({
     meta: createMeta('order_list'),
-    data: { orders: orders.map(toOrderSummary) },
+    data: { orders: orders.map((order) => toOrderSummary(order, tracking.get(order.orderNumber))) },
+  });
+}));
+
+// GET /api/orders/ORD-2026-000123 – one order of the logged-in customer, with its lines, both delivery dates,
+// the delivery address and its status (US-WS-10). Another customer's order answers 404, like an unknown one.
+ordersRouter.get('/:orderNumber', requireLogin, asyncHandler(async (req, res) => {
+  const orderNumber = String(req.params.orderNumber);
+  if (!isValidOrderNumber(orderNumber)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'The order number must look like ORD-2026-000123', [
+      { field: 'order_number', message: 'must look like ORD-2026-000123' },
+    ]);
+  }
+  const [order] = await orderService.getCustomerOrders(currentCustomer(res), orderNumber);
+  if (!order) {
+    throw new AppError(404, 'NOT_FOUND', 'Order not found');
+  }
+  const tracking = await orderService.getTracking([orderNumber]);
+  res.json({
+    meta: createMeta('order'),
+    data: {
+      order: {
+        ...toOrderSummary(order, tracking.get(orderNumber)),
+        delivery_address: {
+          recipient_name: order.recipientName, street: order.street, house_number: order.houseNumber,
+          postal_code: order.postalCode, city: order.city, country: order.country,
+        },
+      },
+    },
   });
 }));
 

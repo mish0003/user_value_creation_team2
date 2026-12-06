@@ -9,6 +9,9 @@ export const MAX_B2C_QUANTITY_PER_LINE = 1000;
 export interface RequestedLine {
   sku: string;
   quantity: number;
+  // Personalisation (US-WS-05): the name of an uploaded photo and/or a text. Both are optional.
+  photo_file?: string | null;
+  text?: string | null;
 }
 
 export interface NumberedLine extends RequestedLine {

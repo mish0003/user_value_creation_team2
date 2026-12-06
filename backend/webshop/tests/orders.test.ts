@@ -6,11 +6,11 @@ import type { AddressInfo } from 'node:net';
 // vi.hoisted makes the fake function exist before vi.mock runs.
 // The fake auth service knows one session: "fiona-session" belongs to Fiona (user 1).
 // The JWTs are real: vitest.config.ts sets JWT_SECRET=test-secret.
-const { getOrders, placeOrder, reviewOrder, getDeliveryDates, findCustomerBySession } = vi.hoisted(() => ({
-  getOrders: vi.fn(), placeOrder: vi.fn(), reviewOrder: vi.fn(), getDeliveryDates: vi.fn(), findCustomerBySession: vi.fn(),
+const { getCustomerOrders, getTracking, placeOrder, reviewOrder, getDeliveryDates, findCustomerBySession } = vi.hoisted(() => ({
+  getCustomerOrders: vi.fn(), getTracking: vi.fn(), placeOrder: vi.fn(), reviewOrder: vi.fn(), getDeliveryDates: vi.fn(), findCustomerBySession: vi.fn(),
 }));
 vi.mock('../src/services/index.js', () => ({
-  orderService: { getOrders, placeOrder, reviewOrder, getDeliveryDates },
+  orderService: { getCustomerOrders, getTracking, placeOrder, reviewOrder, getDeliveryDates },
   authService: { findCustomerBySession },
 }));
 import { signToken } from '../src/lib/token.js';
@@ -27,7 +27,11 @@ const fakeOrder = {
   requiredDeliveryDate: '2026-12-02',
   promisedDeliveryDate: '2026-12-02',
   createdAt: new Date('2026-11-25T10:00:00Z'),
-  items: [{ lineNumber: 1, sku: 'SKU02LW', quantity: 2, unitPriceCents: 1295 }],
+  street: 'Edisonweg',
+  houseNumber: '4',
+  postalCode: '4382 NW',
+  country: 'NL',
+  items: [{ lineNumber: 1, sku: 'SKU02LW', quantity: 2, unitPriceCents: 1295, photoPath: null, personalisationText: 'Happy birthday Mia!' }],
 };
 
 let server: Server;
@@ -47,7 +51,8 @@ afterAll(() => {
 const fiona = { id: 1, email: 'fiona@example.com', firstName: 'Fiona', lastName: 'de Vries', accountType: 'personal', companyName: null };
 
 beforeEach(() => {
-  getOrders.mockReset();
+  getCustomerOrders.mockReset();
+  getTracking.mockReset();
   placeOrder.mockReset();
   reviewOrder.mockReset();
   getDeliveryDates.mockReset();
@@ -56,17 +61,28 @@ beforeEach(() => {
     Promise.resolve(sessionId === 'fiona-session' && userId === 1 ? fiona : null));
 });
 
-describe('GET /api/orders', () => {
-  it('returns the orders in the meta/data format from contracts.md', async () => {
-    getOrders.mockResolvedValue([fakeOrder]);
+describe('GET /api/orders – my orders (US-WS-10)', () => {
+  const fionaToken = signToken(1, 'personal', 'fiona-session').token;
+  const tracked = {
+    available: true,
+    tracking: { order_number: 'ORD-2026-000101', status: 'in_transit', open_exceptions: ['failed_delivery'], promised_delivery_date: '2026-12-03', last_update_at: '2026-12-01T09:00:00.000Z' },
+  };
 
-    const response = await fetch(`${baseUrl}/api/orders`);
+  function get(path: string, token: string | null = fionaToken) {
+    return fetch(`${baseUrl}/api/orders${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  }
+
+  it('returns only the orders of the logged-in customer, with the status from the control tower', async () => {
+    getCustomerOrders.mockResolvedValue([fakeOrder]);
+    getTracking.mockResolvedValue(new Map([['ORD-2026-000101', tracked]]));
+
+    const response = await get('');
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.meta.source).toBe('webshop');
-    expect(body.meta.message_type).toBe('order_list');
-    expect(body.meta.version).toBe(1);
+    expect(body.meta).toMatchObject({ source: 'webshop', message_type: 'order_list', version: 1 });
+    expect(getCustomerOrders).toHaveBeenCalledWith(fiona, undefined);
+    expect(getTracking).toHaveBeenCalledWith(['ORD-2026-000101']);
     expect(body.data.orders).toEqual([
       {
         order_number: 'ORD-2026-000101',
@@ -76,32 +92,80 @@ describe('GET /api/orders', () => {
         required_delivery_date: '2026-12-02',
         promised_delivery_date: '2026-12-02',
         created_at: '2026-11-25T10:00:00.000Z',
-        lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 2, unit_price_cents: 1295 }],
+        lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 2, unit_price_cents: 1295, photo_file: null, text: 'Happy birthday Mia!' }],
+        tracking: { available: true, status: 'in_transit', open_exceptions: ['failed_delivery'], promised_delivery_date: '2026-12-03', last_update_at: '2026-12-01T09:00:00.000Z' },
       },
     ]);
   });
 
-  it('passes the order_number filter to the service', async () => {
-    getOrders.mockResolvedValue([]);
+  it('still lists the orders when the control tower is down, marked as not available', async () => {
+    getCustomerOrders.mockResolvedValue([fakeOrder]);
+    getTracking.mockResolvedValue(new Map([['ORD-2026-000101', { available: false, tracking: null }]]));
 
-    const response = await fetch(`${baseUrl}/api/orders?order_number=ORD-2026-000101`);
-
-    expect(response.status).toBe(200);
-    expect(getOrders).toHaveBeenCalledWith('ORD-2026-000101');
+    const body = await (await get('')).json();
+    expect(body.data.orders[0].tracking).toEqual({ available: false, status: null, open_exceptions: [], promised_delivery_date: null, last_update_at: null });
   });
 
-  it('returns 400 VALIDATION_ERROR for a wrong order_number', async () => {
-    const response = await fetch(`${baseUrl}/api/orders?order_number=hello`);
-    const body = await response.json();
+  it('needs a login', async () => {
+    const response = await get('', null);
+    expect(response.status).toBe(401);
+    expect(getCustomerOrders).not.toHaveBeenCalled();
+  });
 
-    expect(response.status).toBe(400);
-    expect(body.meta.message_type).toBe('error');
-    expect(body.error.code).toBe('VALIDATION_ERROR');
-    expect(body.error.details[0].field).toBe('order_number');
-    // The database must not be asked for a wrong order number
-    expect(getOrders).not.toHaveBeenCalled();
+  it('passes the order_number filter on, and rejects a wrong one', async () => {
+    getCustomerOrders.mockResolvedValue([]);
+    getTracking.mockResolvedValue(new Map());
+    expect((await get('?order_number=ORD-2026-000101')).status).toBe(200);
+    expect(getCustomerOrders).toHaveBeenCalledWith(fiona, 'ORD-2026-000101');
+
+    getCustomerOrders.mockClear();
+    const wrong = await get('?order_number=hello');
+    expect(wrong.status).toBe(400);
+    expect((await wrong.json()).error.details[0].field).toBe('order_number');
+    expect(getCustomerOrders).not.toHaveBeenCalled();
   });
 });
+
+describe('GET /api/orders/{order_number} – one of my orders (US-WS-10)', () => {
+  const fionaToken = signToken(1, 'personal', 'fiona-session').token;
+
+  function get(orderNumber: string) {
+    return fetch(`${baseUrl}/api/orders/${orderNumber}`, { headers: { Authorization: `Bearer ${fionaToken}` } });
+  }
+
+  it('returns the order with its lines, both dates, the address and the status', async () => {
+    getCustomerOrders.mockResolvedValue([fakeOrder]);
+    getTracking.mockResolvedValue(new Map([['ORD-2026-000101', { available: true, tracking: null }]]));
+
+    const response = await get('ORD-2026-000101');
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(getCustomerOrders).toHaveBeenCalledWith(fiona, 'ORD-2026-000101');
+    expect(body.data.order).toMatchObject({
+      order_number: 'ORD-2026-000101',
+      promised_delivery_date: '2026-12-02',
+      lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 2, text: 'Happy birthday Mia!' }],
+      delivery_address: { recipient_name: 'Fiona de Vries', street: 'Edisonweg', house_number: '4', postal_code: '4382 NW', city: 'Vlissingen', country: 'NL' },
+      tracking: { available: true, status: null },
+    });
+  });
+
+  it('answers 404 for an order of another customer, like for an unknown order', async () => {
+    getCustomerOrders.mockResolvedValue([]);
+    const response = await get('ORD-2026-000102');
+    expect(response.status).toBe(404);
+    expect((await response.json()).error.code).toBe('NOT_FOUND');
+    expect(getTracking).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 for a wrong order number', async () => {
+    const response = await get('hello');
+    expect(response.status).toBe(400);
+    expect(getCustomerOrders).not.toHaveBeenCalled();
+  });
+});
+
 
 const address = {
   recipient_name: 'Fiona de Vries', street: 'Edisonweg', house_number: '4',
@@ -165,6 +229,32 @@ describe('POST /api/orders', () => {
     expect(response.status).toBe(400);
     expect(body.error.details.map((d: { field: string }) => d.field).sort())
       .toEqual(['delivery_address.city', 'lines.0.quantity', 'lines.0.sku', 'lines.1.quantity']);
+    expect(placeOrder).not.toHaveBeenCalled();
+  });
+
+  it('passes the photo and text of each line on (US-WS-05)', async () => {
+    placeOrder.mockResolvedValue({ order: fakeOrder, deliveries: [] });
+    const photo = '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e.jpg';
+    const personalised = [{ sku: 'SKU02LW', quantity: 1, photo_file: photo, text: 'Happy birthday Mia!' }, { sku: 'SKU07MB', quantity: 1 }];
+
+    const response = await post({ lines: personalised, delivery_address: address });
+
+    expect(response.status).toBe(201);
+    expect(placeOrder.mock.calls[0][0].lines).toEqual(personalised);
+  });
+
+  it('rejects a photo name that was not handed out by the upload, and a text above 200 characters', async () => {
+    const response = await post({
+      lines: [{ sku: 'SKU02LW', quantity: 1, photo_file: '../../etc/passwd', text: 'x'.repeat(201) }],
+      delivery_address: address,
+    });
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.error.details).toEqual(expect.arrayContaining([
+      { field: 'lines.0.photo_file', message: 'is not an uploaded photo' },
+      { field: 'lines.0.text', message: 'can have at most 200 characters' },
+    ]));
     expect(placeOrder).not.toHaveBeenCalled();
   });
 

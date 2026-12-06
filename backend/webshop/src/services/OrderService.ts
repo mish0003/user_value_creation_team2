@@ -2,11 +2,14 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { createMeta } from '../lib/messages.js';
 import { formatOrderNumber } from '../lib/orderNumber.js';
+import { cleanText, photoUrl } from '../lib/photos.js';
 import { calculatePromisedDeliveryDate, isRequiredDateAllowed } from '../lib/deliveryDate.js';
 import { customerTypeFor } from '../lib/accounts.js';
 import { findShortfalls, linesOverLimit, MAX_B2C_QUANTITY_PER_LINE, numberLines, totalQuantityBySku, type RequestedLine } from '../lib/orderRules.js';
 import {
   fetchAvailableQuantity,
+  getControlTowerOrder,
+  type ControlTowerOrder,
   fetchProducts,
   releaseReservation,
   reserveStock,
@@ -14,6 +17,8 @@ import {
   type Shortfall,
 } from './partnerClients.js';
 import { outboxService, type DeliveryResult } from './OutboxService.js';
+import { photoService } from './PhotoService.js';
+
 import type { Customer, CustomerType } from '../types/index.js';
 
 // The delivery address as the customer enters it (the Address object from contracts.md, section 2)
@@ -33,12 +38,14 @@ export interface PlaceOrderInput {
   required_delivery_date?: string; // YYYY-MM-DD; empty means the promised date
 }
 
-// One order line with the product details from the warehouse
+// One order line with the product details from the warehouse and its personalisation (US-WS-05)
 export interface PreparedLine {
   line_number: number;
   sku: string;
   quantity: number;
   product: Product;
+  photoFile: string | null;
+  text: string | null;
 }
 
 // The checked order, before anything is reserved or stored
@@ -47,6 +54,13 @@ export interface PreparedOrder {
   lines: PreparedLine[];
   promisedDeliveryDate: string;
   requiredDeliveryDate: string;
+}
+
+// The status of an order as the customer sees it (US-WS-10). available is false when the control tower
+// could not be reached; tracking is null when it does not know the order (yet).
+export interface OrderTracking {
+  available: boolean;
+  tracking: ControlTowerOrder | null;
 }
 
 export interface PlaceOrderResult {
@@ -77,6 +91,29 @@ export class OrderService {
     });
   }
 
+  // US-WS-10: the orders of one customer, newest first, or one of their orders. Never another customer's orders.
+  async getCustomerOrders(customer: Customer, orderNumber?: string) {
+    return prisma.order.findMany({
+      where: { userId: customer.id, ...(orderNumber ? { orderNumber } : {}) },
+      include: { items: { orderBy: { lineNumber: 'asc' } } },
+      orderBy: { orderNumber: 'desc' },
+    });
+  }
+
+  // US-WS-10: the status of each order comes from the control tower (contracts.md, section 7: pull when the
+  // customer opens the page). All orders are asked at the same time. When the control tower is down,
+  // the orders are still shown, with "status not available".
+  async getTracking(orderNumbers: string[]): Promise<Map<string, OrderTracking>> {
+    const results = await Promise.all(orderNumbers.map(async (orderNumber): Promise<[string, OrderTracking]> => {
+      try {
+        return [orderNumber, { available: true, tracking: await getControlTowerOrder(orderNumber) }];
+      } catch {
+        return [orderNumber, { available: false, tracking: null }];
+      }
+    }));
+    return new Map(results);
+  }
+
   // US-WS-07: the promised delivery date for an order placed now, and the earliest date the customer may choose
   getDeliveryDates(now = new Date()) {
     const promisedDeliveryDate = calculatePromisedDeliveryDate(now);
@@ -98,6 +135,14 @@ export class OrderService {
       })));
     }
 
+    // US-WS-05: a customer can only put photos on an order that they uploaded themselves
+    const photoFiles = input.lines.flatMap((line) => (line.photo_file ? [line.photo_file] : []));
+    const notOwned = await photoService.notOwnedBy(photoFiles, customer);
+    if (notOwned.size > 0) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'One or more photos could not be found. Upload them again.', input.lines.flatMap((line, index) =>
+        (line.photo_file && notOwned.has(line.photo_file) ? [{ field: `lines.${index}.photo_file`, message: 'Upload this photo again' }] : [])));
+    }
+
     // US-WS-06: only a business account may order more than 1000 of a product
     const overLimit = linesOverLimit(input.lines, customerType);
     if (overLimit.length > 0) {
@@ -115,7 +160,14 @@ export class OrderService {
       ]);
     }
 
-    const lines = numberLines(input.lines).map((line) => ({ ...line, product: productBySku.get(line.sku)! }));
+    const lines = numberLines(input.lines).map((line) => ({
+      line_number: line.line_number,
+      sku: line.sku,
+      quantity: line.quantity,
+      product: productBySku.get(line.sku)!,
+      photoFile: line.photo_file ?? null,
+      text: cleanText(line.text),
+    }));
     return { customerType, lines, promisedDeliveryDate, requiredDeliveryDate };
   }
 
@@ -188,13 +240,16 @@ export class OrderService {
                 quantity: line.quantity,
                 unitPriceCents: line.product.unit_price_cents,
                 reservationRef: reservationRefs.get(line.line_number) ?? null,
+                photoPath: line.photoFile,
+                personalisationText: line.text,
               })),
             },
           },
           include: { items: { orderBy: { lineNumber: 'asc' } } },
         });
 
-        // One print job per order line (contracts.md, section 5.2). Every line goes through printing.
+        // One print job per order line (contracts.md, section 5.2). Every line goes through printing (contracts.md 1.2);
+        // a personalised line carries where printing can download the photo, and/or the text (US-WS-14).
         const printJobs = lines.map((line) => ({
           meta: createMeta('create_print_job'),
           data: {
@@ -204,8 +259,8 @@ export class OrderService {
             product_type: line.product.name,
             size: line.product.size,
             quantity: line.quantity,
-            photo_url: null,
-            text: null,
+            photo_url: photoUrl(line.photoFile),
+            text: line.text,
             delivery_address: address,
           },
         }));
