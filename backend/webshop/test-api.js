@@ -17,8 +17,20 @@ const BASE = process.env.BASE_URL || `http://localhost:${process.env.PORT || 300
 const email = `smoke-${Date.now()}@example.com`;
 const password = 'supersecret1';
 let token;
+let photoFile;
 
-async function request(method, path, { body, token } = {}) {
+// The photo is the request body itself (US-WS-05)
+async function uploadPhoto(bytes, token) {
+  const res = await fetch(`${BASE}/api/uploads`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${token}` },
+    body: bytes,
+  });
+  const text = await res.text();
+  return { status: res.status, data: text ? JSON.parse(text) : null };
+}
+
+async function request(method, path, { body, token, raw } = {}) {
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: {
@@ -27,6 +39,7 @@ async function request(method, path, { body, token } = {}) {
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (raw) return { status: res.status, data: null };
   const text = await res.text();
   return { status: res.status, data: text ? JSON.parse(text) : null };
 }
@@ -34,19 +47,8 @@ async function request(method, path, { body, token } = {}) {
 const tests = [
   { name: 'Health check', expect: 200, fn: () => request('GET', '/health') },
   {
-    name: 'List orders', expect: 200,
+    name: 'My orders need a login', expect: 401,
     fn: () => request('GET', '/api/orders'),
-    check: (res) => res.data?.meta?.source === 'webshop' && Array.isArray(res.data?.data?.orders),
-  },
-  {
-    name: 'One order by order_number', expect: 200,
-    fn: () => request('GET', '/api/orders?order_number=ORD-2026-000101'),
-    check: (res) => res.data?.data?.orders?.every((o) => o.order_number === 'ORD-2026-000101'),
-  },
-  {
-    name: 'Wrong order_number gives VALIDATION_ERROR', expect: 400,
-    fn: () => request('GET', '/api/orders?order_number=hello'),
-    check: (res) => res.data?.error?.code === 'VALIDATION_ERROR',
   },
   {
     name: 'Register a business account', expect: 201,
@@ -78,6 +80,31 @@ const tests = [
     check: (res) => res.data?.error?.code === 'INVALID_CREDENTIALS',
   },
   { name: 'Who is logged in', expect: 200, fn: () => request('GET', '/api/auth/me', { token }) },
+  {
+    name: 'My orders (empty for a new account)', expect: 200,
+    fn: () => request('GET', '/api/orders', { token }),
+    check: (res) => res.data?.meta?.source === 'webshop' && Array.isArray(res.data?.data?.orders) && res.data.data.orders.length === 0,
+  },
+  {
+    name: 'Wrong order_number gives VALIDATION_ERROR', expect: 400,
+    fn: () => request('GET', '/api/orders?order_number=hello', { token }),
+    check: (res) => res.data?.error?.code === 'VALIDATION_ERROR',
+  },
+  {
+    name: 'Someone else\'s order is not found', expect: 404,
+    fn: () => request('GET', '/api/orders/ORD-2026-000101', { token }),
+  },
+  {
+    name: 'Upload a photo', expect: 201,
+    fn: () => uploadPhoto(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), token),
+    check: (res) => /^[0-9a-f-]{36}\.jpg$/.test(res.data?.data?.file_name ?? ''),
+    after: (res) => { photoFile = res.data?.data?.file_name; },
+  },
+  { name: 'Get the photo back', expect: 200, fn: () => request('GET', `/api/uploads/${photoFile}`, { raw: true }) },
+  {
+    name: 'Something that is not a photo is refused', expect: 400,
+    fn: () => uploadPhoto(Buffer.from('not a photo'), token),
+  },
   {
     name: 'Placing an order without login gives 401', expect: 401,
     fn: () => request('POST', '/api/orders', { body: { lines: [{ sku: 'SKU02LW', quantity: 1 }] } }),
