@@ -36,3 +36,15 @@ model Event {
   @@index([receivedAt])
   @@map("events")
 }
+
+// Decisions are durable; task candidates are derived from current partner evidence.
+model TaskDecision {
+  taskId String @id @map("task_id")
+  state String
+  assignee String?
+  reviewAt DateTime? @map("review_at")
+  reason String?
+  revision Int @default(1)
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@map("task_decisions")
+}
