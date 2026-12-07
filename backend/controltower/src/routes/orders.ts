@@ -1,3 +1,4 @@
+import {DhlRefreshService,DhlRefreshError} from '../services/DhlRefreshService.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { Order } from '../generated/prisma/client.js';
@@ -47,4 +48,10 @@ ordersRouter.get('/:orderNumber', asyncHandler(async (req, res) => {
     meta: createMeta('order_status'),
     data: { ...toOrderSummary(result.order), last_event: result.lastEvent, eta: result.eta },
   });
+}));
+
+ordersRouter.post('/:orderNumber/refresh-dhl',asyncHandler(async(req,res)=>{
+ const number=z.string().regex(/^ORD-\d{4}-\d{6}$/).parse(req.params.orderNumber);
+ try{const result=await new DhlRefreshService().refresh(number);res.json({meta:createMeta('shipment_verified'),data:result?{...toOrderSummary(result.order),last_event:result.lastEvent,eta:result.eta}:null});}
+ catch(error){if(error instanceof DhlRefreshError){res.status(error.status).json({meta:createMeta('error'),error:{code:error.status===404?'NOT_FOUND':error.status===409?'CONFLICT':'UPSTREAM_UNAVAILABLE',message:error.message,details:[]}});return;}throw error;}
 }));

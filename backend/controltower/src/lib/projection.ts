@@ -29,6 +29,7 @@ export const RESPONSIBLE_PARTNER: Record<Status, string | null> = {
 const OPENS: Partial<Record<EventType, string>> = {
   print_breakdown: 'print_breakdown',
   delivery_failed: 'failed_delivery',
+  shipment_unknown: 'shipment_unknown',
 };
 const CLOSES: Partial<Record<EventType, string>> = {
   print_repaired: 'print_breakdown',
@@ -94,8 +95,9 @@ export function applyEvent(current: OrderState | null, event: ValidEvent, orderN
   const exceptions = new Set<string>(JSON.parse(current.openExceptions) as string[]);
   const opened = OPENS[type];
   const closed = CLOSES[type];
-  if (opened) exceptions.add(opened);
-  if (closed) exceptions.delete(closed);
+  if (opened && sentAt >= current.lastUpdateAt && !(['delivery_failed','shipment_unknown'].includes(type) && current.status === 'delivered')) exceptions.add(opened);
+  if (closed && sentAt >= current.lastUpdateAt) exceptions.delete(closed);
+  if(['in_transit','delivered'].includes(type) && sentAt >= current.lastUpdateAt) exceptions.delete('shipment_unknown');
   next.openExceptions = JSON.stringify([...exceptions]);
 
   // last_update_at is the time of the newest event for the order; an older, late event does not move it back

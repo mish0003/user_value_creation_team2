@@ -77,8 +77,8 @@ function getNextAction(reason: string, nextAttemptDate: string | null): string {
       : 'Contact customer to fix delivery address';
   }
   return nextAttemptDate
-    ? `Next delivery attempt planned for ${nextAttemptDate}`
-    : 'Wait for DHL to schedule next attempt';
+    ? `Contact customer before the next delivery attempt on ${nextAttemptDate}`
+    : 'Contact DHL and the customer to confirm the next delivery attempt';
 }
 
 export function buildFailedDeliveryAlerts(
