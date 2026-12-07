@@ -1,6 +1,6 @@
 import { createMeta } from '../lib/messages.js';
 import { getControlTowerUrl, getDhlUrl, PRINT_SHOP_ADDRESS } from '../lib/partners.js';
-import { getWeightKg } from '../lib/weights.js';
+import { totalWeightKg } from '../lib/weights.js';
 
 // Wait at most 5 seconds for a partner, so the print operator never waits forever
 const PARTNER_TIMEOUT_MS = 5000;
@@ -14,6 +14,7 @@ export interface PrintJobForShipping {
   orderNumber: string;
   productType: string;
   size: string | null;
+  quantity: number;
   recipientName: string;
   street: string;
   houseNumber: string;
@@ -47,21 +48,32 @@ async function postMessage(url: string, messageType: string, data: object): Prom
   return body;
 }
 
-// POST /bookings at DHL (contracts.md, section 5.3). Returns the shipment_id, e.g. SHP-000312.
-export async function bookShipment(job: PrintJobForShipping): Promise<string> {
+// The different values in a list, written as one text: ['Mug', 'Mug', 'T-shirt'] -> 'Mug, T-shirt'
+export function describeDistinct(values: string[]): string {
+  return [...new Set(values)].join(', ');
+}
+
+// POST /bookings at DHL (contracts.md, section 5.3, US-PR-09): ONE booking for the whole order,
+// when all its print jobs are printed. All jobs of an order go to the same address, so they share one package.
+// DHL takes one product type, size and weight, so for a mixed order we send the list and the total weight.
+// Returns the shipment_id, e.g. SHP-000312.
+export async function bookShipment(jobs: PrintJobForShipping[]): Promise<string> {
+  // All jobs belong to the same order and have the same delivery address; take it from the first one
+  const first = jobs[0];
+
   const body = await postMessage(`${getDhlUrl()}/bookings`, 'create_booking', {
-    order_number: job.orderNumber,
-    product_type: job.productType,
-    size: job.size ?? NO_SIZE,
-    weight_kg: getWeightKg(job.productType),
+    order_number: first.orderNumber,
+    product_type: describeDistinct(jobs.map((job) => job.productType)),
+    size: describeDistinct(jobs.map((job) => job.size ?? NO_SIZE)),
+    weight_kg: totalWeightKg(jobs),
     pickup_address: PRINT_SHOP_ADDRESS,
     delivery_address: {
-      recipient_name: job.recipientName,
-      street: job.street,
-      house_number: job.houseNumber,
-      postal_code: job.postalCode,
-      city: job.city,
-      country: job.country,
+      recipient_name: first.recipientName,
+      street: first.street,
+      house_number: first.houseNumber,
+      postal_code: first.postalCode,
+      city: first.city,
+      country: first.country,
     },
   });
 
@@ -107,10 +119,11 @@ export async function sendPrintRepairedEvent(orderNumbers: string[], printJobIds
   });
 }
 
-// Event "printed" to the control tower (contracts.md, section 6): sets the order to printed_ready
-export async function sendPrintedEvent(job: PrintJobForShipping): Promise<void> {
+// Event "printed" to the control tower (contracts.md, section 6): sets the order to printed_ready.
+// US-PR-09: sent once per order, when all its print jobs are printed, with all their ids.
+export async function sendPrintedEvent(jobs: PrintJobForShipping[]): Promise<void> {
   await postMessage(`${getControlTowerUrl()}/events`, 'printed', {
-    order_number: job.orderNumber,
-    print_job_ids: [job.id],
+    order_number: jobs[0].orderNumber,
+    print_job_ids: jobs.map((job) => job.id),
   });
 }

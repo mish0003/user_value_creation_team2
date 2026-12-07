@@ -60,13 +60,23 @@ export async function markPrinted(printJob: PrintJob): Promise<MarkPrintedOutcom
 		return { kind: 'error', message: result.message };
 	}
 
+	// US-PR-09: DHL is booked once per order, so first check if other jobs of the order are still open.
+	// This comes before the warning check, because nothing was sent to the control tower yet (that is not an error).
+	const jobsStillToPrint = result.data.jobs_still_to_print;
+	if (jobsStillToPrint > 0) {
+		return {
+			kind: 'success',
+			message: `Order ${printJob.order_number} line ${printJob.line_number} is printed. Waiting for ${jobsStillToPrint} more print job(s) of this order before DHL is booked.`
+		};
+	}
+
 	if (!result.data.control_tower_notified) {
 		// E3: the booking worked, but the control tower was not reachable
 		return { kind: 'warning', message: result.data.warning };
 	}
 	return {
 		kind: 'success',
-		message: `Order ${printJob.order_number} line ${printJob.line_number} is ready to ship (DHL shipment ${result.data.print_job.shipment_id}).`
+		message: `Order ${printJob.order_number} is ready to ship as one package (DHL shipment ${result.data.print_job.shipment_id}).`
 	};
 }
 
@@ -92,9 +102,27 @@ export function canStartPrinting(printJob: PrintJob): boolean {
 	return printJob.status === 'ready_to_print';
 }
 
-// The button is only useful for a job that is being printed, or a printed job whose DHL booking failed (E2 retry)
-export function canMarkPrinted(printJob: PrintJob): boolean {
-	return printJob.status === 'started' || (printJob.status === 'printed' && printJob.shipment_id === null);
+// US-PR-09: a printed job has no shipment yet while other jobs of the same order are not printed.
+// Then there is nothing to retry: DHL is booked automatically when the last job of the order is printed.
+export function isWaitingForOtherJobs(printJob: PrintJob, allPrintJobs: PrintJob[]): boolean {
+	if (printJob.status !== 'printed' || printJob.shipment_id !== null) {
+		return false;
+	}
+	return allPrintJobs.some(
+		(otherJob) => otherJob.order_number === printJob.order_number && otherJob.status !== 'printed'
+	);
+}
+
+// The button is only useful for a job that is being printed, or a printed order whose DHL booking failed (E2 retry)
+export function canMarkPrinted(printJob: PrintJob, allPrintJobs: PrintJob[] = []): boolean {
+	if (printJob.status === 'started') {
+		return true;
+	}
+	return (
+		printJob.status === 'printed' &&
+		printJob.shipment_id === null &&
+		!isWaitingForOtherJobs(printJob, allPrintJobs)
+	);
 }
 
 // US-PR-07: a broken machine delays every job that is not printed yet

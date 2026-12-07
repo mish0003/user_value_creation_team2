@@ -211,15 +211,19 @@ printJobsRouter.post('/:id/printed', asyncHandler(async (req, res) => {
 
   const result = await printJobService.markPrinted(id);
 
+  // US-PR-09: when other jobs of the order still have to be printed, nothing was booked yet
+  const orderBooked = result.jobsStillToPrint === 0;
+
   res.json({
     meta: createMeta('print_job_printed'),
     data: {
       print_job: toPrintJobSummary(result.printJob),
+      jobs_still_to_print: result.jobsStillToPrint,
       control_tower_notified: result.controlTowerNotified,
-      // Only filled when the control tower could not be reached (E3)
-      warning: result.controlTowerNotified
-        ? null
-        : `Shipment booked, but the control tower was not told: ${result.controlTowerError}`,
+      // Only filled when the order was booked but the control tower could not be reached (E3)
+      warning: orderBooked && !result.controlTowerNotified
+        ? `Shipment booked, but the control tower was not told: ${result.controlTowerError}`
+        : null,
     },
   });
 }));

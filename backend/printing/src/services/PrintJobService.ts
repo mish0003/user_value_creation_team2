@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
+import { oneAtATimePerOrder } from '../lib/orderLock.js';
 import { toPrintNumber } from '../lib/printNumber.js';
 import { STATUSES_A_BREAKDOWN_CAN_AFFECT } from '../types/index.js';
 import {
@@ -32,6 +33,15 @@ export interface RepairResult {
 
 // If an old status was not saved (should not happen), the blanks are there, so the job can be printed again
 const STATUS_AFTER_REPAIR_IF_UNKNOWN = 'ready_to_print';
+
+// The result of "Printed / ready to ship" (US-PR-06 + US-PR-09)
+export interface PrintedResult {
+  printJob: PrintJobRow;
+  // How many jobs of the order still have to be printed. 0 = the whole order was booked at DHL.
+  jobsStillToPrint: number;
+  controlTowerNotified: boolean;
+  controlTowerError?: string;
+}
 
 // The result of an action that also tells the control tower, so the page can show what happened
 export interface MarkPrintedResult {
@@ -270,8 +280,21 @@ export class PrintJobService {
     }
   }
 
-  // "Printed / ready to ship" (use case specification Mark printed / ready to ship, steps 6–9)
-  async markPrinted(printJobId: number): Promise<MarkPrintedResult> {
+  // "Printed / ready to ship" (use case specification Mark printed / ready to ship, steps 6–9).
+  // US-PR-09: DHL is booked once per order, when the LAST print job of the order is printed.
+  async markPrinted(printJobId: number): Promise<PrintedResult> {
+    const job = await prisma.printJob.findUnique({ where: { id: printJobId } });
+    if (!job) {
+      throw new AppError(404, 'NOT_FOUND', `Print job ${printJobId} does not exist`);
+    }
+
+    // Review of #234: clicks for the same order wait for each other, so the order is booked only once
+    return oneAtATimePerOrder(job.orderNumber, () => this.markPrintedInOrder(printJobId));
+  }
+
+  // The steps of markPrinted. Runs for one order at a time, so it reads the job again:
+  // another click for the same order may have changed it while this click was waiting.
+  private async markPrintedInOrder(printJobId: number): Promise<PrintedResult> {
     const job = await prisma.printJob.findUnique({ where: { id: printJobId } });
     if (!job) {
       throw new AppError(404, 'NOT_FOUND', `Print job ${printJobId} does not exist`);
@@ -294,26 +317,44 @@ export class PrintJobService {
       ? job
       : await prisma.printJob.update({ where: { id: printJobId }, data: { status: 'printed' } });
 
-    // Steps 7–8: book one shipment at DHL for this print job (BR2)
+    // US-PR-09: are all print jobs of this order printed now? If not, wait: nothing goes to DHL yet.
+    const orderJobs = await prisma.printJob.findMany({
+      where: { orderNumber: printedJob.orderNumber },
+      orderBy: { lineNumber: 'asc' },
+    });
+    const jobsStillToPrint = orderJobs.filter((orderJob) => orderJob.status !== 'printed').length;
+    if (jobsStillToPrint > 0) {
+      return { printJob: printedJob, jobsStillToPrint, controlTowerNotified: false };
+    }
+
+    // The whole order is printed: one package with every job that has no shipment yet
+    const jobsToShip = orderJobs.filter((orderJob) => orderJob.shipmentId === null);
+
+    // Steps 7–8: book ONE shipment at DHL for the whole order
     let shipmentId: string;
     try {
-      shipmentId = await bookShipment(printedJob);
+      shipmentId = await bookShipment(jobsToShip);
     } catch (error) {
       // E2: no booking, so no "printed" event either (BR4). The operator can click again to retry.
       const reason = error instanceof Error ? error.message : 'unknown error';
-      throw new AppError(502, 'BOOKING_FAILED', `The print job is printed, but the DHL booking failed: ${reason}`);
+      throw new AppError(502, 'BOOKING_FAILED', `The order is printed, but the DHL booking failed: ${reason}`);
     }
 
-    const bookedJob = await prisma.printJob.update({ where: { id: printJobId }, data: { shipmentId } });
+    // Every job of the package gets the same shipment number
+    await prisma.printJob.updateMany({
+      where: { id: { in: jobsToShip.map((jobToShip) => jobToShip.id) } },
+      data: { shipmentId },
+    });
+    const bookedJob = { ...printedJob, shipmentId };
 
-    // Step 9: tell the control tower, only after the booking succeeded (BR4)
+    // Step 9: tell the control tower once for the whole order, only after the booking succeeded (BR4)
     try {
-      await sendPrintedEvent(bookedJob);
-      return { printJob: bookedJob, controlTowerNotified: true };
+      await sendPrintedEvent(jobsToShip);
+      return { printJob: bookedJob, jobsStillToPrint: 0, controlTowerNotified: true };
     } catch (error) {
       // E3: the booking is kept; the page shows a warning
       const reason = error instanceof Error ? error.message : 'unknown error';
-      return { printJob: bookedJob, controlTowerNotified: false, controlTowerError: reason };
+      return { printJob: bookedJob, jobsStillToPrint: 0, controlTowerNotified: false, controlTowerError: reason };
     }
   }
 }
