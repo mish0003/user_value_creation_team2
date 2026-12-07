@@ -7,6 +7,9 @@ export async function api(path, options = {}) {
     ...options,
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
   });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-  return res.status === 204 ? null : res.json();
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `${res.status} ${res.statusText}`);
+  }
+  return data;
 }
