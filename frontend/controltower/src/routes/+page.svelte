@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { buildTimingAlerts } from '#lib/controltower/deliveryTiming.ts';
+  import DeliveryIndicator from '#lib/controltower/DeliveryIndicator.svelte';
   import { loadOrders, type OrderOverview } from '#lib/controltower/orders.ts';
   import {
     formatEventDetails,
@@ -23,7 +25,7 @@
   let unavailable = $state(false);
   let refreshing = $state(false);
 
-  let alerts = $derived(buildOrderAlerts(orders, events, checkedAt));
+  let alerts = $derived([...buildOrderAlerts(orders, events, checkedAt), ...buildTimingAlerts(orders, events, checkedAt)]);
   // US-CT-03: low-stock alerts per SKU, from the warehouse's low_stock and goods_received events
   let stockAlerts = $derived(buildStockAlerts(events));
 
@@ -96,7 +98,7 @@
             <tr class:failed-row={order.open_exceptions.includes('failed_delivery')}>
               <th scope="row"><a href={`/orders/${encodeURIComponent(order.order_number)}`}>{order.order_number}</a></th>
               <td>{order.customer_type}</td>
-              <td>{label(order.status)}</td>
+              <td>{label(order.status)} <DeliveryIndicator {order} {events} now={checkedAt} /></td>
               <td class:exception={order.open_exceptions.length > 0}>{order.open_exceptions.map(label).join(', ') || 'None'}</td>
               <td>{order.promised_delivery_date}</td>
               <td><time datetime={order.last_update_at}>{order.last_update_at}</time></td>
