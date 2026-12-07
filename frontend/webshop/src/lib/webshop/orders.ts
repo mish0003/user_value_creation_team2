@@ -1,6 +1,6 @@
 import { api, GATEWAY_URL } from '#lib/api.js';
 import { authHeader, type Customer, type LoginReason } from './auth';
-import type { CartLine } from './cart';
+import type { CartLine, Shortfall } from './cart';
 
 // One product as the warehouse API returns it (contracts.md, section 5.1)
 export type Product = {
@@ -62,12 +62,15 @@ export type PlacedOrder = {
 // What the page shows after "Review order"
 export type ReviewOutcome =
 	| { kind: 'review'; review: OrderReview }
+	| { kind: 'shortage'; message: string; shortfalls: Shortfall[] }
 	| { kind: 'error'; message: string; loginRequired?: LoginReason };
 
 // What the page shows after "Confirm order".
+// no_longer_available: someone else bought the stock while the customer was ordering (US-WS-09).
 // loginRequired is set when the web shop refused the token: the page then sends the customer to the login page.
 export type PlaceOrderOutcome =
 	| { kind: 'success' | 'warning'; message: string; order: PlacedOrder }
+	| { kind: 'no_longer_available'; message: string; shortfalls: Shortfall[] }
 	| { kind: 'error'; message: string; loginRequired?: LoginReason };
 
 // The form starts with the logged-in customer's name as recipient and the Netherlands as country
@@ -112,6 +115,14 @@ export function stockLabel(product: Product): string {
 	return product.available_quantity > 0 ? `In stock (${product.available_quantity})` : 'Out of stock';
 }
 
+// "Mug L, White: you asked for 8, only 5 available"
+export function shortfallText(shortfall: Shortfall, products: Product[]): string {
+	const product = products.find((p) => p.sku === shortfall.sku);
+	const name = product ? productLabel(product) : shortfall.sku;
+	if (shortfall.available === 0) return `${name}: none available`;
+	return `${name}: you asked for ${shortfall.requested}, only ${shortfall.available} available`;
+}
+
 // Prices are whole euro cents (contracts.md, section 2): 1295 -> € 12,95
 export function formatPrice(cents: number): string {
 	return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(cents / 100);
@@ -154,11 +165,6 @@ function commonError(status: number, error: any): { kind: 'error'; message: stri
 			loginRequired: error?.code === 'TOKEN_EXPIRED' ? 'expired' : 'login'
 		};
 	}
-	if (error?.code === 'INSUFFICIENT_STOCK') {
-		// contracts.md, section 4: show the available quantity
-		const lines = (error.details ?? []).map((d: { sku: string; available: number }) => `${d.sku}: only ${d.available} available`);
-		return { kind: 'error', message: `Not enough stock (${lines.join('; ')}). Lower the quantity and try again.` };
-	}
 	if (error?.code === 'VALIDATION_ERROR' && Array.isArray(error.details) && error.details.length > 0) {
 		const fields = error.details.map((d: { field: string; message: string }) => `${d.field}: ${d.message}`).join('; ');
 		return { kind: 'error', message: `${error.message ?? 'Please check the form'} (${fields}).` };
@@ -166,17 +172,25 @@ function commonError(status: number, error: any): { kind: 'error'; message: stri
 	return { kind: 'error', message: error?.message ?? `The web shop answered ${status}.` };
 }
 
-// "Review order" (US-WS-07): the web shop checks the order and returns the summary; nothing is reserved.
+// "Review order" (US-WS-07, US-WS-08): the web shop checks the order and the stock, and reserves nothing.
 export async function reviewOrder(form: OrderForm, token: string | null, request: typeof fetch = fetch): Promise<ReviewOutcome> {
 	const answer = await send('/review', form, token, request);
 	if (answer.ok) return { kind: 'review', review: answer.body.data };
+	if (answer.error?.code === 'INSUFFICIENT_STOCK') {
+		return { kind: 'shortage', message: 'There is not enough stock for your order.', shortfalls: answer.error.details ?? [] };
+	}
 	return commonError(answer.status, answer.error);
 }
 
-// "Confirm order" (US-WS-04): the warehouse reserves the stock and the web shop stores the order.
+// "Confirm order" (US-WS-04, US-WS-09): the warehouse reserves the stock and the web shop stores the order.
 export async function placeOrder(form: OrderForm, token: string | null, request: typeof fetch = fetch): Promise<PlaceOrderOutcome> {
 	const answer = await send('', form, token, request);
-	if (!answer.ok) return commonError(answer.status, answer.error);
+	if (!answer.ok) {
+		if (answer.error?.code === 'INSUFFICIENT_STOCK') {
+			return { kind: 'no_longer_available', message: 'No longer available', shortfalls: answer.error.details ?? [] };
+		}
+		return commonError(answer.status, answer.error);
+	}
 
 	const order: PlacedOrder = answer.body.data.order;
 	const notDelivered = (answer.body.data.messages as { target: string; delivered: boolean }[]).filter((m) => !m.delivered);

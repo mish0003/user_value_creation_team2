@@ -4,11 +4,12 @@ import { AppError } from '../src/lib/errors.js';
 // Fake database and fake partners, so the order service can be tested on its own
 const { db, partners, deliver } = vi.hoisted(() => ({
   db: {
-    order: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+    order: { findMany: vi.fn(), create: vi.fn() },
     outboxMessage: { create: vi.fn() },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   },
-  partners: { fetchProducts: vi.fn(), reserveStock: vi.fn(), releaseReservation: vi.fn() },
+  partners: { fetchProducts: vi.fn(), fetchAvailableQuantity: vi.fn(), reserveStock: vi.fn(), releaseReservation: vi.fn() },
   deliver: vi.fn(),
 }));
 vi.mock('../src/lib/prisma.js', () => ({ prisma: db }));
@@ -43,11 +44,13 @@ beforeEach(() => {
   vi.resetAllMocks();
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) => fn(db));
   partners.fetchProducts.mockResolvedValue([mug, shirt]);
+  partners.fetchAvailableQuantity.mockImplementation((sku: string) => Promise.resolve(sku === 'SKU02LW' ? 40 : 5));
   partners.reserveStock.mockResolvedValue([
     { line_number: 1, reservation_ref: 'RES-000881', sku: 'SKU02LW', quantity: 2 },
     { line_number: 2, reservation_ref: 'RES-000882', sku: 'SKU07MB', quantity: 1 },
   ]);
-  db.order.findFirst.mockResolvedValue({ orderNumber: 'ORD-2026-000103' });
+  // The order number counter hands out 104 next
+  db.$queryRaw.mockResolvedValue([{ last_number: 104 }]);
   db.order.create.mockImplementation(({ data }: { data: { orderNumber: string } }) => Promise.resolve({ id: 10, orderNumber: data.orderNumber, items: [] }));
   db.outboxMessage.create.mockImplementation(({ data }: { data: object }) => Promise.resolve({ id: db.outboxMessage.create.mock.calls.length, ...data }));
   deliver.mockResolvedValue([]);
@@ -59,7 +62,7 @@ describe('OrderService.getDeliveryDates (US-WS-07)', () => {
   });
 });
 
-describe('OrderService.reviewOrder (US-WS-07)', () => {
+describe('OrderService.reviewOrder (US-WS-07, US-WS-08)', () => {
   it('returns the numbered lines with their product details and both dates, without reserving anything', async () => {
     const review = await service.reviewOrder({ ...input, required_delivery_date: '2026-12-10' }, fiona, NOW);
 
@@ -70,14 +73,24 @@ describe('OrderService.reviewOrder (US-WS-07)', () => {
         { line_number: 2, sku: 'SKU07MB', quantity: 1, product: shirt },
       ],
     });
+    expect(partners.fetchAvailableQuantity).toHaveBeenCalledWith('SKU02LW', 2);
     expect(partners.reserveStock).not.toHaveBeenCalled();
     expect(db.order.create).not.toHaveBeenCalled();
-    expect(db.outboxMessage.create).not.toHaveBeenCalled();
   });
 
-  it('rejects an unknown product, naming its line', async () => {
-    const error = await service.reviewOrder({ ...input, lines: [{ sku: 'SKU99XX', quantity: 1 }] }, fiona, NOW).catch((e) => e);
-    expect(error).toMatchObject({ status: 400, details: [{ field: 'lines.0.sku', message: 'Product SKU99XX does not exist' }] });
+  it('checks the stock per product: the same product on two lines counts together', async () => {
+    await service.reviewOrder({ ...input, lines: [{ sku: 'SKU07MB', quantity: 3 }, { sku: 'SKU07MB', quantity: 2 }] }, fiona, NOW);
+    expect(partners.fetchAvailableQuantity).toHaveBeenCalledTimes(1);
+    expect(partners.fetchAvailableQuantity).toHaveBeenCalledWith('SKU07MB', 5);
+  });
+
+  it('rejects too much before confirming: 409 with the available quantity, rejected_demand, nothing stored', async () => {
+    const error = await service.reviewOrder({ ...input, lines: [{ sku: 'SKU07MB', quantity: 8 }] }, fiona, NOW).catch((e) => e);
+
+    expect(error).toMatchObject({ status: 409, code: 'INSUFFICIENT_STOCK', details: [{ sku: 'SKU07MB', requested: 8, available: 5 }] });
+    expect(db.order.create).not.toHaveBeenCalled();
+    expect(db.outboxMessage.create.mock.calls[0][0].data).toMatchObject({ target: 'controltower', messageType: 'rejected_demand' });
+    expect(payloadOf(0).data).toEqual({ customer_type: 'B2C', lines: [{ sku: 'SKU07MB', requested: 8, available: 5 }] });
   });
 
   it('rejects a required delivery date before the promised date', async () => {
@@ -129,7 +142,7 @@ describe('OrderService.placeOrder (US-WS-04)', () => {
     const orderCreated = payloadOf(2);
     expect(orderCreated.meta.message_type).toBe('order_created');
     expect(orderCreated.data).toEqual({
-      order_number: 'ORD-2026-000104', customer_type: 'B2C',
+      order_number: 'ORD-2026-000104', customer_type: 'B2C', company_name: null,
       lines: [
         { line_number: 1, sku: 'SKU02LW', quantity: 2, unit_price_cents: 1295 },
         { line_number: 2, sku: 'SKU07MB', quantity: 1, unit_price_cents: 1995 },
@@ -141,10 +154,11 @@ describe('OrderService.placeOrder (US-WS-04)', () => {
     expect(result.order.orderNumber).toBe('ORD-2026-000104');
   });
 
-  it('starts at 000001 when there are no orders this year', async () => {
-    db.order.findFirst.mockResolvedValue(null);
+  it('takes the order number from the counter of the order year', async () => {
+    db.$queryRaw.mockResolvedValue([{ last_number: 1n }]);
     await service.placeOrder(input, fiona, NOW);
     expect(partners.reserveStock.mock.calls[0][0]).toBe('ORD-2026-000001');
+    expect(db.$queryRaw.mock.calls[0]).toContain(2026);
   });
 
   it('rejects an unknown product, naming its line, without reserving anything', async () => {
@@ -175,14 +189,14 @@ describe('OrderService.placeOrder (US-WS-04)', () => {
   });
 });
 
-describe('OrderService.placeOrder: too little stock', () => {
-  it('sends rejected_demand, stores no order and passes the 409 with the available quantity on', async () => {
+describe('OrderService.placeOrder: stock taken in the meantime (US-WS-09)', () => {
+  it('answers "No longer available", sends rejected_demand and stores no order', async () => {
     const details = [{ sku: 'SKU07MB', requested: 1, available: 0 }];
     partners.reserveStock.mockRejectedValue(new AppError(409, 'INSUFFICIENT_STOCK', 'Not enough stock for SKU07MB', details));
 
     const error = await service.placeOrder(input, fiona, NOW).catch((e) => e);
 
-    expect(error).toMatchObject({ status: 409, code: 'INSUFFICIENT_STOCK', details });
+    expect(error).toMatchObject({ status: 409, code: 'INSUFFICIENT_STOCK', message: 'No longer available', details });
     expect(db.order.create).not.toHaveBeenCalled();
     const call = db.outboxMessage.create.mock.calls[0][0].data;
     expect(call).toMatchObject({ target: 'controltower', messageType: 'rejected_demand' });
@@ -192,12 +206,28 @@ describe('OrderService.placeOrder: too little stock', () => {
   });
 });
 
-describe('OrderService: business accounts', () => {
-  it('places the order of a business account as B2B', async () => {
+describe('OrderService: business accounts (US-WS-06)', () => {
+  it('places the order as B2B with the company name of the account', async () => {
     await service.placeOrder(input, zeelandEvents, NOW);
 
     expect(db.order.create.mock.calls[0][0].data).toMatchObject({ userId: 2, customerType: 'B2B' });
-    expect(payloadOf(2).data.customer_type).toBe('B2B');
+    expect(payloadOf(2).data).toMatchObject({ customer_type: 'B2B', company_name: 'Zeeland Events' });
+  });
+
+  it('accepts any quantity for a business account, as long as the stock is there', async () => {
+    partners.fetchAvailableQuantity.mockResolvedValue(5000);
+    const bulk = { ...input, lines: [{ sku: 'SKU02LW', quantity: 2500 }] };
+
+    await expect(service.reviewOrder(bulk, zeelandEvents, NOW)).resolves.toMatchObject({ customerType: 'B2B' });
+    await service.placeOrder(bulk, zeelandEvents, NOW);
+    expect(partners.reserveStock).toHaveBeenCalledWith('ORD-2026-000104', [{ line_number: 1, sku: 'SKU02LW', quantity: 2500 }]);
+  });
+
+  it('limits a personal account to 1000 per product', async () => {
+    const bulk = { ...input, lines: [{ sku: 'SKU02LW', quantity: 1 }, { sku: 'SKU02LW', quantity: 1001 }] };
+    const error = await service.placeOrder(bulk, fiona, NOW).catch((e) => e);
+    expect(error).toMatchObject({ status: 400, code: 'VALIDATION_ERROR', details: [{ field: 'lines.1.quantity', message: 'must be at most 1000' }] });
+    expect(partners.reserveStock).not.toHaveBeenCalled();
   });
 
   it('reports rejected_demand with the customer type B2B', async () => {

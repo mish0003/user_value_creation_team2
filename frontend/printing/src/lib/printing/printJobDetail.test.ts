@@ -1,0 +1,44 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { loadPhoto, photoFileName, type PrintJobDetail } from './printJobDetail';
+
+// US-PR-04: open a print job and view the photo and text
+const printJob = { print_number: 'PRN-000001' } as PrintJobDetail;
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+describe('loadPhoto', () => {
+	it('gives a local link to the photo, for showing and downloading it', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new Blob([new Uint8Array([1, 2])], { type: 'image/jpeg' }))));
+		vi.stubGlobal('URL', { createObjectURL: () => 'blob:photo-1' });
+
+		const photo = await loadPhoto(1);
+
+		expect(photo).toEqual({ ok: true, url: 'blob:photo-1', contentType: 'image/jpeg' });
+	});
+
+	it('gives the message from printing when the photo is not available yet', async () => {
+		const answer = { error: { code: 'PHOTO_NOT_AVAILABLE', message: 'The photo is not available: the web shop answered 404' } };
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(answer), { status: 502 })));
+
+		const photo = await loadPhoto(1);
+
+		expect(photo).toEqual({ ok: false, message: 'The photo is not available: the web shop answered 404' });
+	});
+
+	it('gives a message instead of crashing when printing cannot be reached', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+
+		const photo = await loadPhoto(1);
+
+		expect(photo.ok).toBe(false);
+	});
+});
+
+describe('photoFileName', () => {
+	it('names the download after the print number and the image type', () => {
+		expect(photoFileName(printJob, 'image/jpeg')).toBe('PRN-000001-photo.jpg');
+		expect(photoFileName(printJob, 'image/png')).toBe('PRN-000001-photo.png');
+	});
+});

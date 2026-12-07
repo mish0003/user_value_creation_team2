@@ -11,6 +11,7 @@ import {
   sendPrintRepairedEvent,
   sendPrintStartedEvent,
 } from './partnerClients.js';
+import { fetchPhoto, type Photo } from './photoClient.js';
 
 type PrintJobRow = Awaited<ReturnType<typeof prisma.printJob.findUniqueOrThrow>>;
 
@@ -252,6 +253,31 @@ export class PrintJobService {
       where: orderNumber ? { orderNumber } : {},
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
+  }
+
+  // US-PR-04: one print job with everything the operator needs to print it
+  async getPrintJob(printJobId: number): Promise<PrintJobRow> {
+    const job = await prisma.printJob.findUnique({ where: { id: printJobId } });
+    if (!job) {
+      throw new AppError(404, 'NOT_FOUND', `Print job ${printJobId} does not exist`);
+    }
+    return job;
+  }
+
+  // US-PR-04: the customer photo of a print job, downloaded from the web shop
+  async getPhoto(printJobId: number): Promise<Photo> {
+    const job = await this.getPrintJob(printJobId);
+    if (!job.photoUrl) {
+      throw new AppError(404, 'NO_PHOTO', `Print job ${printJobId} has no photo`);
+    }
+
+    try {
+      return await fetchPhoto(job.photoUrl);
+    } catch (error) {
+      // The web shop is down or does not have the photo (yet): a partner problem, so 502
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new AppError(502, 'PHOTO_NOT_AVAILABLE', `The photo is not available: ${reason}`);
+    }
   }
 
   // "Printed / ready to ship" (use case specification Mark printed / ready to ship, steps 6–9).

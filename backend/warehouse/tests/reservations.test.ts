@@ -17,7 +17,7 @@ const { inventoryService, reservationService, stockAlertService, stockCorrection
   reorderSettingsService: { updateReorderSettings: vi.fn() },
 }));
 vi.mock('../src/services/index.js', () => ({
-  inventoryService, reservationService, stockAlertService, stockCorrectionService, purchaseOrderService: {}, reorderSettingsService,
+  inventoryService, reservationService, stockAlertService, stockCorrectionService, purchaseOrderService: {}, reorderSettingsService, returnService: {},
 }));
 
 import { app } from '../src/app.js';

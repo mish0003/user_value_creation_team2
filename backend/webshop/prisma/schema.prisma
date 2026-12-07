@@ -101,6 +101,15 @@ model OrderItem {
   @@map("order_items")
 }
 
+// The last order number handed out per year (US-WS-09). Claiming the next number is one atomic UPDATE,
+// so two orders placed at the same moment never get the same order number.
+model OrderNumberCounter {
+  year       Int @id
+  lastNumber Int @map("last_number")
+
+  @@map("order_number_counters")
+}
+
 model Return {
   id          Int      @id @default(autoincrement())
   orderItemId Int      @map("order_item_id")

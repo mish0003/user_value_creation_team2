@@ -9,7 +9,7 @@ const { purchaseOrderService, stockAlertService } = vi.hoisted(() => ({
   stockAlertService: { checkLowStock: vi.fn(), getAlerts: vi.fn() },
 }));
 vi.mock('../src/services/index.js', () => ({
-  inventoryService: {}, reservationService: {}, stockCorrectionService: {}, stockAlertService, purchaseOrderService, reorderSettingsService: {},
+  inventoryService: {}, reservationService: {}, stockCorrectionService: {}, stockAlertService, purchaseOrderService, reorderSettingsService: {}, returnService: {},
 }));
 
 import { app } from '../src/app.js';

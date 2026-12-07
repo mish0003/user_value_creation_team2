@@ -1,4 +1,4 @@
-import { addToCart, itemCount, removeLine, setQuantity, type CartLine } from './cart';
+import { addToCart, itemCount, lowerToAvailable, removeLine, setQuantity, type CartLine, type Shortfall } from './cart';
 
 const STORAGE_KEY = 'webshop.cart';
 
@@ -38,6 +38,10 @@ class Cart {
 
 	remove(sku: string) {
 		this.#save(removeLine(this.#lines, sku));
+	}
+
+	lowerToAvailable(shortfalls: Shortfall[]) {
+		this.#save(lowerToAvailable(this.#lines, shortfalls));
 	}
 
 	clear() {
