@@ -325,8 +325,9 @@
 </svelte:head>
 
 <main>
-	<h1>DHL (LSP)</h1>
-	<p>Current transport bookings and shipment statuses.</p>
+	<header class="page-header">
+		<div class="dhl-badge">DHL</div>
+	</header>
 
 	{#if feedback}
 		<p class="success">{feedback}</p>
@@ -623,97 +624,124 @@
 		</div>
 
 		<aside class="shortage-card">
-			<h2>Capacity shortages</h2>
-
-			<div class="shortage-form">
-				<label class="field-label">
-					Shortage date:
-					<input type="date" bind:value={shortageDate} />
-				</label>
-
-				<div class="dropdown-wrap">
-					<span class="field-label">Affected shipments:</span>
-					{#if openShipments.length === 0}
-						<p class="muted">No open shipments available.</p>
-					{:else}
-						<button
-							type="button"
-							class="dropdown-trigger"
-							onclick={() => (shortageDropdownOpen = !shortageDropdownOpen)}
-						>
-							{#if selectedShortageIds.length === 0}
-								Select shipments ▾
-							{:else}
-								{selectedShortageIds.length} shipment(s) selected ▾
-							{/if}
-						</button>
-
-						{#if shortageDropdownOpen}
-							<div class="dropdown-menu">
-								{#each openShipments as s (s.shipment_id)}
-									<label class="dropdown-option">
-										<input
-											type="checkbox"
-											checked={selectedShortageIds.includes(s.shipment_id)}
-											onchange={() => toggleShortageShipment(s.shipment_id)}
-										/>
-										<span>{s.shipment_id} ({s.order_number})</span>
-									</label>
-								{/each}
-							</div>
-						{/if}
-					{/if}
-				</div>
-
-				<button
-					class="problems-btn"
-					disabled={reportingShortage || !shortageDate || selectedShortageIds.length === 0}
-					onclick={reportShortage}
-				>
-					Report capacity shortage
-				</button>
+			<div class="shortage-header">
+				<h2>Capacity shortages</h2>
 			</div>
 
-			{#if shortages.length > 0}
-				<h3>Active shortages</h3>
-				<ul class="shortage-list">
-					{#each shortages as shortage}
-						<li class="shortage-item">
-							<div>
-								<strong>{shortage.capacity_date}:</strong> {shortage.reason}
-							</div>
-							<div class="muted">
-								Affected: {shortage.affected_shipments.map((s) => `${s.shipment_id} (${s.order_number})`).join(', ')}
-							</div>
-							<div class="end-shortage-controls">
-								<label class="eta-label">
-									New ETA:
-									<input
-										type="datetime-local"
-										bind:value={endShortageEta}
-									/>
-								</label>
-								<button
-									disabled={reportingShortage}
-									onclick={() => endShortage(shortage.capacity_date)}
-								>
-									End shortage
-								</button>
-							</div>
-						</li>
-					{/each}
-				</ul>
-			{/if}
+			<div class="shortage-body">
+				<div class="shortage-form">
+					<label class="field-label">
+						Shortage date:
+						<input type="date" bind:value={shortageDate} />
+					</label>
+
+					<div class="dropdown-wrap">
+						<span class="field-label">Affected shipments:</span>
+						{#if openShipments.length === 0}
+							<p class="muted">No open shipments available.</p>
+						{:else}
+							<button
+								type="button"
+								class="dropdown-trigger"
+								onclick={() => (shortageDropdownOpen = !shortageDropdownOpen)}
+							>
+								{#if selectedShortageIds.length === 0}
+									Select shipments ▾
+								{:else}
+									{selectedShortageIds.length} shipment(s) selected ▾
+								{/if}
+							</button>
+
+							{#if shortageDropdownOpen}
+								<div class="dropdown-menu">
+									{#each openShipments as s (s.shipment_id)}
+										<label class="dropdown-option">
+											<input
+												type="checkbox"
+												checked={selectedShortageIds.includes(s.shipment_id)}
+												onchange={() => toggleShortageShipment(s.shipment_id)}
+											/>
+											<span>{s.shipment_id} ({s.order_number})</span>
+										</label>
+									{/each}
+								</div>
+							{/if}
+						{/if}
+					</div>
+
+					<button
+						class="problems-btn"
+						disabled={reportingShortage || !shortageDate || selectedShortageIds.length === 0}
+						onclick={reportShortage}
+					>
+						Report capacity shortage
+					</button>
+				</div>
+
+				{#if shortages.length > 0}
+					<div class="active-shortages">
+						<h3>Active shortages</h3>
+						<ul class="shortage-list">
+							{#each shortages as shortage}
+								<li class="shortage-item">
+									<div>
+										<strong>{shortage.capacity_date}:</strong> {shortage.reason}
+									</div>
+									<div class="muted">
+										Affected: {shortage.affected_shipments.map((s) => `${s.shipment_id} (${s.order_number})`).join(', ')}
+									</div>
+									<div class="end-shortage-controls">
+										<label class="eta-label">
+											New ETA:
+											<input
+												type="datetime-local"
+												bind:value={endShortageEta}
+											/>
+										</label>
+										<button
+											class="end-shortage-btn"
+											disabled={reportingShortage}
+											onclick={() => endShortage(shortage.capacity_date)}
+										>
+											End shortage
+										</button>
+									</div>
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
+			</div>
 		</aside>
 	</div>
 </main>
 
 <style>
+	:global(body) {
+		background: #ffffff;
+		color: #111827;
+		margin: 0;
+	}
+
 	main {
 		font-family: system-ui, sans-serif;
 		max-width: 1400px;
 		margin: 2rem auto;
-		padding: 0 1rem;
+		padding: 0 1.25rem;
+	}
+
+	.page-header {
+		margin-bottom: 1.5rem;
+	}
+
+	.dhl-badge {
+		display: inline-block;
+		padding: 0.25rem 0.75rem;
+		background: #ffcc00;
+		color: #b52b2b;
+		font-size: 1.5rem;
+		font-weight: 800;
+		letter-spacing: 0.04em;
 	}
 
 	.page-layout {
@@ -732,11 +760,19 @@
 		border-collapse: collapse;
 	}
 
+	thead tr {
+		border-bottom: 1px solid #d1d5db;
+	}
+
+	th {
+		white-space: nowrap;
+	}
+
 	th,
 	td {
 		text-align: left;
-		padding: 0.5rem;
-		border-bottom: 1px solid #ddd;
+		padding: 0.65rem 0.75rem;
+		border-bottom: 1px solid #e5e7eb;
 	}
 
 	.actions {
@@ -765,16 +801,20 @@
 		pointer-events: none;
 	}
 
-	.split-btn button:first-child {
-		border-top-right-radius: 0;
-		border-bottom-right-radius: 0;
+	.split-btn button {
+		background: #f9fafb;
+		color: #111827;
+		border: 1px solid #9ca3af;
+		cursor: pointer;
+	}
+
+	.split-btn button:hover:not(:disabled) {
+		background: #f3f4f6;
 	}
 
 	.arrow-btn {
 		border-left: none;
 		padding: 0.25rem 0.4rem;
-		border-top-left-radius: 0;
-		border-bottom-left-radius: 0;
 		cursor: pointer;
 	}
 
@@ -784,15 +824,19 @@
 	}
 
 	.problems-btn {
-		background: #f5b7b1;
-		color: #3b0a0a;
-		border: 1px solid #d98880;
-		border-radius: 3px;
+		background: #c94a4a;
+		color: #ffffff;
+		border: 1px solid #b53d3d;
+		font-weight: 500;
 		cursor: pointer;
 	}
 
-	.problems-btn:hover {
-		background: #f1948a;
+	.problems-btn:hover:not(:disabled) {
+		background: #b53d3d;
+	}
+
+	.problems-btn:disabled {
+		cursor: not-allowed;
 	}
 
 	.problems-menu {
@@ -802,9 +846,8 @@
 		z-index: 20;
 		min-width: 270px;
 		background: #fff;
-		border: 1px solid #d98880;
-		border-radius: 5px;
-		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+		border: 1px solid #d1d5db;
+		box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 		display: flex;
 		flex-direction: column;
 		padding: 0.25rem;
@@ -818,22 +861,28 @@
 	.menu-item {
 		width: 100%;
 		text-align: left;
-		background: #fff5f5;
-		color: #3b0a0a;
+		background: #ffffff;
+		color: #111827;
 		border: 1px solid transparent;
-		border-radius: 3px;
 		padding: 0.35rem 0.5rem;
 		cursor: pointer;
 	}
 
 	.menu-item:hover {
-		background: #f5b7b1;
+		background: #f3f4f6;
 	}
 
 	button,
 	input {
-		padding: 0.25rem 0.5rem;
+		padding: 0.3rem 0.55rem;
 		font-size: 0.85rem;
+		border-radius: 0;
+	}
+
+	input {
+		border: 1px solid #9ca3af;
+		background: #ffffff;
+		color: #111827;
 	}
 
 	.success {
@@ -851,7 +900,8 @@
 	.link-btn {
 		background: none;
 		border: none;
-		color: #0b57d0;
+		color: #a83232;
+		font-weight: 500;
 		text-decoration: underline;
 		cursor: pointer;
 		padding: 0;
@@ -865,8 +915,7 @@
 
 	.detail-card {
 		padding: 0.85rem 1.1rem;
-		border: 1px solid #ccc;
-		border-radius: 6px;
+		border: 1px solid #d1d5db;
 		background: #fff;
 	}
 
@@ -926,25 +975,39 @@
 	.shortage-card {
 		position: sticky;
 		top: 1rem;
-		padding: 1rem 1.15rem;
-		border: 1px solid #ccc;
-		border-radius: 6px;
-		background: #fff8f8;
 	}
 
-	.shortage-card h2 {
-		margin-top: 0;
+	.shortage-header {
+		padding: 0.65rem 0;
+		border-bottom: 1px solid #d1d5db;
 	}
 
-	.shortage-card h3 {
-		margin: 1rem 0 0.5rem;
+	.shortage-header h2 {
+		margin: 0;
 		font-size: 1rem;
+		font-weight: 700;
+	}
+
+	.shortage-body {
+		padding: 1rem 0;
+	}
+
+	.active-shortages {
+		margin-top: 1rem;
+		padding-top: 0.85rem;
+		border-top: 1px solid #d1d5db;
+	}
+
+	.active-shortages h3 {
+		margin: 0 0 0.5rem;
+		font-size: 0.85rem;
+		color: #374151;
 	}
 
 	.shortage-list {
 		list-style: none;
 		padding-left: 0;
-		margin: 0.5rem 0 0;
+		margin: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
@@ -961,7 +1024,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.25rem;
-		font-size: 0.9rem;
+		font-size: 0.85rem;
 		font-weight: 500;
 	}
 
@@ -975,17 +1038,15 @@
 	.dropdown-trigger {
 		width: 100%;
 		text-align: left;
-		background: #fff;
-		border: 1px solid #bbb;
-		border-radius: 4px;
+		background: #ffffff;
+		border: 1px solid #9ca3af;
 		padding: 0.35rem 0.55rem;
 		cursor: pointer;
 	}
 
 	.dropdown-menu {
-		border: 1px solid #ccc;
-		border-radius: 4px;
-		background: #fff;
+		border: 1px solid #9ca3af;
+		background: #ffffff;
 		max-height: 180px;
 		overflow-y: auto;
 		padding: 0.35rem;
@@ -1004,16 +1065,19 @@
 	}
 
 	.dropdown-option:hover {
-		background: #f5f5f5;
+		background: #f3f4f6;
 	}
 
 	.shortage-item {
-		padding-top: 0.65rem;
-		border-top: 1px solid #e6cccc;
 		display: flex;
 		flex-direction: column;
 		gap: 0.35rem;
-		font-size: 0.9rem;
+		font-size: 0.85rem;
+	}
+
+	.shortage-item + .shortage-item {
+		padding-top: 0.65rem;
+		border-top: 1px solid #e5e7eb;
 	}
 
 	.end-shortage-controls {
@@ -1021,6 +1085,23 @@
 		flex-direction: column;
 		gap: 0.4rem;
 		margin-top: 0.25rem;
+	}
+
+	.end-shortage-btn {
+		background: #e6b400;
+		color: #ffffff;
+		border: 1px solid #cca000;
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	.end-shortage-btn:hover:not(:disabled) {
+		background: #d4a600;
+	}
+
+	.end-shortage-btn:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
 	}
 
 	.eta-label {
