@@ -92,6 +92,11 @@ describe('failed delivery alerts and activity log', () => {
       expect(getEventOrderNumbers(breakdown)).toEqual(['ORD-2026-000101', 'ORD-2026-000104']);
     });
 
+    it('links each affected order only once, also when a message lists it twice', () => {
+      const breakdown = message('print_breakdown', { affected_order_numbers: ['ORD-2026-000101', 'ORD-2026-000101', 'ORD-2026-000104'] });
+      expect(getEventOrderNumbers(breakdown)).toEqual(['ORD-2026-000101', 'ORD-2026-000104']);
+    });
+
     it('gives no order link for messages without an order; they show their own reference', () => {
       const dispatch = message('po_dispatched', { po_number: 'PO-2026-000046' });
       const rejected = message('rejected_demand', { customer_type: 'B2B', lines: [{ sku: 'SKU02LW', requested: 5, available: 3 }, { sku: 'SKU02LW', requested: 1, available: 0 }] });

@@ -47,7 +47,9 @@ export function getEventReference(ev: ControlTowerEvent): string {
 export function getEventOrderNumbers(ev: ControlTowerEvent): string[] {
   if (typeof ev.data?.order_number === 'string') return [ev.data.order_number];
   if (Array.isArray(ev.data?.affected_order_numbers)) {
-    return (ev.data.affected_order_numbers as unknown[]).filter((orderNumber): orderNumber is string => typeof orderNumber === 'string');
+    const orderNumbers = (ev.data.affected_order_numbers as unknown[]).filter((orderNumber): orderNumber is string => typeof orderNumber === 'string');
+    // Review of #245 (Mees): each order only once, because the page uses the order number as the key of each link
+    return [...new Set(orderNumbers)];
   }
   return [];
 }
