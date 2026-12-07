@@ -1,12 +1,22 @@
-import { addToCart, itemCount, lowerToAvailable, removeLine, setQuantity, type CartLine, type Shortfall } from './cart';
+import {
+	addToCart,
+	itemCount,
+	lowerToAvailable,
+	removeLine,
+	setPhoto,
+	setQuantity,
+	setText,
+	upgradeStoredLines,
+	type CartLine,
+	type Shortfall
+} from './cart';
 
 const STORAGE_KEY = 'webshop.cart';
 
 function readStoredLines(): CartLine[] {
 	try {
 		const storedText = localStorage.getItem(STORAGE_KEY);
-		const lines = storedText ? (JSON.parse(storedText) as CartLine[]) : [];
-		return Array.isArray(lines) ? lines.filter((line) => typeof line?.sku === 'string' && line.quantity >= 1) : [];
+		return storedText ? upgradeStoredLines(JSON.parse(storedText)) : [];
 	} catch {
 		// No localStorage (server-side rendering, private mode) or a damaged value: start with an empty order
 		return [];
@@ -14,8 +24,8 @@ function readStoredLines(): CartLine[] {
 }
 
 /**
- * The products the customer is about to order (US-WS-04), kept in this browser so a reload or logging in
- * does not empty it. It is cleared when the order is placed.
+ * The products the customer is about to order (US-WS-04), with their photo and text (US-WS-05), kept in this
+ * browser so a reload or logging in does not empty it. It is cleared when the order is placed.
  */
 class Cart {
 	#lines = $state<CartLine[]>(readStoredLines());
@@ -32,12 +42,20 @@ class Cart {
 		this.#save(addToCart(this.#lines, sku, quantity));
 	}
 
-	setQuantity(sku: string, quantity: number) {
-		this.#save(setQuantity(this.#lines, sku, quantity));
+	setQuantity(id: string, quantity: number) {
+		this.#save(setQuantity(this.#lines, id, quantity));
 	}
 
-	remove(sku: string) {
-		this.#save(removeLine(this.#lines, sku));
+	setPhoto(id: string, photoFile: string | null) {
+		this.#save(setPhoto(this.#lines, id, photoFile));
+	}
+
+	setText(id: string, text: string) {
+		this.#save(setText(this.#lines, id, text));
+	}
+
+	remove(id: string) {
+		this.#save(removeLine(this.#lines, id));
 	}
 
 	lowerToAvailable(shortfalls: Shortfall[]) {

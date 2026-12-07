@@ -82,7 +82,6 @@ async function main() {
             sku: 'SKU02LW',
             quantity: 2,
             unitPriceCents: 1295,
-            photoPath: 'uploads/ORD-2026-000101-1.jpg',
             personalisationText: 'Happy birthday Mia!',
           },
         ],

@@ -1,6 +1,6 @@
 import { api, GATEWAY_URL } from '#lib/api.js';
 import { authHeader, type Customer, type LoginReason } from './auth';
-import type { CartLine, Shortfall } from './cart';
+import type { Shortfall } from './cart';
 
 // One product as the warehouse API returns it (contracts.md, section 5.1)
 export type Product = {
@@ -22,9 +22,17 @@ export type Address = {
 	country: string;
 };
 
+// One order line as the order page sends it: a product, a quantity, and an optional photo and/or text (US-WS-05)
+export type OrderLineInput = {
+	sku: string;
+	quantity: number;
+	photo_file: string | null;
+	text: string | null;
+};
+
 // What the order page sends to POST /api/orders/review and POST /api/orders (US-WS-04)
 export type OrderForm = {
-	lines: CartLine[];
+	lines: OrderLineInput[];
 	delivery_address: Address;
 	required_delivery_date: string; // YYYY-MM-DD, or empty for the promised date
 };
@@ -39,6 +47,8 @@ export type ReviewLine = {
 	quantity: number;
 	unit_price_cents: number;
 	line_total_cents: number;
+	photo_file: string | null;
+	text: string | null;
 };
 
 // The summary from POST /api/orders/review (US-WS-07: both dates are shown before confirming)
@@ -202,3 +212,68 @@ export async function placeOrder(form: OrderForm, token: string | null, request:
 	}
 	return { kind: 'success', message: placed, order };
 }
+
+// Where an order is, from the control tower (US-WS-10). available is false when the control tower could not be
+// reached; status is null when it does not know the order yet.
+export type OrderTracking = {
+	available: boolean;
+	status: string | null;
+	open_exceptions: string[];
+	promised_delivery_date: string | null;
+	last_update_at: string | null;
+};
+
+// One of the customer's own orders (GET /api/orders and GET /api/orders/{order_number})
+export type MyOrder = {
+	order_number: string;
+	customer_type: 'B2C' | 'B2B';
+	recipient_name: string;
+	city: string;
+	required_delivery_date: string;
+	promised_delivery_date: string;
+	created_at: string;
+	lines: { line_number: number; sku: string; quantity: number; unit_price_cents: number; photo_file: string | null; text: string | null }[];
+	tracking: OrderTracking;
+	delivery_address?: Address;
+};
+
+export type MyOrdersOutcome<T> =
+	| { ok: true; value: T }
+	| { ok: false; message: string; loginRequired?: LoginReason; notFound?: boolean };
+
+async function getMine(path: string, token: string | null, request: typeof fetch) {
+	try {
+		const response = await request(`${GATEWAY_URL}/webshop/api/orders${path}`, { headers: authHeader(token) });
+		const body = await response.json().catch(() => null);
+		return { status: response.status, body };
+	} catch {
+		return { status: 0, body: null };
+	}
+}
+
+function failure(status: number, error: any): { ok: false; message: string; loginRequired?: LoginReason; notFound?: boolean } {
+	if (status === 0) return { ok: false, message: `The web shop could not be reached. Is the API gateway running on ${GATEWAY_URL}?` };
+	if (status === 401) {
+		return { ok: false, message: error?.message ?? 'Please log in to continue.', loginRequired: error?.code === 'TOKEN_EXPIRED' ? 'expired' : 'login' };
+	}
+	if (status === 404) return { ok: false, message: 'This order could not be found.', notFound: true };
+	return { ok: false, message: error?.message ?? `The web shop answered ${status}.` };
+}
+
+// US-WS-10: the logged-in customer's own orders, newest first, each with its status from the control tower
+export async function loadMyOrders(token: string | null, request: typeof fetch = fetch): Promise<MyOrdersOutcome<MyOrder[]>> {
+	const { status, body } = await getMine('', token, request);
+	return status === 200 ? { ok: true, value: body.data.orders } : failure(status, body?.error);
+}
+
+// US-WS-10: one of the customer's own orders, with its lines, both dates, the address and its status
+export async function loadMyOrder(orderNumber: string, token: string | null, request: typeof fetch = fetch): Promise<MyOrdersOutcome<MyOrder>> {
+	const { status, body } = await getMine(`/${encodeURIComponent(orderNumber)}`, token, request);
+	return status === 200 ? { ok: true, value: body.data.order } : failure(status, body?.error);
+}
+
+// The total of a placed order in cents
+export function orderTotalCents(order: Pick<MyOrder, 'lines'>): number {
+	return order.lines.reduce((total, line) => total + line.quantity * line.unit_price_cents, 0);
+}
+

@@ -1,6 +1,6 @@
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
-import { getWarehouseUrl } from '../lib/partners.js';
+import { getControlTowerUrl, getWarehouseUrl } from '../lib/partners.js';
 import type { Shortfall } from '../lib/orderRules.js';
 
 export type { Shortfall };
@@ -24,6 +24,16 @@ export interface Reservation {
   reservation_ref: string;
   sku: string;
   quantity: number;
+}
+
+// An order as the control tower knows it: GetOrderStatus (contracts.md, section 5.5). The control tower owns the status.
+export interface ControlTowerOrder {
+  order_number: string;
+  status: string; // received_reserved, sent_to_print, printed_ready, in_transit, delivered
+  open_exceptions: string[]; // e.g. print_breakdown, failed_delivery
+  promised_delivery_date: string;
+  last_update_at?: string;
+  eta?: string | null;
 }
 
 // The parts of a partner's answer that we read (contracts.md, section 2: "data" on success, "error" on failure)
@@ -130,4 +140,25 @@ export async function postEnvelope(url: string, payload: string): Promise<string
   } catch (error) {
     return error instanceof Error ? error.message : 'unknown error';
   }
+}
+
+// GET /orders/{order_number} at the control tower (contracts.md, section 5.5, US-WS-10).
+// Returns null when the control tower does not know the order (404). Throws 502 when it cannot be reached.
+export async function getControlTowerOrder(orderNumber: string): Promise<ControlTowerOrder | null> {
+  const { status, body } = await call('controltower', `${getControlTowerUrl()}/orders/${encodeURIComponent(orderNumber)}`);
+  if (status === 404) {
+    return null;
+  }
+  const data = body?.data as ControlTowerOrder | undefined;
+  if (status !== 200 || !data || typeof data.status !== 'string') {
+    throw unexpected('controltower', status, body);
+  }
+  return {
+    order_number: data.order_number,
+    status: data.status,
+    open_exceptions: Array.isArray(data.open_exceptions) ? data.open_exceptions : [],
+    promised_delivery_date: data.promised_delivery_date,
+    last_update_at: data.last_update_at,
+    eta: data.eta ?? null,
+  };
 }

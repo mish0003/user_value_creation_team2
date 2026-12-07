@@ -3,6 +3,9 @@ import {
 	addressFor,
 	emptyAddress,
 	formatDate,
+	loadMyOrder,
+	loadMyOrders,
+	orderTotalCents,
 	placeOrder,
 	productLabel,
 	reviewOrder,
@@ -15,7 +18,7 @@ import type { Customer } from './auth';
 
 const address = { ...emptyAddress('Fiona de Vries'), street: 'Edisonweg', house_number: '4', postal_code: '4382 NW', city: 'Vlissingen' };
 const form: OrderForm = {
-	lines: [{ sku: 'SKU02LW', quantity: 2 }, { sku: 'SKU07MB', quantity: 1 }],
+	lines: [{ sku: 'SKU02LW', quantity: 2, photo_file: null, text: 'Happy birthday Mia!' }, { sku: 'SKU07MB', quantity: 1, photo_file: null, text: null }],
 	delivery_address: address,
 	required_delivery_date: ''
 };
@@ -150,5 +153,37 @@ describe('labels (US-WS-03)', () => {
 
 	it('shows dates as day-month-year', () => {
 		expect(formatDate('2026-12-04')).toBe('04-12-2026');
+	});
+});
+
+describe('my orders (US-WS-10)', () => {
+	const myOrder = { order_number: 'ORD-2026-000101', lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 2, unit_price_cents: 1295, photo_file: null, text: null }] };
+
+	it('loads my orders with the login token', async () => {
+		const request = vi.fn().mockReturnValue(answer(200, { data: { orders: [myOrder] } }));
+		expect(await loadMyOrders(TOKEN, request)).toEqual({ ok: true, value: [myOrder] });
+		const [url, init] = request.mock.calls[0];
+		expect(url).toMatch(/\/webshop\/api\/orders$/);
+		expect(init.headers).toEqual({ Authorization: 'Bearer good-token' });
+	});
+
+	it('loads one of my orders', async () => {
+		const request = vi.fn().mockReturnValue(answer(200, { data: { order: myOrder } }));
+		expect(await loadMyOrder('ORD-2026-000101', TOKEN, request)).toEqual({ ok: true, value: myOrder });
+		expect(request.mock.calls[0][0]).toMatch(/\/webshop\/api\/orders\/ORD-2026-000101$/);
+	});
+
+	it('says when an order is not found (also another customer\'s order)', async () => {
+		const request = vi.fn().mockReturnValue(answer(404, { error: { code: 'NOT_FOUND', message: 'Order not found' } }));
+		expect(await loadMyOrder('ORD-2026-000102', TOKEN, request)).toEqual({ ok: false, message: 'This order could not be found.', notFound: true });
+	});
+
+	it('asks to log in when the login has ended', async () => {
+		const request = vi.fn().mockReturnValue(answer(401, { error: { code: 'TOKEN_EXPIRED', message: 'Your session has ended. Please log in again.' } }));
+		expect(await loadMyOrders(TOKEN, request)).toMatchObject({ ok: false, loginRequired: 'expired' });
+	});
+
+	it('adds up the total of an order', () => {
+		expect(orderTotalCents(myOrder)).toBe(2590);
 	});
 });
