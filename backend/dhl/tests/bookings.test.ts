@@ -6,6 +6,11 @@ const { createBooking } = vi.hoisted(() => ({ createBooking: vi.fn() }));
 vi.mock('../src/services/index.js', () => ({ shipmentService: { createBooking } }));
 
 import { app } from '../src/app.js';
+import {
+  HK_SUPPLIER_ADDRESS,
+  WAREHOUSE_ADDRESS,
+  PRINT_SHOP_ADDRESS,
+} from '../src/lib/addresses.js';
 
 const validAddress = {
   recipient_name: 'Fiona de Vries',
@@ -73,7 +78,7 @@ describe('POST /api/bookings', () => {
     });
   });
 
-  it('accepts a PO number and leg for hk_to_warehouse bookings', async () => {
+  it('accepts a PO number and leg for hk_to_warehouse bookings and defaults addresses', async () => {
     createBooking.mockResolvedValue({
       shipmentId: 'SHP-000313',
       leg: 'hk_to_warehouse',
@@ -90,8 +95,6 @@ describe('POST /api/bookings', () => {
           product_type: 'Mug (bulk)',
           size: 'L',
           weight_kg: 40,
-          pickup_address: validAddress,
-          delivery_address: validAddress,
         },
       }),
     });
@@ -107,6 +110,124 @@ describe('POST /api/bookings', () => {
       expect.objectContaining({
         orderNumber: 'PO-2026-000045',
         leg: 'hk_to_warehouse',
+        pickupAddress: HK_SUPPLIER_ADDRESS,
+        deliveryAddress: WAREHOUSE_ADDRESS,
+      }),
+    );
+  });
+
+  it('defaults pickup and delivery addresses for warehouse_to_printing when omitted', async () => {
+    createBooking.mockResolvedValue({
+      shipmentId: 'SHP-000314',
+      leg: 'warehouse_to_printing',
+      status: 'booked',
+    });
+
+    const res = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        data: {
+          order_number: 'ORD-2026-000124',
+          leg: 'warehouse_to_printing',
+          product_type: 'Mug',
+          size: 'L',
+          weight_kg: 0.8,
+        },
+      }),
+    });
+
+    expect(res.status).toBe(201);
+    expect(createBooking).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderNumber: 'ORD-2026-000124',
+        leg: 'warehouse_to_printing',
+        pickupAddress: WAREHOUSE_ADDRESS,
+        deliveryAddress: PRINT_SHOP_ADDRESS,
+      }),
+    );
+  });
+
+  it('defaults pickup_address for print_to_customer but still requires delivery_address', async () => {
+    createBooking.mockResolvedValue({
+      shipmentId: 'SHP-000315',
+      leg: 'print_to_customer',
+      status: 'booked',
+    });
+
+    const okRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        data: {
+          order_number: 'ORD-2026-000125',
+          product_type: 'Mug',
+          size: 'L',
+          weight_kg: 0.8,
+          delivery_address: validAddress,
+        },
+      }),
+    });
+
+    expect(okRes.status).toBe(201);
+    expect(createBooking).toHaveBeenCalledWith(
+      expect.objectContaining({
+        leg: 'print_to_customer',
+        pickupAddress: PRINT_SHOP_ADDRESS,
+        deliveryAddress: validAddress,
+      }),
+    );
+
+    createBooking.mockReset();
+
+    const missingDeliveryRes = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        data: {
+          order_number: 'ORD-2026-000126',
+          leg: 'print_to_customer',
+          product_type: 'Mug',
+          size: 'L',
+          weight_kg: 0.8,
+        },
+      }),
+    });
+    const missingBody = await missingDeliveryRes.json();
+
+    expect(missingDeliveryRes.status).toBe(400);
+    expect(missingBody.error.code).toBe('VALIDATION_ERROR');
+    expect(createBooking).not.toHaveBeenCalled();
+  });
+
+  it('uses explicit pickup_address and delivery_address when provided on non-customer legs', async () => {
+    createBooking.mockResolvedValue({
+      shipmentId: 'SHP-000316',
+      leg: 'warehouse_to_printing',
+      status: 'booked',
+    });
+
+    const res = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        data: {
+          order_number: 'ORD-2026-000127',
+          leg: 'warehouse_to_printing',
+          product_type: 'Mug',
+          size: 'L',
+          weight_kg: 0.8,
+          pickup_address: validAddress,
+          delivery_address: validAddress,
+        },
+      }),
+    });
+
+    expect(res.status).toBe(201);
+    expect(createBooking).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pickupAddress: validAddress,
+        deliveryAddress: validAddress,
       }),
     );
   });

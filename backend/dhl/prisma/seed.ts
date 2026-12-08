@@ -26,11 +26,11 @@ const warehouseAddress = JSON.stringify({
 });
 
 const printAddress = JSON.stringify({
-  recipient_name: 'PRINTZ Middelburg',
-  street: 'Industrieweg',
-  house_number: '12',
-  postal_code: '4338 PR',
-  city: 'Middelburg',
+  recipient_name: 'PRINTZ print shop',
+  street: 'Printweg',
+  house_number: '1',
+  postal_code: '4381 AA',
+  city: 'Vlissingen',
   country: 'NL',
 });
 

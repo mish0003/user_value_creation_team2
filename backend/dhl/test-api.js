@@ -28,20 +28,19 @@ async function runSmokeTest() {
   ];
 
   for (const item of legs) {
+    const bookingData = {
+      order_number: item.order_number,
+      leg: item.leg,
+      product_type: 'Mug',
+      size: 'L',
+      weight_kg: 1.0,
+      ...(item.leg === 'print_to_customer' ? { delivery_address: sampleAddress } : {}),
+    };
+
     const createRes = await fetch(`${BASE_URL}/api/bookings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: {
-          order_number: item.order_number,
-          leg: item.leg,
-          product_type: 'Mug',
-          size: 'L',
-          weight_kg: 1.0,
-          pickup_address: sampleAddress,
-          delivery_address: sampleAddress,
-        },
-      }),
+      body: JSON.stringify({ data: bookingData }),
     });
     const created = await createRes.json();
     if (createRes.status !== 201) {
