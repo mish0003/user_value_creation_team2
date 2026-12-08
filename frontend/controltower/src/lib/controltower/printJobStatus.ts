@@ -7,6 +7,7 @@ export interface PrintJobLine {
   line_number: number;
   status: string; // waiting_for_blanks, ready_to_print, started, printed or machine_breakdown
   expected_repair_at: string | null; // only during a machine breakdown
+  photo_file_name?: string | null; // US-PR-10: which photo file was used; null without a photo
   updated_at: string; // the time of the last status change
 }
 
@@ -38,6 +39,13 @@ export function printJobStatusLabel(status: string): string {
     machine_breakdown: 'Machine breakdown',
   };
   return labels[status] ?? status;
+}
+
+// US-PR-10: the link to the photo that printing used for this print job, or null when there is no photo.
+// It goes through printing, so the operator sees exactly the file the print shop printed.
+export function printJobPhotoUrl(job: PrintJobLine): string | null {
+  if (!job.photo_file_name) return null;
+  return `${GATEWAY_URL}/printing/api/print-jobs/${job.print_job_id}/photo`;
 }
 
 // A time in Dutch time, like the breakdown alert: "8 Dec 2026, 14:05"
