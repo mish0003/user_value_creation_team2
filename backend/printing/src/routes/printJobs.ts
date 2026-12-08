@@ -53,6 +53,21 @@ const blanksReadySchema = z.object({
   data: z.object({ order_number: orderNumberSchema }),
 });
 
+// US-PR-07: the affected print jobs and the expected repair time, chosen on the printing page
+const breakdownSchema = z.object({
+  data: z.object({
+    print_job_ids: z.array(z.number().int().positive()).min(1, 'Choose at least one affected print job'),
+    expected_repair_at: z.string().datetime({ offset: true, message: 'expected_repair_at must be a time like 2026-12-04T14:00:00Z' }),
+  }),
+});
+
+// US-PR-08: the print jobs whose machine is repaired, chosen on the printing page
+const repairedSchema = z.object({
+  data: z.object({
+    print_job_ids: z.array(z.number().int().positive()).min(1, 'Choose at least one repaired print job'),
+  }),
+});
+
 // Turns a database row into the JSON fields from contracts.md (snake_case, ISO dates)
 function toPrintJobSummary(job: {
   id: number;
@@ -62,6 +77,7 @@ function toPrintJobSummary(job: {
   sku: string;
   status: string;
   shipmentId: string | null;
+  expectedRepairAt: Date | null;
   updatedAt: Date;
 }): PrintJobSummary {
   return {
@@ -72,6 +88,7 @@ function toPrintJobSummary(job: {
     sku: job.sku,
     status: job.status,
     shipment_id: job.shipmentId,
+    expected_repair_at: job.expectedRepairAt ? job.expectedRepairAt.toISOString() : null,
     updated_at: job.updatedAt.toISOString(),
   };
 }
@@ -128,6 +145,47 @@ printJobsRouter.post('/blanks-ready', asyncHandler(async (req, res) => {
   });
 }));
 
+// POST /api/print-jobs/breakdown – "Report machine breakdown" (US-PR-07), our own frontend endpoint
+printJobsRouter.post('/breakdown', asyncHandler(async (req, res) => {
+  const { data } = breakdownSchema.parse(req.body);
+  // The same job chosen twice counts once
+  const printJobIds = [...new Set(data.print_job_ids)];
+
+  const result = await printJobService.reportBreakdown(printJobIds, new Date(data.expected_repair_at));
+
+  res.json({
+    meta: createMeta('print_breakdown_reported'),
+    data: {
+      print_jobs: result.printJobs.map(toPrintJobSummary),
+      control_tower_notified: result.controlTowerNotified,
+      warning: result.controlTowerNotified
+        ? null
+        : `Breakdown saved, but the control tower was not told: ${result.controlTowerError}`,
+    },
+  });
+}));
+
+// POST /api/print-jobs/repaired – "Machine repaired" (US-PR-08), our own frontend endpoint
+printJobsRouter.post('/repaired', asyncHandler(async (req, res) => {
+  const { data } = repairedSchema.parse(req.body);
+  // The same job chosen twice counts once
+  const printJobIds = [...new Set(data.print_job_ids)];
+
+  const result = await printJobService.reportRepaired(printJobIds);
+
+  res.json({
+    meta: createMeta('print_repair_reported'),
+    data: {
+      print_jobs: result.printJobs.map(toPrintJobSummary),
+      repaired_order_numbers: result.repairedOrderNumbers,
+      control_tower_notified: result.controlTowerNotified,
+      warning: result.controlTowerNotified
+        ? null
+        : `Repair saved, but the control tower was not told: ${result.controlTowerError}`,
+    },
+  });
+}));
+
 // POST /api/print-jobs/{id}/start – the "Start printing" button (US-PR-05), our own frontend endpoint
 printJobsRouter.post('/:id/start', asyncHandler(async (req, res) => {
   const { id } = printJobIdSchema.parse(req.params);
@@ -153,15 +211,52 @@ printJobsRouter.post('/:id/printed', asyncHandler(async (req, res) => {
 
   const result = await printJobService.markPrinted(id);
 
+  // US-PR-09: when other jobs of the order still have to be printed, nothing was booked yet
+  const orderBooked = result.jobsStillToPrint === 0;
+
   res.json({
     meta: createMeta('print_job_printed'),
     data: {
       print_job: toPrintJobSummary(result.printJob),
+      jobs_still_to_print: result.jobsStillToPrint,
       control_tower_notified: result.controlTowerNotified,
-      // Only filled when the control tower could not be reached (E3)
-      warning: result.controlTowerNotified
-        ? null
-        : `Shipment booked, but the control tower was not told: ${result.controlTowerError}`,
+      // Only filled when the order was booked but the control tower could not be reached (E3)
+      warning: orderBooked && !result.controlTowerNotified
+        ? `Shipment booked, but the control tower was not told: ${result.controlTowerError}`
+        : null,
     },
   });
+}));
+
+// GET /api/print-jobs/{id} – open one print job (US-PR-04), our own frontend endpoint.
+// The text is sent exactly as the customer entered it, so the operator prints exactly what was ordered.
+printJobsRouter.get('/:id', asyncHandler(async (req, res) => {
+  const { id } = printJobIdSchema.parse(req.params);
+
+  const job = await printJobService.getPrintJob(id);
+
+  res.json({
+    meta: createMeta('print_job_detail'),
+    data: {
+      print_job: {
+        ...toPrintJobSummary(job),
+        product_type: job.productType,
+        size: job.size,
+        quantity: job.quantity,
+        text: job.text,
+        // The page loads the photo through the photo endpoint below; the web shop address is only reachable inside Docker
+        has_photo: job.photoUrl !== null,
+      },
+    },
+  });
+}));
+
+// GET /api/print-jobs/{id}/photo – the customer photo at full size (US-PR-04).
+// Not JSON but the image itself, so the page can show it and the operator can download it.
+printJobsRouter.get('/:id/photo', asyncHandler(async (req, res) => {
+  const { id } = printJobIdSchema.parse(req.params);
+
+  const photo = await printJobService.getPhoto(id);
+
+  res.type(photo.contentType).send(photo.bytes);
 }));

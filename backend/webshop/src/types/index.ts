@@ -8,6 +8,18 @@ export interface OrderLineSummary {
   sku: string;
   quantity: number;
   unit_price_cents: number;
+  photo_file: string | null; // US-WS-05: shown with GET /api/uploads/{photo_file}
+  text: string | null;
+}
+
+// Where an order is, from the control tower (US-WS-10). available is false when the control tower
+// could not be reached; status is null when the control tower does not know the order yet.
+export interface OrderTrackingSummary {
+  available: boolean;
+  status: string | null;
+  open_exceptions: string[];
+  promised_delivery_date: string | null; // the control tower's date; it can change (US-CT-23)
+  last_update_at: string | null;
 }
 
 // One order as it is returned by GET /api/orders.
@@ -21,6 +33,7 @@ export interface OrderSummary {
   promised_delivery_date: string; // YYYY-MM-DD
   created_at: string; // ISO 8601 timestamp in UTC
   lines: OrderLineSummary[];
+  tracking?: OrderTrackingSummary;
 }
 
 // The logged-in customer, as the auth middleware puts it on the request (US-WS-02)

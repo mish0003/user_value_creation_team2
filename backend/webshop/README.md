@@ -36,9 +36,14 @@ All paths start with `/api`. Answers use the `meta` / `data` format from `contra
 | POST | `/api/auth/login` | – | Log in with email address and password (US-WS-02) |
 | POST | `/api/auth/logout` | token | Log out; the token stops working (US-WS-02) |
 | GET | `/api/auth/me` | token | The logged-in customer |
-| GET | `/api/orders` | – | All orders with their lines, newest first |
-| GET | `/api/orders?order_number=ORD-2026-000101` | – | One order |
-| POST | `/api/orders` | token | Place an order (T16), see *Placing an order* below |
+| GET | `/api/orders` | token | My orders, newest first, each with its status from the control tower (US-WS-10) |
+| GET | `/api/orders?order_number=ORD-2026-000101` | token | One of my orders, as a list |
+| GET | `/api/orders/ORD-2026-000101` | token | One of my orders with its lines, dates, address and status (US-WS-10) |
+| POST | `/api/uploads` | token | Upload a photo for an order line (US-WS-05) |
+| GET | `/api/uploads/{file_name}` | – | The photo itself; printing downloads it from here (contracts.md 5.6) |
+| GET | `/api/orders/delivery-dates` | – | Promised delivery date for an order placed today (US-WS-07) |
+| POST | `/api/orders/review` | token | Check an order and the stock before confirming (US-WS-07, US-WS-08) |
+| POST | `/api/orders` | token | Place an order (US-WS-04), see *Placing an order* below |
 | GET | `/health` | – | Health check |
 
 *token* means the request needs the header `Authorization: Bearer <token>` with the JWT from register or login; without a valid one the answer is `401`. See *Accounts and login* below.
@@ -139,14 +144,22 @@ The frontend sends the customer to `/login?reason=expired` or `/login?reason=log
 
 ## Placing an order
 
-`POST /api/orders` is the web shop's own endpoint for its order form. It follows the demo flow in contracts.md, section 4.
+The order page uses three endpoints. All three follow the demo flow in contracts.md, section 4.
 
-Request (plain JSON, from the order form):
+| Method | Path | Login | What it does |
+| --- | --- | --- | --- |
+| GET | `/api/orders/delivery-dates` | – | The promised delivery date for an order placed today; the earliest date the customer may choose (US-WS-07) |
+| POST | `/api/orders/review` | token | Checks the order and the stock, reserves nothing, and returns the summary with both dates (US-WS-07, US-WS-08) |
+| POST | `/api/orders` | token | Places the order (US-WS-04, US-WS-09) |
+
+Request body for review and place (plain JSON, from the order page):
 
 ```json
 {
-  "sku": "SKU02LW",
-  "quantity": 2,
+  "lines": [
+    { "sku": "SKU02LW", "quantity": 2 },
+    { "sku": "SKU03MP", "quantity": 1 }
+  ],
   "delivery_address": {
     "recipient_name": "Fiona de Vries", "street": "Edisonweg", "house_number": "4",
     "postal_code": "4382 NW", "city": "Vlissingen", "country": "NL"
@@ -155,15 +168,55 @@ Request (plain JSON, from the order form):
 }
 ```
 
-`required_delivery_date` is optional; empty means the promised date. Only a logged-in customer can order (US-WS-02). The order belongs to that customer, and its `customer_type` comes from the account: `B2C` for a personal account, `B2B` for a business account.
+- An order needs at least one line (at most 50) and a delivery address. Every quantity is at least 1. The same product may be on more than one line; the stock is checked per product.
+- A personal account (B2C) orders at most 1000 per line. A business account (B2B) has no limit, as long as the warehouse has the stock (US-WS-06).
+- `required_delivery_date` is optional; empty means the promised date (order date + 5 working days). It may not be earlier than the promised date.
+- The order belongs to the logged-in customer. Its `customer_type` comes from the account, and `order_created` carries the `company_name` of a business account (`null` for B2C).
 
-What happens:
+**Review** (`POST /api/orders/review`) checks the products and dates, and asks the warehouse how much is available (`GET /stock/availability`, one call per product). Nothing is reserved. When there is not enough, the order is rejected before it is confirmed: `409 INSUFFICIENT_STOCK` with `{ sku, requested, available }` per product, and `rejected_demand` goes to the control tower. Otherwise the answer is the summary: every line with name, size, colour, price and line total, the total, the address and both delivery dates.
 
-1. The product and its price are read from the warehouse (`GET /products`). The price is copied into the order.
-2. The order gets the next order number (e.g. `ORD-2026-000104`) and the promised delivery date (order date + 5 working days).
-3. The stock is reserved at the warehouse (`POST /reservations`). If the warehouse answers `409 INSUFFICIENT_STOCK`, the customer sees the available quantity, `rejected_demand` goes to the control tower, and **no order is stored**. If the warehouse cannot be reached, nothing is stored and the answer is `502`.
-4. The order and two outgoing messages are stored in one transaction: one print job per order line for printing (`create_print_job`, `POST /print-jobs`) and `order_created` for the control tower (`POST /events`). If storing fails, the reservation is released again (`DELETE /reservations/{reservation_ref}`).
-5. Both messages are sent right away. Answer `201` with `data.order` and `data.messages[]`, which says per message whether it was delivered.
+**Place** (`POST /api/orders`):
+
+1. The products and prices are read from the warehouse (`GET /products`). Prices are copied into the order.
+2. The order gets the next order number from `order_number_counters` (e.g. `ORD-2026-000104`). This is one SQL statement, so two orders placed at the same moment never get the same number. A number of a rejected order is not used again, so there can be gaps.
+3. All lines are reserved together at the warehouse (`POST /reservations`). The warehouse does this in one transaction, so two customers can never both get the last unit (US-WS-09). If the warehouse answers `409 INSUFFICIENT_STOCK`, the answer is `409` with the message **"No longer available"** and the shortfall per product, `rejected_demand` goes to the control tower, and **no order is stored**. If the warehouse cannot be reached, nothing is stored and the answer is `502`.
+4. The order with all its lines and the outgoing messages are stored in one transaction: one print job per order line for printing (`create_print_job`, `POST /print-jobs`) and one `order_created` for the control tower (`POST /events`). Every line goes to printing, also without a photo or text. If storing fails, every reservation is released again (`DELETE /reservations/{reservation_ref}`).
+5. The messages are sent right away. Answer `201` with `data.order` and `data.messages[]`, which says per message whether it was delivered.
+
+## Personalisation: photo and text (US-WS-05, US-WS-14)
+
+Every order line can get a photo, a text, or both. Both are optional.
+
+1. The order page uploads the photo as soon as the customer chooses it: `POST /api/uploads` with the file itself as the body (`Content-Type: image/jpeg` or `image/png`). The answer has `data.file_name`, a new random name like `3f2b8c1e-….jpg`.
+2. The order lines send that name as `photo_file`, and the text as `text` (at most 200 characters; a blank text counts as no text). Until the order is confirmed, the customer can replace or remove both.
+3. When the order is placed, `order_items.photo_path` and `personalisation_text` are stored, and the print job of that line gets `photo_url` (e.g. `http://webshop:3001/api/uploads/3f2b8c1e-….jpg`) and `text`. Lines without a photo or text still go to printing, with `photo_url` and `text` set to `null` (contracts.md 1.2).
+
+Rules (`src/lib/photos.ts`):
+
+- A photo is a JPEG or PNG of at most 10 MB. The type is read from the first bytes of the file, not from its name or `Content-Type`, so a renamed file is refused.
+- Photos are saved in `UPLOADS_DIR` (in Docker `/data/uploads`, on the `webshop-data` volume). Every upload is stored in `photo_uploads` with the customer who uploaded it, and an order can only use the customer's own photos.
+- `GET /api/uploads/{file_name}` only accepts names the web shop handed out itself, so a name can never point outside the uploads folder. It needs no login: printing calls it, and the names are random.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | Not a JPEG or PNG, an empty upload, or an order line with a photo of someone else |
+| 401 | `TOKEN_EXPIRED` / `TOKEN_MISSING_OR_INVALID` | Uploading without a login |
+| 404 | `NOT_FOUND` | `GET /api/uploads/{file_name}` for an unknown photo |
+| 413 | `PHOTO_TOO_LARGE` | A photo above 10 MB |
+
+## My orders (US-WS-10)
+
+`GET /api/orders` and `GET /api/orders/{order_number}` only return the orders of the logged-in customer. Another customer's order answers `404`, the same as an unknown one.
+
+The status comes from the control tower (`GET /orders/{order_number}`, contracts.md 5.5), asked for every order when the customer opens the page. Each order gets a `tracking` object:
+
+```json
+{ "available": true, "status": "in_transit", "open_exceptions": ["failed_delivery"], "promised_delivery_date": "2026-12-08", "last_update_at": "2026-12-07T09:12:00.000Z" }
+```
+
+- `available` is `false` when the control tower could not be reached. The orders are still shown, with "Status not available right now".
+- `status` is `null` when the control tower does not know the order yet.
+- The page shows the control tower's `promised_delivery_date` when it has one, because the control tower can change it (US-CT-23).
 
 ### Outbox and automatic retry
 
@@ -173,11 +226,9 @@ Every outgoing message is stored in `outbox_messages` with its full JSON envelop
 | --- | --- | --- |
 | 201 | – | Order stored; see `data.messages` for printing and the control tower |
 | 401 | `TOKEN_EXPIRED` / `TOKEN_MISSING_OR_INVALID` | Not logged in, or the login has ended |
-| 400 | `VALIDATION_ERROR` | A form field is missing or wrong, the product does not exist, or the required date is before the promised date |
-| 409 | `INSUFFICIENT_STOCK` | Not enough stock; `details` lists `sku`, `requested` and `available` |
+| 400 | `VALIDATION_ERROR` | A field is missing or wrong, a product does not exist, a B2C line is above 1000, or the required date is before the promised date; `details` names the field, e.g. `lines.1.quantity` |
+| 409 | `INSUFFICIENT_STOCK` | Not enough stock; `details` lists `sku`, `requested` and `available`. From `POST /api/orders` the message is "No longer available" |
 | 502 | `WAREHOUSE_UNAVAILABLE` | The warehouse could not be reached or answered with an error |
-
-Known limit of the prototype: two orders placed at exactly the same moment could get the same order number; the second one then fails and can be placed again.
 
 ## Business rules
 
@@ -196,8 +247,10 @@ The tables from the web shop ERD (`products/ERD/entity-relationship-diagram-webs
 
 - `users`: customers; `company_name` is only filled for business accounts; `email` is unique; the optional address (`street`, `house_number`, `postal_code`, `city`, `country`) fills in the order form
 - `sessions`: one row per login; the id is the `jti` of the JWT. Logging out deletes the row.
+- `order_number_counters`: the last order number handed out per year, so simultaneous orders never share a number
 - `orders`: one row per order with the delivery address and the two delivery dates; `order_number` is unique
-- `order_items`: one row per order line, `UNIQUE (order_id, line_number)`; personalisation (photo, text) is optional
+- `order_items`: one row per order line, `UNIQUE (order_id, line_number)`; personalisation (`photo_path`, `personalisation_text`) is optional
+- `photo_uploads`: every uploaded photo with the customer who uploaded it; the file itself is in `UPLOADS_DIR`
 - `returns`: return requests per order line
 - `outbox_messages`: messages to the control tower and printing, stored with the full JSON envelope so a retry keeps the same `message_id`
 
@@ -220,6 +273,7 @@ src/
 │   ├── password.ts          # Business rule: password hashing (bcrypt)
 │   ├── token.ts             # Business rule: the login JWT
 │   ├── orderNumber.ts       # Business rule: order number format
+│   ├── photos.ts            # Business rules: photo type and size, text length, photo_url
 │   └── deliveryDate.ts      # Business rule: promised delivery date
 ├── middleware/
 │   ├── auth.ts              # requireLogin: only logged-in customers get through
@@ -227,10 +281,12 @@ src/
 │   └── requestLogger.ts     # Logs every request
 ├── routes/
 │   ├── auth.ts              # register, login, logout, me
-│   └── orders.ts            # GET /api/orders, POST /api/orders
+│   ├── orders.ts            # my orders, delivery dates, review, place an order
+│   └── uploads.ts           # upload a photo, get a photo
 ├── services/
 │   ├── AuthService.ts       # Registers, logs in and out, finds the customer behind a token
-│   ├── OrderService.ts      # Reads orders, places an order
+│   ├── OrderService.ts      # My orders with their status, reviews and places an order
+│   ├── PhotoService.ts      # Saves and reads customer photos
 │   ├── OutboxService.ts     # Sends stored messages and retries them every 10 seconds
 │   ├── partnerClients.ts    # Calls to the warehouse, sending stored messages
 │   └── index.ts
@@ -268,13 +324,17 @@ npm run prisma:studio    # Look at the database in the browser
 `npm test` runs the Vitest tests in `tests/`:
 
 - `orderNumber.test.ts`: checking and building order numbers
+- `orderRules.test.ts`: line numbers, the B2C quantity limit, and the stock check per product
 - `deliveryDate.test.ts`: promised delivery date (weekends, end of year) and the required-date rule
 - `accounts.test.ts`, `password.test.ts`, `token.test.ts`: the account rules, password hashing and the JWT (expired, forged, unsigned)
 - `AuthService.test.ts`: registering (company name, duplicate email), logging in with one general error, sessions and logging out
 - `auth.test.ts`: the `/api/auth` endpoints and their `400` / `401` / `409` answers, with real JWTs (`vitest.config.ts` sets a test `JWT_SECRET`)
-- `orders.test.ts`: `GET /api/orders` and `POST /api/orders`, covering the `meta` / `data` format, the filters, the form validation, the login check (`401`) and the `409` / `502` answers
-- `OrderService.test.ts`: placing an order for the logged-in customer (B2C or B2B): reservation, stored order, print job and `order_created`, `rejected_demand` on too little stock, releasing the reservation when storing fails
-- `partnerClients.test.ts`: the calls to the warehouse and sending stored messages
+- `orders.test.ts`: my orders (`GET /api/orders`, `GET /api/orders/{order_number}`, only your own, with the status), `GET /api/orders/delivery-dates`, `POST /api/orders/review` and `POST /api/orders`, covering the `meta` / `data` format, the filters, the validation of every line including photo and text, the login check (`401`) and the `409` / `502` answers
+- `OrderService.test.ts`: reviewing and placing an order with several lines for a B2C or B2B customer: stock check, reservation, stored lines, one print job per line, `order_created` with `company_name`, "No longer available" and `rejected_demand`, releasing every reservation when storing fails
+- `lastUnit.integration.test.ts` (US-WS-09): the real order service with a real temporary SQLite database and a stand-in warehouse; two (and ten) customers order the last unit at the same moment and only one order succeeds; simultaneous orders get different order numbers
+- `partnerClients.test.ts`: the calls to the warehouse and the control tower, and sending stored messages
+- `photos.test.ts`: photo type from the file bytes, safe file names, `photo_url`, cleaning the text
+- `uploads.test.ts`: `POST /api/uploads` and `GET /api/uploads/{file_name}` with a real temporary folder: JPEG and PNG, refusing other files, 10 MB limit, login, unknown and unsafe names, and that customers can only use their own photos
 - `OutboxService.test.ts`: marking messages as sent, keeping failed ones, and the automatic retry
 
 The endpoint tests replace the database with a fake service, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
@@ -293,6 +353,11 @@ WAREHOUSE_URL=http://localhost:3002/api
 PRINTING_URL=http://localhost:3004/api
 CONTROLTOWER_URL=http://localhost:3006/api
 
+# Customer photos (US-WS-05): where they are saved, and the address printing downloads them from.
+# In Docker Compose: UPLOADS_DIR=/data/uploads and PHOTO_BASE_URL=http://webshop:3001/api/uploads
+UPLOADS_DIR=./uploads
+PHOTO_BASE_URL=http://localhost:3001/api/uploads
+
 # Login (US-WS-02): the secret that signs the JWT, and how long a login lasts. The service does not start without JWT_SECRET.
 JWT_SECRET=dev-secret-change-in-production
 JWT_EXPIRES_IN=7d
@@ -306,6 +371,7 @@ docker run -p 3001:3001 \
   -e DATABASE_URL=file:/data/database.sqlite \
   -e PORT=3001 \
   -e JWT_SECRET=dev-secret-change-in-production \
+  -e UPLOADS_DIR=/data/uploads \
   -e SEED_DATABASE=true \
   -v $(pwd)/data:/data \
   webshop-service

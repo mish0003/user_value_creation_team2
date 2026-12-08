@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchProducts, postEnvelope, releaseReservation, reserveStock } from '../src/services/partnerClients.js';
+import { fetchAvailableQuantity, fetchProducts, getControlTowerOrder, postEnvelope, releaseReservation, reserveStock } from '../src/services/partnerClients.js';
 import { AppError } from '../src/lib/errors.js';
 
 // Replace fetch, so the tests never call a real warehouse
@@ -35,6 +35,25 @@ describe('fetchProducts', () => {
   it('throws 502 when the warehouse answers with an error', async () => {
     fetchMock.mockResolvedValue(answer(500, { error: { message: 'boom' } }));
     await expect(fetchProducts()).rejects.toMatchObject({ status: 502, message: expect.stringContaining('boom') });
+  });
+});
+
+describe('fetchAvailableQuantity (US-WS-08)', () => {
+  it('asks GET /stock/availability and returns the available quantity, reserving nothing', async () => {
+    fetchMock.mockResolvedValue(answer(200, { meta: {}, data: { sku: 'SKU02LW', requested: 5, available_quantity: 3, shortfall: 2 } }));
+    expect(await fetchAvailableQuantity('SKU02LW', 5)).toBe(3);
+    expect(fetchMock.mock.calls[0][0]).toBe('http://warehouse:3002/api/stock/availability?sku=SKU02LW&quantity=5');
+    expect(fetchMock.mock.calls[0][1].method).toBeUndefined();
+  });
+
+  it('counts a product that is not on the product list (404) as 0 available', async () => {
+    fetchMock.mockResolvedValue(answer(404, { error: { code: 'NOT_FOUND', message: 'SKU SKU99XX is not on the product list' } }));
+    expect(await fetchAvailableQuantity('SKU99XX', 1)).toBe(0);
+  });
+
+  it('throws 502 when the warehouse is down', async () => {
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+    await expect(fetchAvailableQuantity('SKU02LW', 1)).rejects.toMatchObject({ status: 502, code: 'WAREHOUSE_UNAVAILABLE' });
   });
 });
 
@@ -106,5 +125,34 @@ describe('postEnvelope', () => {
   it('returns the reason when the partner cannot be reached', async () => {
     fetchMock.mockRejectedValue(new TypeError('fetch failed'));
     expect(await postEnvelope('http://printing:3004/api/print-jobs', '{}')).toBe('fetch failed');
+  });
+});
+
+describe('getControlTowerOrder (US-WS-10)', () => {
+  beforeEach(() => {
+    vi.stubEnv('CONTROLTOWER_URL', 'http://controltower:3006/api');
+  });
+
+  it('reads the status, open exceptions and promised date from GET /orders/{order_number}', async () => {
+    fetchMock.mockResolvedValue(answer(200, { meta: {}, data: {
+      order_number: 'ORD-2026-000101', customer_type: 'B2C', status: 'in_transit', open_exceptions: ['failed_delivery'],
+      promised_delivery_date: '2026-12-03', last_update_at: '2026-12-01T09:00:00.000Z', responsible_partner: 'dhl', eta: null,
+    } }));
+
+    expect(await getControlTowerOrder('ORD-2026-000101')).toEqual({
+      order_number: 'ORD-2026-000101', status: 'in_transit', open_exceptions: ['failed_delivery'],
+      promised_delivery_date: '2026-12-03', last_update_at: '2026-12-01T09:00:00.000Z', eta: null,
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe('http://controltower:3006/api/orders/ORD-2026-000101');
+  });
+
+  it('returns null when the control tower does not know the order', async () => {
+    fetchMock.mockResolvedValue(answer(404, { error: { code: 'NOT_FOUND', message: 'Order not found' } }));
+    expect(await getControlTowerOrder('ORD-2026-000999')).toBeNull();
+  });
+
+  it('throws 502 when the control tower is down', async () => {
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+    await expect(getControlTowerOrder('ORD-2026-000101')).rejects.toMatchObject({ status: 502, code: 'CONTROLTOWER_UNAVAILABLE' });
   });
 });

@@ -18,6 +18,7 @@ const fakePrintJob = {
   sku: 'SKU02LW',
   status: 'ready_to_print',
   shipmentId: null,
+  expectedRepairAt: null,
   updatedAt: new Date('2026-11-27T14:05:00Z'),
 };
 
@@ -59,6 +60,7 @@ describe('GET /api/print-jobs', () => {
         sku: 'SKU02LW',
         status: 'ready_to_print',
         shipment_id: null,
+        expected_repair_at: null,
         updated_at: '2026-11-27T14:05:00.000Z',
       },
     ]);

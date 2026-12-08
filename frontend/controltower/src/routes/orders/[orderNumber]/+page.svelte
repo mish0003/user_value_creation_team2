@@ -1,6 +1,11 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { loadOrderDetail, type OrderDetail } from '#lib/controltower/orderDetail.ts';
+  import ReservationStatus from '#lib/controltower/ReservationStatus.svelte';
+  import {api} from '#lib/api.js';
+  let verification = $state('');
+  let verifying = $state(false);
+  async function verifyDhl(){verifying=true;try{await api(`/controltower/api/orders/${encodeURIComponent(page.params.orderNumber??'')}/refresh-dhl`,{method:'POST'});verification='DHL status retrieved successfully';reload++;}catch(e){verification=e instanceof Error?e.message:'DHL is unavailable';}finally{verifying=false;}}
   let order = $state<OrderDetail | null>(null);
   let loading = $state(true);
   let unavailable = $state(false);
@@ -33,6 +38,8 @@
 <section>
   <a href="/">← Back to open orders</a>
   <header><h1>Order {page.params.orderNumber}</h1><button onclick={() => reload++} disabled={refreshing}>Refresh details</button></header>
+  <button onclick={verifyDhl} disabled={verifying}>{verifying?'Checking DHL…':'Verify shipment with DHL'}</button>
+  {#if verification}<p role="status">{verification}</p>{/if}
   {#if loading}<p>Loading order…</p>
   {:else if notFound}<p role="alert">Order not found.</p>
   {:else if unavailable}<p role="alert">Order details are unavailable. Please try again.</p>
@@ -49,6 +56,7 @@
     {#if order.open_exceptions.length}<ul>{#each order.open_exceptions as exception}<li>{label(exception)}</li>{/each}</ul>{:else}<p>No open exceptions.</p>{/if}
     <h2>Last partner event</h2>
     {#if order.last_event}<p>{label(order.last_event.message_type)} from {order.last_event.source} at <time datetime={order.last_event.sent_at}>{order.last_event.sent_at}</time></p>{:else}<p>No partner event recorded for this order.</p>{/if}
+    <ReservationStatus orderNumber={page.params.orderNumber ?? ''} />
   {/if}
 </section>
 <style>

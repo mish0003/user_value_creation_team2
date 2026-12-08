@@ -4,13 +4,42 @@ import { purchaseOrderService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
-import { isValidPoNumber } from '../lib/purchaseOrders.js';
+import { findRepeatedLines, isValidPoNumber } from '../lib/purchaseOrders.js';
 import type { PurchaseOrderSummary } from '../types/index.js';
 
 export const purchaseOrdersRouter = Router();
 
-const poNumberParamsSchema = z.object({
-  po_number: z.string().refine(isValidPoNumber, 'po_number must look like PO-2026-000045'),
+const poNumberSchema = z.string().refine(isValidPoNumber, 'po_number must look like PO-2026-000045');
+
+const poNumberParamsSchema = z.object({ po_number: poNumberSchema });
+
+// create_purchase_order from the warehouse (contracts.md 5.4, use case "Receive purchase order").
+// Paths start with "meta" or "data", so errors name the field, e.g. "data.lines.0.quantity".
+const createPurchaseOrderSchema = z.object({
+  meta: z.object({
+    message_id: z.string().uuid(),
+    message_type: z.literal('create_purchase_order'),
+    source: z.string().min(1),
+    // ISO 8601 timestamp, e.g. 2026-12-03T02:00:00Z; an offset is accepted, like in the control tower
+    sent_at: z.string().datetime({ offset: true }),
+    version: z.literal(1),
+  }),
+  data: z.object({
+    po_number: poNumberSchema,
+    lines: z
+      .array(z.object({
+        line_number: z.number().int().positive(),
+        sku: z.string().min(1),
+        quantity: z.number().int().positive(),
+      }))
+      .min(1, 'A purchase order needs at least one line')
+      // BR1: names the line that repeats a line_number
+      .superRefine((lines, ctx) => {
+        for (const index of findRepeatedLines(lines)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: [index, 'line_number'], message: 'line_number must be unique within the purchase order' });
+        }
+      }),
+  }),
 });
 
 // Turns a database row into the JSON fields from contracts.md (snake_case, ISO dates)
@@ -48,6 +77,29 @@ purchaseOrdersRouter.get('/', asyncHandler(async (_req, res) => {
   res.json({
     meta: createMeta('purchase_order_list'),
     data: { purchase_orders: purchaseOrders.map(toPurchaseOrderSummary) },
+  });
+}));
+
+// POST /api/purchase-orders – a new purchase order, sent by the warehouse (HK-01, US-HK-02, contracts.md 5.4).
+// The answer is the acknowledgement: status received and the planned dispatch date (HK-02).
+purchaseOrdersRouter.post('/', asyncHandler(async (req, res) => {
+  // parse() throws a ZodError for a missing or wrong field; the error handler turns it into a 400
+  const { meta, data } = createPurchaseOrderSchema.parse(req.body);
+
+  const purchaseOrder = await purchaseOrderService.receivePurchaseOrder({
+    messageId: meta.message_id,
+    source: meta.source,
+    poNumber: data.po_number,
+    lines: data.lines.map((line) => ({ lineNumber: line.line_number, sku: line.sku, quantity: line.quantity })),
+  });
+
+  res.status(201).json({
+    meta: createMeta('purchase_order_received'),
+    data: {
+      po_number: purchaseOrder.poNumber,
+      status: purchaseOrder.status,
+      planned_dispatch_date: purchaseOrder.plannedDispatchDate,
+    },
   });
 }));
 

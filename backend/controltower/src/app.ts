@@ -1,5 +1,7 @@
+import { tasksRouter } from './routes/tasks.js';
 import express from 'express';
 import cors from 'cors';
+import {managementRouter} from './routes/management.js';
 import { ordersRouter } from './routes/orders.js';
 import { eventsRouter } from './routes/events.js';
 import { errorHandler } from './middleware/errorHandling.js';
@@ -22,8 +24,10 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'controltower' });
 });
 
+app.use('/api/management', managementRouter);
 app.use('/api/orders', ordersRouter);
 app.use('/api/events', eventsRouter);
+app.use('/api/tasks', tasksRouter);
 
 app.use((_req, res) => {
   res.status(404).json({

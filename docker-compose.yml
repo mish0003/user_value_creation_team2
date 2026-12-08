@@ -10,7 +10,7 @@ services:
   webshop:
     <<: *partner
     build: ./backend/webshop
-    environment: { <<: *partner-env, PORT: 3001, JWT_SECRET: dev-secret-change-in-production, WAREHOUSE_URL: http://warehouse:3002/api, PRINTING_URL: http://printing:3004/api, CONTROLTOWER_URL: http://controltower:3006/api }
+    environment: { <<: *partner-env, PORT: 3001, JWT_SECRET: dev-secret-change-in-production, WAREHOUSE_URL: http://warehouse:3002/api, PRINTING_URL: http://printing:3004/api, CONTROLTOWER_URL: http://controltower:3006/api, UPLOADS_DIR: /data/uploads, PHOTO_BASE_URL: http://webshop:3001/api/uploads }
     volumes: [webshop-data:/data]
     ports: ["3001:3001"]
 
@@ -45,7 +45,7 @@ services:
   controltower:
     <<: *partner
     build: ./backend/controltower
-    environment: { <<: *partner-env, PORT: 3006 }
+    environment: { <<: *partner-env, PORT: 3006, DHL_URL: http://dhl:3005/api }
     volumes: [controltower-data:/data]
     ports: ["3006:3006"]
 

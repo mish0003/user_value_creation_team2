@@ -5,8 +5,14 @@
 		loadPrintJobs,
 		markPrinted,
 		canMarkPrinted,
+		isWaitingForOtherJobs,
 		startPrinting,
 		canStartPrinting,
+		canBeAffectedByBreakdown,
+		canBeRepaired,
+		defaultRepairTime,
+		reportBreakdown,
+		reportRepaired,
 		type PrintJob,
 		type MarkPrintedOutcome
 	} from '#lib/printing/printJobs.js';
@@ -37,11 +43,50 @@
 		}
 	}
 
-	// Runs one button action (start or printed), shows its result and reloads the queue
+	// Runs one button action (start or printed), shows its result and reloads the queue.
+	// finally: the button is always freed again, even if something unexpected goes wrong (review of #228).
 	async function runAction(printJob: PrintJob, action: (job: PrintJob) => Promise<MarkPrintedOutcome>) {
 		busyPrintJobId = printJob.print_job_id;
-		outcome = await action(printJob);
-		busyPrintJobId = null;
+		try {
+			outcome = await action(printJob);
+		} finally {
+			busyPrintJobId = null;
+		}
+		await refreshPrintJobs();
+	}
+
+	// US-PR-07 / US-PR-08: the ticked jobs, and the expected repair time for a breakdown
+	let selectedIds = $state<number[]>([]);
+	let repairTime = $state(defaultRepairTime());
+	let isReporting = $state(false);
+
+	// Of the ticked jobs: the ones a breakdown can affect, and the broken ones that can be repaired
+	let breakdownIds = $derived(
+		printJobs.filter((job) => selectedIds.includes(job.print_job_id) && canBeAffectedByBreakdown(job)).map((job) => job.print_job_id)
+	);
+	let repairIds = $derived(
+		printJobs.filter((job) => selectedIds.includes(job.print_job_id) && canBeRepaired(job)).map((job) => job.print_job_id)
+	);
+
+	function toggleSelected(printJobId: number) {
+		selectedIds = selectedIds.includes(printJobId)
+			? selectedIds.filter((id) => id !== printJobId)
+			: [...selectedIds, printJobId];
+	}
+
+	// Runs the breakdown or the repair, shows its result and reloads the queue.
+	// finally: the buttons are always freed again, even if something unexpected goes wrong (review of #228).
+	async function runMachineAction(action: () => Promise<MarkPrintedOutcome>) {
+		isReporting = true;
+		try {
+			outcome = await action();
+			// After a successful report the ticks are cleared, so the next report starts fresh
+			if (outcome.kind !== 'error') {
+				selectedIds = [];
+			}
+		} finally {
+			isReporting = false;
+		}
 		await refreshPrintJobs();
 	}
 
@@ -71,9 +116,34 @@
 	{:else if printJobs.length === 0}
 		<p>There are no print jobs yet.</p>
 	{:else}
+		<section class="breakdown">
+			<h2>Machine breakdown</h2>
+			<p>
+				Tick print jobs in the "Select" column. Jobs that are not printed yet can get a breakdown; jobs with a
+				breakdown can be reported as repaired.
+			</p>
+			<label>
+				Expected repair time
+				<input type="datetime-local" bind:value={repairTime} />
+			</label>
+			<button
+				onclick={() => runMachineAction(() => reportBreakdown(breakdownIds, repairTime))}
+				disabled={isReporting || breakdownIds.length === 0}
+			>
+				Report machine breakdown ({breakdownIds.length})
+			</button>
+			<button
+				onclick={() => runMachineAction(() => reportRepaired(repairIds))}
+				disabled={isReporting || repairIds.length === 0}
+			>
+				Machine repaired ({repairIds.length})
+			</button>
+		</section>
+
 		<table>
 			<thead>
 				<tr>
+					<th>Select</th>
 					<th>Print number</th>
 					<th>Order number</th>
 					<th>Line</th>
@@ -87,11 +157,27 @@
 			<tbody>
 				{#each printJobs as printJob (printJob.print_job_id)}
 					<tr>
-						<td>{printJob.print_number}</td>
+						<td>
+							{#if canBeAffectedByBreakdown(printJob) || canBeRepaired(printJob)}
+								<input
+									type="checkbox"
+									aria-label="Select {printJob.print_number}"
+									checked={selectedIds.includes(printJob.print_job_id)}
+									onchange={() => toggleSelected(printJob.print_job_id)}
+								/>
+							{/if}
+						</td>
+						<!-- US-PR-04: open the print job to see the photo and text -->
+						<td><a href="/print-jobs/{printJob.print_job_id}">{printJob.print_number}</a></td>
 						<td>{printJob.order_number}</td>
 						<td>{printJob.line_number}</td>
 						<td>{printJob.sku}</td>
-						<td>{printJob.status}</td>
+						<td>
+							{printJob.status}
+							{#if printJob.status === 'machine_breakdown' && printJob.expected_repair_at}
+								<br /><small>repair expected {formatDate(printJob.expected_repair_at)}</small>
+							{/if}
+						</td>
 						<td>{printJob.shipment_id ?? '-'}</td>
 						<td>{formatDate(printJob.updated_at)}</td>
 						<td>
@@ -102,13 +188,16 @@
 								>
 									Start printing
 								</button>
-							{:else if canMarkPrinted(printJob)}
+							{:else if canMarkPrinted(printJob, printJobs)}
 								<button
 									onclick={() => runAction(printJob, markPrinted)}
 									disabled={busyPrintJobId === printJob.print_job_id}
 								>
 									{printJob.status === 'printed' ? 'Retry DHL booking' : 'Printed / ready to ship'}
 								</button>
+							{:else if isWaitingForOtherJobs(printJob, printJobs)}
+								<!-- US-PR-09: DHL is booked once, when the last job of this order is printed -->
+								<span>Waiting for other jobs of this order</span>
 							{/if}
 						</td>
 					</tr>
@@ -159,5 +248,22 @@
 
 	.outcome.error {
 		background: #fdecea;
+	}
+
+	.breakdown {
+		margin: 1rem 0;
+		padding: 0.75rem 1rem;
+		border: 1px solid #f0c36d;
+		border-radius: 4px;
+		background: #fffaf0;
+	}
+
+	.breakdown h2 {
+		margin: 0 0 0.25rem;
+		font-size: 1.05rem;
+	}
+
+	.breakdown label {
+		margin-right: 1rem;
 	}
 </style>

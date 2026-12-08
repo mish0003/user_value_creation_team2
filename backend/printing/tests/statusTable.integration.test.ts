@@ -77,6 +77,22 @@ describe('print_job_statuses table', () => {
   });
 });
 
+describe('status_before_breakdown (US-PR-07)', () => {
+  it('stores the status a job had before a breakdown', async () => {
+    const created = await prisma.printJob.create({
+      data: { ...job, status: 'machine_breakdown', statusBeforeBreakdown: 'started', printNumber: 'PRN-000001' },
+    });
+
+    expect(created.statusBeforeBreakdown).toBe('started');
+  });
+
+  it('also refuses an unknown status (foreign key)', async () => {
+    await expect(
+      prisma.printJob.create({ data: { ...job, statusBeforeBreakdown: 'prnted', printNumber: 'PRN-000001' } }),
+    ).rejects.toMatchObject({ code: 'P2003' });
+  });
+});
+
 describe('print_number', () => {
   it('must be unique', async () => {
     await prisma.printJob.create({ data: { ...job, printNumber: 'PRN-000001' } });

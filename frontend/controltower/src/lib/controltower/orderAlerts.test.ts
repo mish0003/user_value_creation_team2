@@ -32,3 +32,22 @@ describe('US-CT-09 alert information', () => {
   });
   it('removes an alert once its exception is closed', () => expect(buildOrderAlerts([{ ...order, open_exceptions: [] }], [])).toEqual([]));
 });
+describe('US-CT-11 print breakdown shows the expected repair time', () => {
+  const breakdown = (sentAt: string, repairAt: string, orders = [order.order_number]) => ({
+    meta: { message_type: 'print_breakdown', source: 'printing', sent_at: sentAt },
+    data: { affected_order_numbers: orders, expected_repair_at: repairAt }
+  });
+  const brokenOrder = { ...order, open_exceptions: ['print_breakdown'] };
+  it('shows the repair time in Dutch time', () => {
+    const [alert] = buildOrderAlerts([brokenOrder], [breakdown('2026-12-04T08:00:00Z', '2026-12-04T13:00:00Z')]);
+    expect(alert.issue).toBe('Printing machine breakdown – expected repair: 4 Dec 2026, 14:00');
+  });
+  it('uses the newest breakdown when there were several', () => {
+    const events = [breakdown('2026-12-04T08:00:00Z', '2026-12-04T13:00:00Z'), breakdown('2026-12-04T09:00:00Z', '2026-12-04T15:00:00Z')];
+    expect(buildOrderAlerts([brokenOrder], events)[0].issue).toContain('16:00');
+  });
+  it('keeps the old text when no breakdown event for this order is known', () => {
+    const otherOrder = breakdown('2026-12-04T08:00:00Z', '2026-12-04T13:00:00Z', ['ORD-2026-999999']);
+    expect(buildOrderAlerts([brokenOrder], [otherOrder])[0].issue).toBe('Printing machine breakdown');
+  });
+});

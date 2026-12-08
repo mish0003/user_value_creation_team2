@@ -33,7 +33,25 @@ export function getEventReference(ev: ControlTowerEvent): string {
   if (typeof ev.data?.order_number === 'string') return ev.data.order_number;
   if (typeof ev.data?.po_number === 'string') return ev.data.po_number;
   if (typeof ev.data?.sku === 'string') return ev.data.sku;
+  // US-CT-33: rejected demand has no order yet, so its own reference is the requested SKUs
+  if (Array.isArray(ev.data?.lines)) {
+    const skus = (ev.data.lines as { sku?: unknown }[]).map((line) => line.sku).filter((sku) => typeof sku === 'string');
+    if (skus.length > 0) return [...new Set(skus)].join(', ');
+  }
   return '-';
+}
+
+// US-CT-33: the order(s) a feed message is about, so the feed can link to each order.
+// Most events have one order_number; a print breakdown or repair has a list of affected orders.
+// Empty for messages without an order (rejected demand, dispatch notice, stock events).
+export function getEventOrderNumbers(ev: ControlTowerEvent): string[] {
+  if (typeof ev.data?.order_number === 'string') return [ev.data.order_number];
+  if (Array.isArray(ev.data?.affected_order_numbers)) {
+    const orderNumbers = (ev.data.affected_order_numbers as unknown[]).filter((orderNumber): orderNumber is string => typeof orderNumber === 'string');
+    // Review of #245 (Mees): each order only once, because the page uses the order number as the key of each link
+    return [...new Set(orderNumbers)];
+  }
+  return [];
 }
 
 export function formatEventDetails(ev: ControlTowerEvent): string {
@@ -59,8 +77,8 @@ function getNextAction(reason: string, nextAttemptDate: string | null): string {
       : 'Contact customer to fix delivery address';
   }
   return nextAttemptDate
-    ? `Next delivery attempt planned for ${nextAttemptDate}`
-    : 'Wait for DHL to schedule next attempt';
+    ? `Contact customer before the next delivery attempt on ${nextAttemptDate}`
+    : 'Contact DHL and the customer to confirm the next delivery attempt';
 }
 
 export function buildFailedDeliveryAlerts(

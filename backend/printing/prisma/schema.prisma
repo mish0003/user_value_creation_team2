@@ -34,8 +34,11 @@ model PrintJob {
 
   // Foreign key to print_job_statuses.code, so only an allowed status can be stored (teacher feedback, 1 Dec)
   status           String         @default("waiting_for_blanks")
-  statusInfo       PrintJobStatus @relation(fields: [status], references: [code])
+  statusInfo       PrintJobStatus @relation("CurrentStatus", fields: [status], references: [code])
   expectedRepairAt DateTime? @map("expected_repair_at") // only filled during a machine breakdown
+  // The status before a machine breakdown, so the repair (US-PR-08) can put the job back. Null when not broken.
+  statusBeforeBreakdown     String?         @map("status_before_breakdown")
+  statusBeforeBreakdownInfo PrintJobStatus? @relation("StatusBeforeBreakdown", fields: [statusBeforeBreakdown], references: [code])
   shipmentId       String?   @map("shipment_id") // from the DHL booking (e.g. SHP-000312); null until the booking succeeded
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
@@ -51,7 +54,9 @@ model PrintJobStatus {
   code      String     @id // e.g. ready_to_print
   label     String // readable name for the page, e.g. Ready to print
   sortOrder Int        @map("sort_order") // the normal order of the steps
-  printJobs PrintJob[]
+  // Two links from print_jobs to this table: the current status, and the status before a breakdown
+  printJobs                PrintJob[] @relation("CurrentStatus")
+  printJobsBeforeBreakdown PrintJob[] @relation("StatusBeforeBreakdown")
 
   @@map("print_job_statuses")
 }

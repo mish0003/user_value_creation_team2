@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { authRouter } from './routes/auth.js';
 import { ordersRouter } from './routes/orders.js';
+import { uploadsRouter } from './routes/uploads.js';
 import { errorHandler } from './middleware/errorHandling.js';
 import { requestLogger } from './middleware/requestLogger.js';
 
@@ -22,5 +23,6 @@ app.get('/health', (_req, res) => {
 // All paths start with /api (contracts.md, section 1)
 app.use('/api/auth', authRouter);
 app.use('/api/orders', ordersRouter);
+app.use('/api/uploads', uploadsRouter);
 
 app.use(errorHandler);

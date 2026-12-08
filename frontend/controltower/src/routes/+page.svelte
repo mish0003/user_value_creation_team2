@@ -1,15 +1,22 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { buildTimingAlerts } from '#lib/controltower/deliveryTiming.ts';
+  import DeliveryIndicator from '#lib/controltower/DeliveryIndicator.svelte';
   import { loadOrders, type OrderOverview } from '#lib/controltower/orders.ts';
   import {
     formatEventDetails,
     getEventReference,
+    getEventOrderNumbers,
     loadEvents,
     type ControlTowerEvent,
   } from '#lib/controltower/alerts.ts';
 
   import { buildOrderAlerts } from '#lib/controltower/orderAlerts.ts';
   import { buildStockAlerts } from '#lib/controltower/stockAlerts.ts';
+  import OrderSearch from '#lib/controltower/OrderSearch.svelte';
+
+  import TaskList from '#lib/controltower/TaskList.svelte';
+  import { comparePriority } from '#lib/controltower/priority.ts';
 
   let checkedAt = $state(new Date());
   let orders = $state<OrderOverview[]>([]);
@@ -18,9 +25,14 @@
   let unavailable = $state(false);
   let refreshing = $state(false);
 
-  let alerts = $derived(buildOrderAlerts(orders, events, checkedAt));
+  let alerts = $derived([...buildOrderAlerts(orders, events, checkedAt), ...buildTimingAlerts(orders, events, checkedAt)]);
   // US-CT-03: low-stock alerts per SKU, from the warehouse's low_stock and goods_received events
   let stockAlerts = $derived(buildStockAlerts(events));
+
+  let sortedAlerts = $derived([
+    ...stockAlerts.map(a => ({...a,reference:a.sku,customer_type:null})),
+    ...alerts.map(a => ({...a,reference:a.order_number,customer_type:orders.find(o=>o.order_number===a.order_number)?.customer_type??null}))
+  ].sort(comparePriority));
 
   async function refresh() {
     if (refreshing) return;
@@ -54,36 +66,20 @@
     <h1>Control Tower</h1>
     <button onclick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh orders'}</button>
   </header>
+  <OrderSearch {orders} />
 
   {#if alerts.length + stockAlerts.length > 0}
     <div class="alerts-box" aria-labelledby="alert-heading">
       <h2 id="alert-heading">Open alerts ({alerts.length + stockAlerts.length})</h2>
       <ul>
-        {#each stockAlerts as alert (`stock:${alert.sku}`)}
-          <li>
-            <strong>{alert.sku}</strong>
-            <dl>
-              <dt>Issue</dt><dd>{alert.issue}</dd>
-              <dt>Urgency</dt><dd>{alert.urgency}</dd>
-              <dt>Responsible party</dt><dd>{alert.responsible_party}</dd>
-              <dt>Suggested next action</dt><dd>{alert.next_action}</dd>
-            </dl>
-          </li>
-        {/each}
-        {#each alerts as alert (`${alert.order_number}:${alert.exception_type}`)}
-          <li>
-            <strong>{alert.order_number}</strong>
-            <dl>
-              <dt>Issue</dt><dd>{alert.issue}</dd>
-              <dt>Urgency</dt><dd>{alert.urgency}</dd>
-              <dt>Responsible party</dt><dd>{alert.responsible_party}</dd>
-              <dt>Suggested next action</dt><dd>{alert.next_action}</dd>
-            </dl>
-          </li>
+        {#each sortedAlerts as alert, i (`${alert.reference}:${i}`)}
+          <li><strong>{alert.reference}</strong><dl><dt>Issue</dt><dd>{alert.issue}</dd><dt>Urgency</dt><dd>{alert.urgency}</dd><dt>Responsible party</dt><dd>{alert.responsible_party}</dd><dt>Suggested next action</dt><dd>{alert.next_action}</dd></dl></li>
         {/each}
       </ul>
     </div>
   {/if}
+
+  <TaskList />
 
   <h2>Order overview</h2>
   {#if isLoading}
@@ -102,7 +98,7 @@
             <tr class:failed-row={order.open_exceptions.includes('failed_delivery')}>
               <th scope="row"><a href={`/orders/${encodeURIComponent(order.order_number)}`}>{order.order_number}</a></th>
               <td>{order.customer_type}</td>
-              <td>{label(order.status)}</td>
+              <td>{label(order.status)} <DeliveryIndicator {order} {events} now={checkedAt} /></td>
               <td class:exception={order.open_exceptions.length > 0}>{order.open_exceptions.map(label).join(', ') || 'None'}</td>
               <td>{order.promised_delivery_date}</td>
               <td><time datetime={order.last_update_at}>{order.last_update_at}</time></td>
@@ -128,7 +124,14 @@
               <td><time datetime={ev.meta.sent_at}>{ev.meta.sent_at}</time></td>
               <td>{ev.meta.source}</td>
               <td>{label(ev.meta.message_type)}</td>
-              <td>{getEventReference(ev)}</td>
+              <td>
+                <!-- US-CT-33: a message about an order links to that order; other messages show their own reference -->
+                {#each getEventOrderNumbers(ev) as orderNumber, index (orderNumber)}
+                  {#if index > 0}, {/if}<a href={`/orders/${encodeURIComponent(orderNumber)}`}>{orderNumber}</a>
+                {:else}
+                  {getEventReference(ev)}
+                {/each}
+              </td>
               <td>{formatEventDetails(ev)}</td>
             </tr>
           {/each}

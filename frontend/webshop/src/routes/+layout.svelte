@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { displayName, logout } from '#lib/webshop/auth.js';
 	import { session } from '#lib/webshop/session.svelte.js';
+	import { cart } from '#lib/webshop/cart.svelte.js';
 
 	let { children } = $props();
 
@@ -16,6 +17,11 @@
 
 <header>
 	<a class="brand" href="/">GIFTS-4-U web shop</a>
+	<nav aria-label="Shop">
+		<a href="/">Products</a>
+		<a href="/order">Your order ({cart.itemCount})</a>
+		<a href="/orders">My orders</a>
+	</nav>
 	<nav aria-label="Account">
 		{#if session.customer}
 			<span>

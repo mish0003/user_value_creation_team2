@@ -1,9 +1,24 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculatePlannedDispatchDate,
+  findRepeatedLines,
   isValidPoNumber,
   isValidPurchaseOrderStatus,
 } from '../src/lib/purchaseOrders.js';
+
+describe('findRepeatedLines (BR1: line_number is unique within a purchase order)', () => {
+  it('finds nothing when every line_number is different', () => {
+    expect(findRepeatedLines([{ line_number: 1 }, { line_number: 2 }, { line_number: 3 }])).toEqual([]);
+  });
+
+  it('names every line that repeats an earlier line_number, not the first one', () => {
+    expect(findRepeatedLines([{ line_number: 1 }, { line_number: 2 }, { line_number: 1 }, { line_number: 1 }])).toEqual([2, 3]);
+  });
+
+  it('finds nothing in an empty list', () => {
+    expect(findRepeatedLines([])).toEqual([]);
+  });
+});
 
 describe('calculatePlannedDispatchDate (BR2: date received + lead time)', () => {
   it('adds the default lead time of 21 days', () => {

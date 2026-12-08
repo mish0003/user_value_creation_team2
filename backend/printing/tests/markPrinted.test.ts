@@ -2,13 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Fake database and fake partners, so the test needs no SQLite, no DHL and no control tower.
 // vi.hoisted makes the fake functions exist before vi.mock runs.
-const { findUnique, update, bookShipment, sendPrintedEvent } = vi.hoisted(() => ({
+const { findUnique, findMany, update, updateMany, bookShipment, sendPrintedEvent } = vi.hoisted(() => ({
   findUnique: vi.fn(),
+  findMany: vi.fn(),
   update: vi.fn(),
+  updateMany: vi.fn(),
   bookShipment: vi.fn(),
   sendPrintedEvent: vi.fn(),
 }));
-vi.mock('../src/lib/prisma.js', () => ({ prisma: { printJob: { findUnique, update } } }));
+vi.mock('../src/lib/prisma.js', () => ({ prisma: { printJob: { findUnique, findMany, update, updateMany } } }));
 vi.mock('../src/services/partnerClients.js', () => ({ bookShipment, sendPrintedEvent }));
 
 import { PrintJobService } from '../src/services/PrintJobService.js';
@@ -16,36 +18,36 @@ import { AppError } from '../src/lib/errors.js';
 
 const service = new PrintJobService();
 
-// A print job that is being printed right now
+// An order with one line: the job is being printed right now
 const startedJob = {
   id: 3,
   orderNumber: 'ORD-2026-000102',
+  lineNumber: 1,
   productType: 'Mug',
   size: 'L',
+  quantity: 1,
   status: 'started',
   shipmentId: null,
 };
 
 beforeEach(() => {
-  findUnique.mockReset();
-  update.mockReset();
-  bookShipment.mockReset();
-  sendPrintedEvent.mockReset();
+  vi.resetAllMocks();
   // update() returns the job with the new values, like Prisma does
   update.mockImplementation(async ({ data }) => ({ ...startedJob, ...data }));
 });
 
-describe('markPrinted', () => {
-  it('marks a started job as printed, books DHL and tells the control tower', async () => {
+describe('markPrinted – order with one print job', () => {
+  it('marks the job as printed, books DHL for the order and tells the control tower', async () => {
     findUnique.mockResolvedValue(startedJob);
+    findMany.mockResolvedValue([{ ...startedJob, status: 'printed' }]);
     bookShipment.mockResolvedValue('SHP-000312');
-    sendPrintedEvent.mockResolvedValue(undefined);
 
     const result = await service.markPrinted(3);
 
     expect(update).toHaveBeenCalledWith({ where: { id: 3 }, data: { status: 'printed' } });
-    expect(update).toHaveBeenCalledWith({ where: { id: 3 }, data: { shipmentId: 'SHP-000312' } });
+    expect(updateMany).toHaveBeenCalledWith({ where: { id: { in: [3] } }, data: { shipmentId: 'SHP-000312' } });
     expect(sendPrintedEvent).toHaveBeenCalledOnce();
+    expect(result.jobsStillToPrint).toBe(0);
     expect(result.controlTowerNotified).toBe(true);
     expect(result.printJob.shipmentId).toBe('SHP-000312');
   });
@@ -69,6 +71,7 @@ describe('markPrinted', () => {
   // E2 + BR4: when DHL fails, the job stays printed and the control tower is NOT told
   it('keeps the job printed and sends no event when the DHL booking fails', async () => {
     findUnique.mockResolvedValue(startedJob);
+    findMany.mockResolvedValue([{ ...startedJob, status: 'printed' }]);
     bookShipment.mockRejectedValue(new Error('400 Missing fields'));
 
     await expect(service.markPrinted(3)).rejects.toMatchObject({ status: 502, code: 'BOOKING_FAILED' });
@@ -76,22 +79,24 @@ describe('markPrinted', () => {
     expect(sendPrintedEvent).not.toHaveBeenCalled();
   });
 
-  // E2 retry: a printed job without shipment_id can be booked again
+  // E2 retry: a printed order without shipment_id can be booked again
   it('retries the DHL booking for a printed job without shipment_id', async () => {
-    findUnique.mockResolvedValue({ ...startedJob, status: 'printed', shipmentId: null });
+    const printedJob = { ...startedJob, status: 'printed' };
+    findUnique.mockResolvedValue(printedJob);
+    findMany.mockResolvedValue([printedJob]);
     bookShipment.mockResolvedValue('SHP-000313');
-    sendPrintedEvent.mockResolvedValue(undefined);
 
     const result = await service.markPrinted(3);
 
     // The status is already printed, so it is not saved again; only the shipment_id is saved
-    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
     expect(result.printJob.shipmentId).toBe('SHP-000313');
   });
 
   // E3: the control tower is down, but the booking is kept and the operator gets a warning
   it('keeps the booking and reports a warning when the control tower cannot be reached', async () => {
     findUnique.mockResolvedValue(startedJob);
+    findMany.mockResolvedValue([{ ...startedJob, status: 'printed' }]);
     bookShipment.mockResolvedValue('SHP-000312');
     sendPrintedEvent.mockRejectedValue(new Error('fetch failed'));
 
@@ -100,5 +105,79 @@ describe('markPrinted', () => {
     expect(result.printJob.shipmentId).toBe('SHP-000312');
     expect(result.controlTowerNotified).toBe(false);
     expect(result.controlTowerError).toBe('fetch failed');
+  });
+});
+
+// US-PR-09: one package per order, booked when the LAST print job of the order is printed
+describe('markPrinted – order with several print jobs (US-PR-09)', () => {
+  const line1 = { ...startedJob, id: 4, lineNumber: 1 };
+  const line2 = { ...startedJob, id: 5, lineNumber: 2, productType: 'T-shirt', size: 'M' };
+
+  it('waits and books nothing while another job of the order is not printed yet', async () => {
+    findUnique.mockResolvedValue(line1);
+    findMany.mockResolvedValue([{ ...line1, status: 'printed' }, line2]); // line 2 is still started
+
+    const result = await service.markPrinted(4);
+
+    expect(result.jobsStillToPrint).toBe(1);
+    expect(bookShipment).not.toHaveBeenCalled();
+    expect(sendPrintedEvent).not.toHaveBeenCalled();
+  });
+
+  it('also waits while another job of the order has a machine breakdown', async () => {
+    findUnique.mockResolvedValue(line1);
+    findMany.mockResolvedValue([{ ...line1, status: 'printed' }, { ...line2, status: 'machine_breakdown' }]);
+
+    const result = await service.markPrinted(4);
+
+    expect(result.jobsStillToPrint).toBe(1);
+    expect(bookShipment).not.toHaveBeenCalled();
+  });
+
+  it('books ONE shipment for the whole order when the last job is printed', async () => {
+    const allPrinted = [{ ...line1, status: 'printed' }, { ...line2, status: 'printed' }];
+    findUnique.mockResolvedValue(line2);
+    findMany.mockResolvedValue(allPrinted);
+    bookShipment.mockResolvedValue('SHP-000320');
+
+    const result = await service.markPrinted(5);
+
+    // One booking with both jobs, and both jobs get the same shipment number
+    expect(bookShipment).toHaveBeenCalledOnce();
+    expect(bookShipment).toHaveBeenCalledWith(allPrinted);
+    expect(updateMany).toHaveBeenCalledWith({ where: { id: { in: [4, 5] } }, data: { shipmentId: 'SHP-000320' } });
+    // One printed event for the order, with both jobs
+    expect(sendPrintedEvent).toHaveBeenCalledWith(allPrinted);
+    expect(result.jobsStillToPrint).toBe(0);
+  });
+});
+
+// Review of #234 (Mikolay): two operators click "Printed" on the last two lines of one order at the same moment
+describe('markPrinted – two clicks at the same time (review of #234)', () => {
+  it('books the order only once, and both jobs share one shipment number', async () => {
+    // A small fake database that remembers changes, so both clicks see each other's work
+    const rows = [
+      { ...startedJob, id: 4, lineNumber: 1 },
+      { ...startedJob, id: 5, lineNumber: 2 },
+    ];
+    findUnique.mockImplementation(async ({ where }) => ({ ...rows.find((row) => row.id === where.id)! }));
+    update.mockImplementation(async ({ where, data }) => {
+      const row = rows.find((r) => r.id === where.id)!;
+      Object.assign(row, data);
+      return { ...row };
+    });
+    findMany.mockImplementation(async () => rows.map((row) => ({ ...row })));
+    updateMany.mockImplementation(async ({ where, data }) => {
+      rows.filter((row) => where.id.in.includes(row.id)).forEach((row) => Object.assign(row, data));
+    });
+    bookShipment.mockResolvedValueOnce('SHP-000401').mockResolvedValueOnce('SHP-000402');
+
+    // Both clicks start before either one is finished
+    const results = await Promise.all([service.markPrinted(4), service.markPrinted(5)]);
+
+    expect(bookShipment).toHaveBeenCalledOnce();
+    expect(rows.map((row) => row.shipmentId)).toEqual(['SHP-000401', 'SHP-000401']);
+    // One click waited for the other line; the other booked the whole order
+    expect(results.map((result) => result.jobsStillToPrint).sort()).toEqual([0, 1]);
   });
 });

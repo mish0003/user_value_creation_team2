@@ -1,10 +1,47 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
+import { oneAtATimePerOrder } from '../lib/orderLock.js';
 import { toPrintNumber } from '../lib/printNumber.js';
-import { bookShipment, sendPrintedEvent, sendPrintStartedEvent } from './partnerClients.js';
+import { STATUSES_A_BREAKDOWN_CAN_AFFECT } from '../types/index.js';
+import {
+  bookShipment,
+  sendPrintBreakdownEvent,
+  sendPrintedEvent,
+  sendPrintRepairedEvent,
+  sendPrintStartedEvent,
+} from './partnerClients.js';
+import { fetchPhoto, type Photo } from './photoClient.js';
 
 type PrintJobRow = Awaited<ReturnType<typeof prisma.printJob.findUniqueOrThrow>>;
+
+// The result of reporting a machine breakdown, so the page can show what happened
+export interface BreakdownResult {
+  printJobs: PrintJobRow[];
+  controlTowerNotified: boolean;
+  controlTowerError?: string;
+}
+
+// The result of reporting a repair, so the page can show what happened
+export interface RepairResult {
+  printJobs: PrintJobRow[];
+  // Orders with no broken job left: only these are reported as repaired to the control tower
+  repairedOrderNumbers: string[];
+  controlTowerNotified: boolean;
+  controlTowerError?: string;
+}
+
+// If an old status was not saved (should not happen), the blanks are there, so the job can be printed again
+const STATUS_AFTER_REPAIR_IF_UNKNOWN = 'ready_to_print';
+
+// The result of "Printed / ready to ship" (US-PR-06 + US-PR-09)
+export interface PrintedResult {
+  printJob: PrintJobRow;
+  // How many jobs of the order still have to be printed. 0 = the whole order was booked at DHL.
+  jobsStillToPrint: number;
+  controlTowerNotified: boolean;
+  controlTowerError?: string;
+}
 
 // The result of an action that also tells the control tower, so the page can show what happened
 export interface MarkPrintedResult {
@@ -81,6 +118,106 @@ export class PrintJobService {
     return result.count;
   }
 
+  // US-PR-07: the machine broke down. The chosen jobs get status machine_breakdown and the expected repair time,
+  // and the control tower is told, so it can mark the affected orders.
+  async reportBreakdown(printJobIds: number[], expectedRepairAt: Date, now = new Date()): Promise<BreakdownResult> {
+    // The repair time must be in the future, otherwise the breakdown is already over
+    if (expectedRepairAt <= now) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'The expected repair time must be in the future');
+    }
+
+    const jobs = await prisma.printJob.findMany({ where: { id: { in: printJobIds } }, orderBy: { id: 'asc' } });
+
+    const foundIds = jobs.map((job) => job.id);
+    const missingIds = printJobIds.filter((id) => !foundIds.includes(id));
+    if (missingIds.length > 0) {
+      throw new AppError(404, 'NOT_FOUND', `Print job(s) ${missingIds.join(', ')} do not exist`);
+    }
+
+    // Only jobs that are not printed yet (and not already broken) can be affected
+    const notAffectable = jobs.filter((job) => !STATUSES_A_BREAKDOWN_CAN_AFFECT.includes(job.status));
+    if (notAffectable.length > 0) {
+      const list = notAffectable.map((job) => `${job.printNumber} (${job.status})`).join(', ');
+      throw new AppError(409, 'INVALID_STATUS', `These print jobs cannot be affected by a breakdown: ${list}`);
+    }
+
+    // All jobs change together, or none. Each job remembers its status, so the repair can put it back.
+    const brokenJobs = await prisma.$transaction(
+      jobs.map((job) =>
+        prisma.printJob.update({
+          where: { id: job.id },
+          data: { status: 'machine_breakdown', statusBeforeBreakdown: job.status, expectedRepairAt },
+        }),
+      ),
+    );
+
+    // If the control tower is down, the breakdown is still saved; the page shows a warning
+    try {
+      await sendPrintBreakdownEvent(brokenJobs, expectedRepairAt);
+      return { printJobs: brokenJobs, controlTowerNotified: true };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'unknown error';
+      return { printJobs: brokenJobs, controlTowerNotified: false, controlTowerError: reason };
+    }
+  }
+
+  // US-PR-08: the machine is repaired for the chosen jobs. Each job goes back to the status it had before
+  // the breakdown, and the control tower is told which orders have no broken job left.
+  async reportRepaired(printJobIds: number[]): Promise<RepairResult> {
+    const jobs = await prisma.printJob.findMany({ where: { id: { in: printJobIds } }, orderBy: { id: 'asc' } });
+
+    const foundIds = jobs.map((job) => job.id);
+    const missingIds = printJobIds.filter((id) => !foundIds.includes(id));
+    if (missingIds.length > 0) {
+      throw new AppError(404, 'NOT_FOUND', `Print job(s) ${missingIds.join(', ')} do not exist`);
+    }
+
+    // Only a job with a machine breakdown can be repaired
+    const notBroken = jobs.filter((job) => job.status !== 'machine_breakdown');
+    if (notBroken.length > 0) {
+      const list = notBroken.map((job) => `${job.printNumber} (${job.status})`).join(', ');
+      throw new AppError(409, 'INVALID_STATUS', `These print jobs have no machine breakdown: ${list}`);
+    }
+
+    // All jobs change together, or none: back to the old status, and the breakdown details are cleared
+    const repairedJobs = await prisma.$transaction(
+      jobs.map((job) =>
+        prisma.printJob.update({
+          where: { id: job.id },
+          data: {
+            status: job.statusBeforeBreakdown ?? STATUS_AFTER_REPAIR_IF_UNKNOWN,
+            statusBeforeBreakdown: null,
+            expectedRepairAt: null,
+          },
+        }),
+      ),
+    );
+
+    // An order is only repaired when none of its jobs is still broken.
+    // Otherwise the control tower would remove the alert while another job of the order still waits.
+    const orderNumbers = [...new Set(repairedJobs.map((job) => job.orderNumber))];
+    const stillBroken = await prisma.printJob.findMany({
+      where: { orderNumber: { in: orderNumbers }, status: 'machine_breakdown' },
+      select: { orderNumber: true },
+    });
+    const ordersStillBroken = stillBroken.map((job) => job.orderNumber);
+    const repairedOrderNumbers = orderNumbers.filter((orderNumber) => !ordersStillBroken.includes(orderNumber));
+
+    // Nothing to report when every order still has a broken job
+    if (repairedOrderNumbers.length === 0) {
+      return { printJobs: repairedJobs, repairedOrderNumbers, controlTowerNotified: true };
+    }
+
+    try {
+      await sendPrintRepairedEvent(repairedOrderNumbers, repairedJobs.map((job) => job.id));
+      return { printJobs: repairedJobs, repairedOrderNumbers, controlTowerNotified: true };
+    } catch (error) {
+      // The repair is still saved; the page shows a warning
+      const reason = error instanceof Error ? error.message : 'unknown error';
+      return { printJobs: repairedJobs, repairedOrderNumbers, controlTowerNotified: false, controlTowerError: reason };
+    }
+  }
+
   // "Start printing" button: ready_to_print -> started, and tell the control tower (US-PR-05)
   async startPrinting(printJobId: number): Promise<MarkPrintedResult> {
     const job = await prisma.printJob.findUnique({ where: { id: printJobId } });
@@ -118,8 +255,46 @@ export class PrintJobService {
     });
   }
 
-  // "Printed / ready to ship" (use case specification Mark printed / ready to ship, steps 6–9)
-  async markPrinted(printJobId: number): Promise<MarkPrintedResult> {
+  // US-PR-04: one print job with everything the operator needs to print it
+  async getPrintJob(printJobId: number): Promise<PrintJobRow> {
+    const job = await prisma.printJob.findUnique({ where: { id: printJobId } });
+    if (!job) {
+      throw new AppError(404, 'NOT_FOUND', `Print job ${printJobId} does not exist`);
+    }
+    return job;
+  }
+
+  // US-PR-04: the customer photo of a print job, downloaded from the web shop
+  async getPhoto(printJobId: number): Promise<Photo> {
+    const job = await this.getPrintJob(printJobId);
+    if (!job.photoUrl) {
+      throw new AppError(404, 'NO_PHOTO', `Print job ${printJobId} has no photo`);
+    }
+
+    try {
+      return await fetchPhoto(job.photoUrl);
+    } catch (error) {
+      // The web shop is down or does not have the photo (yet): a partner problem, so 502
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new AppError(502, 'PHOTO_NOT_AVAILABLE', `The photo is not available: ${reason}`);
+    }
+  }
+
+  // "Printed / ready to ship" (use case specification Mark printed / ready to ship, steps 6–9).
+  // US-PR-09: DHL is booked once per order, when the LAST print job of the order is printed.
+  async markPrinted(printJobId: number): Promise<PrintedResult> {
+    const job = await prisma.printJob.findUnique({ where: { id: printJobId } });
+    if (!job) {
+      throw new AppError(404, 'NOT_FOUND', `Print job ${printJobId} does not exist`);
+    }
+
+    // Review of #234: clicks for the same order wait for each other, so the order is booked only once
+    return oneAtATimePerOrder(job.orderNumber, () => this.markPrintedInOrder(printJobId));
+  }
+
+  // The steps of markPrinted. Runs for one order at a time, so it reads the job again:
+  // another click for the same order may have changed it while this click was waiting.
+  private async markPrintedInOrder(printJobId: number): Promise<PrintedResult> {
     const job = await prisma.printJob.findUnique({ where: { id: printJobId } });
     if (!job) {
       throw new AppError(404, 'NOT_FOUND', `Print job ${printJobId} does not exist`);
@@ -142,26 +317,44 @@ export class PrintJobService {
       ? job
       : await prisma.printJob.update({ where: { id: printJobId }, data: { status: 'printed' } });
 
-    // Steps 7–8: book one shipment at DHL for this print job (BR2)
+    // US-PR-09: are all print jobs of this order printed now? If not, wait: nothing goes to DHL yet.
+    const orderJobs = await prisma.printJob.findMany({
+      where: { orderNumber: printedJob.orderNumber },
+      orderBy: { lineNumber: 'asc' },
+    });
+    const jobsStillToPrint = orderJobs.filter((orderJob) => orderJob.status !== 'printed').length;
+    if (jobsStillToPrint > 0) {
+      return { printJob: printedJob, jobsStillToPrint, controlTowerNotified: false };
+    }
+
+    // The whole order is printed: one package with every job that has no shipment yet
+    const jobsToShip = orderJobs.filter((orderJob) => orderJob.shipmentId === null);
+
+    // Steps 7–8: book ONE shipment at DHL for the whole order
     let shipmentId: string;
     try {
-      shipmentId = await bookShipment(printedJob);
+      shipmentId = await bookShipment(jobsToShip);
     } catch (error) {
       // E2: no booking, so no "printed" event either (BR4). The operator can click again to retry.
       const reason = error instanceof Error ? error.message : 'unknown error';
-      throw new AppError(502, 'BOOKING_FAILED', `The print job is printed, but the DHL booking failed: ${reason}`);
+      throw new AppError(502, 'BOOKING_FAILED', `The order is printed, but the DHL booking failed: ${reason}`);
     }
 
-    const bookedJob = await prisma.printJob.update({ where: { id: printJobId }, data: { shipmentId } });
+    // Every job of the package gets the same shipment number
+    await prisma.printJob.updateMany({
+      where: { id: { in: jobsToShip.map((jobToShip) => jobToShip.id) } },
+      data: { shipmentId },
+    });
+    const bookedJob = { ...printedJob, shipmentId };
 
-    // Step 9: tell the control tower, only after the booking succeeded (BR4)
+    // Step 9: tell the control tower once for the whole order, only after the booking succeeded (BR4)
     try {
-      await sendPrintedEvent(bookedJob);
-      return { printJob: bookedJob, controlTowerNotified: true };
+      await sendPrintedEvent(jobsToShip);
+      return { printJob: bookedJob, jobsStillToPrint: 0, controlTowerNotified: true };
     } catch (error) {
       // E3: the booking is kept; the page shows a warning
       const reason = error instanceof Error ? error.message : 'unknown error';
-      return { printJob: bookedJob, controlTowerNotified: false, controlTowerError: reason };
+      return { printJob: bookedJob, jobsStillToPrint: 0, controlTowerNotified: false, controlTowerError: reason };
     }
   }
 }
