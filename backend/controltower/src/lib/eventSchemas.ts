@@ -94,6 +94,32 @@ export const EVENT_DATA_SCHEMAS = {
     }).passthrough()).min(1),
     received_at: timestamp,
   }).passthrough(),
+  // US-CT-05: Hong Kong reports that customs holds one of its shipments (US-HK-09, HK-04).
+  // Hong Kong does not know our customer orders, so the event names the shipment and its SKUs;
+  // the control tower works out the affected orders itself (lib/customs.ts).
+  customs_hold: z.object({
+    po_number: poNumber,
+    asn_number: z.string().min(1),
+    lines: z.array(z.object({
+      line_number: positiveInt,
+      sku: z.string().min(1),
+      quantity: positiveInt,
+    }).passthrough()).min(1),
+    customs_location: z.string().min(1),
+    expected_release_date: date,
+    held_at: timestamp,
+  }).passthrough(),
+  // US-CT-05: customs released the shipment again (US-HK-10). Closes in_customs on the orders the hold marked.
+  customs_released: z.object({
+    po_number: poNumber,
+    asn_number: z.string().min(1),
+    lines: z.array(z.object({
+      line_number: positiveInt,
+      sku: z.string().min(1),
+      quantity: positiveInt,
+    }).passthrough()).min(1),
+    released_at: timestamp,
+  }).passthrough(),
 } as const;
 
 export type EventType = keyof typeof EVENT_DATA_SCHEMAS;
@@ -118,6 +144,8 @@ export const EVENT_SOURCES: Record<EventType, string> = {
   capacity_shortage_ended: 'dhl',
   low_stock: 'warehouse',
   goods_received: 'warehouse',
+  customs_hold: 'hongkong',
+  customs_released: 'hongkong',
 };
 
 // The meta section from contracts.md, section 2

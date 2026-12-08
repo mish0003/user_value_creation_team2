@@ -32,6 +32,8 @@ const OPENS: Partial<Record<EventType, string>> = {
   shipment_unknown: 'shipment_unknown',
 };
 const CLOSES: Partial<Record<EventType, string>> = {
+  // US-CT-05: the blanks are picked, so the order no longer waits for the shipment in customs
+  sent_to_print: 'in_customs',
   print_repaired: 'print_breakdown',
   in_transit: 'failed_delivery',
   delivered: 'failed_delivery',

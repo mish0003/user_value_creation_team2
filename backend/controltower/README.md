@@ -34,7 +34,7 @@ Status updates remain partner-driven: the `orders` table is filled only by `POST
 
 ## Receiving events
 
-`POST /api/events` takes the envelope from contracts.md section 2, with `meta.message_type` set to one of the 12 event types in section 6, or one of the two warehouse stock events below (US-CT-03).
+`POST /api/events` takes the envelope from contracts.md section 2, with `meta.message_type` set to one of the 12 event types in section 6, one of the two warehouse stock events (US-CT-03) or one of the two Hong Kong customs events (US-CT-05) below.
 
 | Case | Answer |
 | --- | --- |
@@ -48,7 +48,7 @@ Every event is stored once in the `events` table, with the full envelope as JSON
 - `order_created` creates the order with status `received_reserved`.
 - `sent_to_print`, `printed`, `in_transit` and `delivered` set the status. The status only moves forward: a late event (e.g. `sent_to_print` after `in_transit`) is kept in the feed but does not move the status back.
 - `responsible_partner` is the partner that has to act next: `received_reserved` → warehouse, `sent_to_print` → printing, `printed_ready` → dhl, `in_transit` → dhl, `delivered` → none.
-- `delivery_failed` opens `failed_delivery`; the next `in_transit` or `delivered` closes it. `print_breakdown` opens `print_breakdown` on every affected order; `print_repaired` closes it.
+- `delivery_failed` opens `failed_delivery`; the next `in_transit` or `delivered` closes it. `print_breakdown` opens `print_breakdown` on every affected order; `print_repaired` closes it. `customs_hold` opens `in_customs` and `customs_released` closes it (see below).
 - `last_update_at` is the `meta.sent_at` of the newest event for the order.
 - `rejected_demand`, `po_dispatched`, `low_stock` and `goods_received` only go to the feed. `print_started` and `picked_up` only update `last_update_at`.
 
@@ -59,6 +59,7 @@ The warehouse sends two stock events. They are about a SKU, not an order, so the
 - `low_stock` opens the alert, with a reorder task: order the SKU from the Hong Kong supplier (with the quantity, when `reorder_quantity` is sent). Urgency is High when nothing is available, otherwise Medium.
 - `goods_received` with a line for that SKU, sent after the `low_stock`, closes it. A new `low_stock` opens it again.
 - If Hong Kong already dispatched that SKU (`po_dispatched`) and that purchase order has not been received yet, the next action is to register its goods receipt on arrival.
+- If that shipment is held in customs (`customs_hold`, see below), the next action is to follow up with the Hong Kong supplier instead.
 
 | `message_type` | Source | `data` fields |
 | --- | --- | --- |
@@ -79,6 +80,49 @@ The warehouse sends two stock events. They are about a SKU, not an order, so the
     "po_number": "PO-2026-000046",
     "lines": [ { "line_number": 1, "sku": "SKU03MP", "quantity": 150 } ],
     "received_at": "2026-12-18T10:30:00Z"
+  }
+}
+```
+
+### In customs on affected orders (US-CT-05)
+
+Hong Kong sends two customs events (US-HK-09 and US-HK-10, requirement HK-04). They are not in contracts.md v1.1 yet (section 3 leaves "In customs" out), so the fields are listed here.
+
+Hong Kong does not know our customer orders, so a hold names the shipment and its SKUs. The control tower works out the affected orders itself (`src/lib/customs.ts`):
+
+- `customs_hold` opens the exception `in_customs` on every order that still waits in the warehouse (status `received_reserved`) and has a line with a SKU on the held shipment. These orders are stored as the event's order numbers, so the hold shows in each order's feed.
+- `customs_released` for the same `asn_number` closes it. An order affected by two held shipments keeps `in_customs` until both are released.
+- `sent_to_print` also closes it: the blanks are picked, so the order no longer waits for the shipment.
+- The dashboard alert names the shipment, the location and the expected release date; the task goes to the Hong Kong supplier.
+- Known limit: an order placed while a hold is already open is not marked.
+
+| `message_type` | Source | `data` fields |
+| --- | --- | --- |
+| `customs_hold` | hongkong | `po_number`, `asn_number`, `lines[]` (`line_number`, `sku`, `quantity`), `customs_location`, `expected_release_date` (YYYY-MM-DD), `held_at` |
+| `customs_released` | hongkong | `po_number`, `asn_number`, `lines[]` (`line_number`, `sku`, `quantity`), `released_at` |
+
+```json
+{
+  "meta": { "message_id": "3a7c9e1b-5d2f-4b8a-9c6e-0f1a2b3c4d5e", "message_type": "customs_hold", "source": "hongkong", "sent_at": "2026-12-07T10:00:00Z", "version": 1 },
+  "data": {
+    "po_number": "PO-2026-000044",
+    "asn_number": "ASN-000044",
+    "lines": [ { "line_number": 1, "sku": "SKU02LW", "quantity": 300 } ],
+    "customs_location": "Port of Rotterdam",
+    "expected_release_date": "2026-12-12",
+    "held_at": "2026-12-07T10:00:00Z"
+  }
+}
+```
+
+```json
+{
+  "meta": { "message_id": "8b2d4f6a-1c3e-4a5b-8d7f-9e0a1b2c3d4e", "message_type": "customs_released", "source": "hongkong", "sent_at": "2026-12-11T15:00:00Z", "version": 1 },
+  "data": {
+    "po_number": "PO-2026-000044",
+    "asn_number": "ASN-000044",
+    "lines": [ { "line_number": 1, "sku": "SKU02LW", "quantity": 300 } ],
+    "released_at": "2026-12-11T15:00:00Z"
   }
 }
 ```

@@ -43,6 +43,15 @@ export const examples: Record<string, { source: string; data: Record<string, unk
     po_number: 'PO-2026-000046', lines: [{ line_number: 1, sku: 'SKU03MP', quantity: 150 }],
     received_at: '2026-12-18T10:30:00Z',
   } },
+  // US-CT-05: a shipment with SKU02LW (the SKU of the order example) held in customs, and its release
+  customs_hold: { source: 'hongkong', data: {
+    po_number: 'PO-2026-000044', asn_number: 'ASN-000044', lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 300 }],
+    customs_location: 'Port of Rotterdam', expected_release_date: '2026-12-12', held_at: '2026-11-28T11:00:00Z',
+  } },
+  customs_released: { source: 'hongkong', data: {
+    po_number: 'PO-2026-000044', asn_number: 'ASN-000044', lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 300 }],
+    released_at: '2026-11-29T09:00:00Z',
+  } },
 };
 
 export function example(messageType: string, sentAt?: string) {

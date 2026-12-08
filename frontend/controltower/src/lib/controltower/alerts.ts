@@ -63,6 +63,11 @@ export function formatEventDetails(ev: ControlTowerEvent): string {
   if (ev.meta?.message_type === 'goods_received' && Array.isArray(ev.data?.lines)) {
     parts.push((ev.data.lines as { sku?: unknown; quantity?: unknown }[]).map((line) => `${line.sku} × ${line.quantity}`).join(', '));
   }
+  // US-CT-05: which Hong Kong shipment customs holds or released, where, and until when
+  if (ev.meta?.message_type === 'customs_hold') {
+    parts.push(`${ev.data?.asn_number} held at ${ev.data?.customs_location}, expected release ${ev.data?.expected_release_date}`);
+  }
+  if (ev.meta?.message_type === 'customs_released') parts.push(`${ev.data?.asn_number} released`);
   if (typeof ev.data?.shipment_id === 'string') parts.push(ev.data.shipment_id);
   if (typeof ev.data?.reason === 'string') parts.push(formatReason(ev.data.reason));
   if (typeof ev.data?.next_attempt_date === 'string') parts.push(`next: ${ev.data.next_attempt_date}`);

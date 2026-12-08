@@ -1,5 +1,6 @@
 import type { ControlTowerEvent } from './alerts';
 import type { Urgency } from './orderAlerts';
+import { describeCustomsHold, openCustomsHolds } from './customsHolds';
 
 // US-CT-03: one low-stock alert with a reorder task per SKU.
 // The warehouse's low_stock event opens it; a later goods_received with a line for that SKU closes it.
@@ -57,9 +58,13 @@ export function buildStockAlerts(events: ControlTowerEvent[]): StockAlert[] {
     // reorder_quantity is optional in low_stock; without it the task names only the SKU
     const reorderQuantity = lowStock.data.reorder_quantity;
     const toOrder = typeof reorderQuantity === 'number' ? `${reorderQuantity} × ${sku}` : sku;
-    const nextAction = incomingPoNumber
-      ? `Register the goods receipt of ${incomingPoNumber} when it arrives (ETA ${incomingEta})`
-      : `Reorder task: order ${toOrder} from the Hong Kong supplier`;
+    // US-CT-05: the replenishment is stuck in customs, so the ETA is not reliable any more
+    const heldInCustoms = openCustomsHolds(events).find((hold) => hold.po_number === incomingPoNumber);
+    const nextAction = heldInCustoms
+      ? `Follow up with the Hong Kong supplier: ${describeCustomsHold(heldInCustoms)}`
+      : incomingPoNumber
+        ? `Register the goods receipt of ${incomingPoNumber} when it arrives (ETA ${incomingEta})`
+        : `Reorder task: order ${toOrder} from the Hong Kong supplier`;
 
     alerts.push({
       sku,
