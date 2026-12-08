@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import { loadOrderDetail, type OrderDetail } from '#lib/controltower/orderDetail.ts';
   import ReservationStatus from '#lib/controltower/ReservationStatus.svelte';
+  import PrintJobStatus from '#lib/controltower/PrintJobStatus.svelte';
   import {api} from '#lib/api.js';
   let verification = $state('');
   let verifying = $state(false);
@@ -57,6 +58,7 @@
     <h2>Last partner event</h2>
     {#if order.last_event}<p>{label(order.last_event.message_type)} from {order.last_event.source} at <time datetime={order.last_event.sent_at}>{order.last_event.sent_at}</time></p>{:else}<p>No partner event recorded for this order.</p>{/if}
     <ReservationStatus orderNumber={page.params.orderNumber ?? ''} />
+    <PrintJobStatus orderNumber={page.params.orderNumber ?? ''} />
   {/if}
 </section>
 <style>
