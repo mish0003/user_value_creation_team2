@@ -168,7 +168,11 @@
 							{/if}
 						</td>
 						<!-- US-PR-04: open the print job to see the photo and text -->
-						<td><a href="/print-jobs/{printJob.print_job_id}">{printJob.print_number}</a></td>
+						<td>
+							<a href="/print-jobs/{printJob.print_job_id}">{printJob.print_number}</a>
+							<!-- US-PR-11: a reprint for a return; the list already puts these on top -->
+							{#if printJob.is_reprint}<span class="reprint-label">Reprint</span>{/if}
+						</td>
 						<td>{printJob.order_number}</td>
 						<td>{printJob.line_number}</td>
 						<td>{printJob.sku}</td>
@@ -225,6 +229,16 @@
 		text-align: left;
 		padding: 0.5rem;
 		border-bottom: 1px solid #ddd;
+	}
+
+	.reprint-label {
+		margin-left: 0.5rem;
+		padding: 0.1rem 0.4rem;
+		border-radius: 0.25rem;
+		background: #fde68a;
+		color: #78350f;
+		font-size: 0.8rem;
+		font-weight: bold;
 	}
 
 	.outcome {

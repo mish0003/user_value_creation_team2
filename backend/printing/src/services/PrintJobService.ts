@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { oneAtATimePerOrder } from '../lib/orderLock.js';
 import { toPrintNumber } from '../lib/printNumber.js';
+import { isReprint } from '../lib/reprint.js';
 import { STATUSES_A_BREAKDOWN_CAN_AFFECT } from '../types/index.js';
 import {
   bookShipment,
@@ -101,6 +102,65 @@ export class PrintJobService {
       }
       throw error;
     }
+  }
+
+  // US-PR-11: the control tower chose "reprint" for a return. Printing copies the original print job
+  // into a new job for the same order line, with the next reprint number.
+  // It waits for other work on the same order, so two reprint requests never get the same reprint number.
+  async createReprint(orderNumber: string, lineNumber: number): Promise<PrintJobRow> {
+    return oneAtATimePerOrder(orderNumber, async () => {
+      const original = await prisma.printJob.findUnique({
+        where: { orderNumber_lineNumber_reprintNumber: { orderNumber, lineNumber, reprintNumber: 0 } },
+      });
+      if (!original) {
+        throw new AppError(404, 'NOT_FOUND', `There is no print job for ${orderNumber} line ${lineNumber}`);
+      }
+      // A return is only possible after the product was printed and sent
+      if (original.status !== 'printed') {
+        throw new AppError(
+          409,
+          'INVALID_STATUS',
+          `${orderNumber} line ${lineNumber} has status ${original.status}; only a printed job can be reprinted`,
+        );
+      }
+
+      // The highest reprint number so far for this line (0 when there was no reprint yet)
+      const lastJob = await prisma.printJob.findFirst({
+        where: { orderNumber, lineNumber },
+        orderBy: { reprintNumber: 'desc' },
+      });
+      const reprintNumber = (lastJob?.reprintNumber ?? 0) + 1;
+
+      // Same product, photo, text and address as the original. Everything else starts fresh.
+      return prisma.$transaction(async (tx) => {
+        const created = await tx.printJob.create({
+          data: {
+            orderNumber: original.orderNumber,
+            lineNumber: original.lineNumber,
+            sku: original.sku,
+            productType: original.productType,
+            size: original.size,
+            quantity: original.quantity,
+            photoUrl: original.photoUrl,
+            text: original.text,
+            recipientName: original.recipientName,
+            street: original.street,
+            houseNumber: original.houseNumber,
+            postalCode: original.postalCode,
+            city: original.city,
+            country: original.country,
+            reprintNumber,
+            // The print shop keeps spare blanks for returns, so a reprint does not wait for the warehouse
+            status: 'ready_to_print',
+            printNumber: `PENDING-${randomUUID()}`,
+          },
+        });
+        return tx.printJob.update({
+          where: { id: created.id },
+          data: { printNumber: toPrintNumber(created.id) },
+        });
+      });
+    });
   }
 
   // POST /api/print-jobs/blanks-ready: the warehouse picked the blanks for an order.
@@ -249,10 +309,13 @@ export class PrintJobService {
   // Returns all print jobs, or only the jobs of one order when an order number is given.
   // Oldest first, so the operator knows which job to print next (US-PR-03).
   async getPrintJobs(orderNumber?: string) {
-    return prisma.printJob.findMany({
+    const jobs = await prisma.printJob.findMany({
       where: orderNumber ? { orderNumber } : {},
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
+    // US-PR-11: reprints for returns first, so those customers get their replacement quickly.
+    // sort() keeps the order of equal jobs, so inside each group the oldest job stays first.
+    return jobs.sort((a, b) => Number(isReprint(b)) - Number(isReprint(a)));
   }
 
   // US-PR-04: one print job with everything the operator needs to print it

@@ -10,6 +10,7 @@ export type PrintJob = {
 	status: string;
 	shipment_id: string | null;
 	expected_repair_at: string | null; // only during a machine breakdown (US-PR-07)
+	is_reprint: boolean; // a reprint for a return; printing lists these first (US-PR-11)
 	updated_at: string;
 };
 

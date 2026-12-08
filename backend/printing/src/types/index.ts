@@ -24,5 +24,6 @@ export interface PrintJobSummary {
   status: string;
   shipment_id: string | null; // from the DHL booking; null until the booking succeeded
   expected_repair_at: string | null; // only during a machine breakdown (US-PR-07)
+  is_reprint: boolean; // a reprint for a return, shown on top of the queue (US-PR-11)
   updated_at: string; // ISO 8601 timestamp in UTC
 }

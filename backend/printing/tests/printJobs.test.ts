@@ -19,6 +19,7 @@ const fakePrintJob = {
   status: 'ready_to_print',
   shipmentId: null,
   expectedRepairAt: null,
+  reprintNumber: 0,
   updatedAt: new Date('2026-11-27T14:05:00Z'),
 };
 
@@ -61,9 +62,18 @@ describe('GET /api/print-jobs', () => {
         status: 'ready_to_print',
         shipment_id: null,
         expected_repair_at: null,
+        is_reprint: false,
         updated_at: '2026-11-27T14:05:00.000Z',
       },
     ]);
+  });
+
+  it('marks a reprint for a return with is_reprint (US-PR-11)', async () => {
+    getPrintJobs.mockResolvedValue([{ ...fakePrintJob, id: 30, printNumber: 'PRN-000030', reprintNumber: 1 }]);
+
+    const body = await (await fetch(`${baseUrl}/api/print-jobs`)).json();
+
+    expect(body.data.print_jobs[0].is_reprint).toBe(true);
   });
 
   it('passes the order_number filter to the service', async () => {

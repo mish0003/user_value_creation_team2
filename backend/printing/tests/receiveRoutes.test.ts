@@ -3,11 +3,12 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 // Fake service, so these tests only check the endpoints: validation, status codes and answers
-const { createPrintJob, markBlanksReady } = vi.hoisted(() => ({
+const { createPrintJob, markBlanksReady, createReprint } = vi.hoisted(() => ({
   createPrintJob: vi.fn(),
   markBlanksReady: vi.fn(),
+  createReprint: vi.fn(),
 }));
-vi.mock('../src/services/index.js', () => ({ printJobService: { createPrintJob, markBlanksReady } }));
+vi.mock('../src/services/index.js', () => ({ printJobService: { createPrintJob, markBlanksReady, createReprint } }));
 
 import { app } from '../src/app.js';
 
@@ -116,5 +117,28 @@ describe('POST /api/print-jobs/blanks-ready', () => {
 
     expect(response.status).toBe(400);
     expect(markBlanksReady).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/print-jobs/reprint (US-PR-11)', () => {
+  it('answers 201 with the new reprint job', async () => {
+    createReprint.mockResolvedValue({ id: 30, printNumber: 'PRN-000030', reprintNumber: 1, status: 'ready_to_print' });
+
+    const response = await post('/api/print-jobs/reprint', {
+      meta: { message_type: 'create_reprint_job', source: 'controltower' },
+      data: { order_number: 'ORD-2026-000200', line_number: 1 },
+    });
+    const body = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(createReprint).toHaveBeenCalledWith('ORD-2026-000200', 1);
+    expect(body.data).toEqual({ print_job_id: 30, print_number: 'PRN-000030', reprint_number: 1, status: 'ready_to_print' });
+  });
+
+  it('answers 400 when the line number is missing', async () => {
+    const response = await post('/api/print-jobs/reprint', { data: { order_number: 'ORD-2026-000200' } });
+
+    expect(response.status).toBe(400);
+    expect(createReprint).not.toHaveBeenCalled();
   });
 });

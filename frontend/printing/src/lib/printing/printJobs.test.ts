@@ -24,6 +24,7 @@ function printJob(changes: Partial<PrintJob>): PrintJob {
 		status: 'waiting_for_blanks',
 		shipment_id: null,
 		expected_repair_at: null,
+		is_reprint: false,
 		updated_at: '2026-12-03T08:00:00.000Z',
 		...changes
 	};
@@ -161,5 +162,15 @@ describe('buttons never get stuck', () => {
 		const outcome = await markPrinted(printJob({ status: 'started' }));
 
 		expect(outcome).toEqual({ kind: 'error', message: NOT_REACHABLE_MESSAGE });
+	});
+});
+
+describe('a reprint for a return (US-PR-11)', () => {
+	it('can be marked printed on its own: the original of the order is already shipped', () => {
+		const original = printJob({ print_job_id: 4, status: 'printed', shipment_id: 'SHP-000312' });
+		const reprint = printJob({ print_job_id: 30, print_number: 'PRN-000030', status: 'started', is_reprint: true });
+
+		expect(canMarkPrinted(reprint, [reprint, original])).toBe(true);
+		expect(canMarkPrinted(original, [reprint, original])).toBe(false);
 	});
 });
