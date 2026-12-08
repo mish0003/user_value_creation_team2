@@ -100,6 +100,13 @@ describe('parseEvent', () => {
     body.data.note = 'blanks picked';
     expect(parseEvent(body).data.note).toBe('blanks picked');
   });
+
+  it('accepts PO numbers and leg on DHL events', () => {
+    const body = example('in_transit');
+    body.data.order_number = 'PO-2026-000045';
+    body.data.leg = 'hk_to_warehouse';
+    expect(fieldsOf(body)).toEqual([]);
+  });
 });
 
 describe('orderNumbersOf', () => {

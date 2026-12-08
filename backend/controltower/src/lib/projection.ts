@@ -61,6 +61,12 @@ export function applyEvent(current: OrderState | null, event: ValidEvent, orderN
   const type = event.meta.message_type;
   if (FEED_ONLY.includes(type)) return null;
 
+  // Non-customer DHL legs (hk_to_warehouse, warehouse_to_printing) stay in the event feed
+  // so they do not mark the customer order as delivered before printing finishes.
+  if (event.meta.source === 'dhl' && event.data.leg && event.data.leg !== 'print_to_customer') {
+    return null;
+  }
+
   const sentAt = new Date(event.meta.sent_at);
 
   if (current === null) {

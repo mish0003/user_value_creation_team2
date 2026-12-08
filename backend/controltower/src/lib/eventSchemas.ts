@@ -3,6 +3,8 @@ import { z } from 'zod';
 // Formats from contracts.md, section 1
 const orderNumber = z.string().regex(/^ORD-\d{4}-\d{6}$/, 'must look like ORD-2026-000123');
 const poNumber = z.string().regex(/^PO-\d{4}-\d{6}$/, 'must look like PO-2026-000045');
+const shipmentReference = z.union([orderNumber, poNumber]);
+const shipmentLeg = z.enum(['hk_to_warehouse', 'warehouse_to_printing', 'print_to_customer']);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date like 2026-11-30');
 const timestamp = z.string().datetime({ offset: true, message: 'must be an ISO 8601 timestamp like 2026-11-27T14:05:00Z' });
 const positiveInt = z.number().int().positive();
@@ -51,12 +53,13 @@ export const EVENT_DATA_SCHEMAS = {
     expected_repair_at: timestamp,
   }).passthrough(),
   print_repaired: z.object({ affected_order_numbers: z.array(orderNumber).min(1) }).passthrough(),
-  picked_up: z.object({ order_number: orderNumber, shipment_id: shipmentId }).passthrough(),
-  in_transit: z.object({ order_number: orderNumber, shipment_id: shipmentId, eta: timestamp }).passthrough(),
-  delivered: z.object({ order_number: orderNumber, shipment_id: shipmentId, delivered_at: timestamp }).passthrough(),
+  picked_up: z.object({ order_number: shipmentReference, shipment_id: shipmentId, leg: shipmentLeg.optional() }).passthrough(),
+  in_transit: z.object({ order_number: shipmentReference, shipment_id: shipmentId, eta: timestamp, leg: shipmentLeg.optional() }).passthrough(),
+  delivered: z.object({ order_number: shipmentReference, shipment_id: shipmentId, delivered_at: timestamp, leg: shipmentLeg.optional() }).passthrough(),
   delivery_failed: z.object({
-    order_number: orderNumber,
+    order_number: shipmentReference,
     shipment_id: shipmentId,
+    leg: shipmentLeg.optional(),
     reason: z.enum(['incorrect_address', 'customer_not_home']),
     next_attempt_date: date,
   }).passthrough(),

@@ -95,4 +95,14 @@ describe('applyEvent', () => {
     expect(applyEvent(order(), event('low_stock'), ORDER)).toBeNull();
     expect(applyEvent(order(), event('goods_received'), ORDER)).toBeNull();
   });
+
+  it('ignores non-customer DHL legs so customer order status is not changed early', () => {
+    const blanksDelivered = event('delivered');
+    blanksDelivered.data.leg = 'warehouse_to_printing';
+    expect(applyEvent(order({ status: 'sent_to_print' }), blanksDelivered, ORDER)).toBeNull();
+
+    const hkDelivered = event('delivered');
+    hkDelivered.data.leg = 'hk_to_warehouse';
+    expect(applyEvent(order({ status: 'received_reserved' }), hkDelivered, ORDER)).toBeNull();
+  });
 });
