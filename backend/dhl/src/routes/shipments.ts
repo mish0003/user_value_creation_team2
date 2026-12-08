@@ -5,7 +5,7 @@ import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { isValidOrderNumber } from '../lib/orderNumber.js';
 import { sendControlTowerEvent } from '../lib/controlTower.js';
-import { FAILED_DELIVERY_REASONS, type ShipmentSummary } from '../types/index.js';
+import { FAILED_DELIVERY_REASONS, type Address, type ShipmentDetail, type ShipmentSummary } from '../types/index.js';
 
 export const shipmentsRouter = Router();
 
@@ -18,7 +18,9 @@ const shipmentQuerySchema = z.object({
 
 const updateStatusSchema = z
   .object({
-    status: z.enum(['picked_up', 'in_transit', 'delivered', 'failed_delivery']),
+    status: z.enum(['picked_up', 'in_transit', 'delivered', 'failed_delivery', 'unknown']),
+    eta: z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }).optional(),
+    timestamp: z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }).optional(),
     reason: z.enum(FAILED_DELIVERY_REASONS).optional(),
     next_attempt_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
   })
@@ -26,6 +28,10 @@ const updateStatusSchema = z
     message: 'reason is required when status is failed_delivery',
     path: ['reason'],
   });
+
+const updateEtaSchema = z.object({
+  eta: z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }),
+});
 
 function toShipmentSummary(row: {
   shipmentId: string;
@@ -40,6 +46,48 @@ function toShipmentSummary(row: {
     status: row.status,
     eta: row.eta ? row.eta.toISOString() : null,
     updated_at: row.updatedAt.toISOString(),
+  };
+}
+
+function toShipmentDetail(row: {
+  shipmentId: string;
+  orderNumber: string;
+  leg: string;
+  productType: string;
+  size: string;
+  weightKg: number;
+  status: string;
+  pickupAddress: string;
+  deliveryAddress: string;
+  eta: Date | null;
+  deliveredAt: Date | null;
+  capacityDate: string | null;
+  updatedAt: Date;
+  logs: {
+    eventType: string;
+    reason: string | null;
+    nextAttemptDate: string | null;
+    resolved: boolean;
+    createdAt: Date;
+  }[];
+}): ShipmentDetail {
+  return {
+    ...toShipmentSummary(row),
+    leg: row.leg,
+    product_type: row.productType,
+    size: row.size,
+    weight_kg: row.weightKg,
+    pickup_address: JSON.parse(row.pickupAddress) as Address,
+    delivery_address: JSON.parse(row.deliveryAddress) as Address,
+    delivered_at: row.deliveredAt ? row.deliveredAt.toISOString() : null,
+    capacity_date: row.capacityDate,
+    logs: row.logs.map((log) => ({
+      event_type: log.eventType,
+      reason: log.reason,
+      next_attempt_date: log.nextAttemptDate,
+      resolved: log.resolved,
+      created_at: log.createdAt.toISOString(),
+    })),
   };
 }
 
@@ -59,11 +107,31 @@ shipmentsRouter.get('/', asyncHandler(async (req, res) => {
   });
 }));
 
+// GET /api/shipments/:shipmentId - full shipment details and event history (US-LSP-04)
+shipmentsRouter.get('/:shipmentId', asyncHandler(async (req, res) => {
+  const shipment = await shipmentService.getShipmentById(String(req.params.shipmentId));
+
+  if (!shipment) {
+    res.status(404).json({
+      meta: createMeta('error'),
+      error: { code: 'NOT_FOUND', message: 'Shipment not found' },
+    });
+    return;
+  }
+
+  res.json({
+    meta: createMeta('shipment_detail'),
+    data: { shipment: toShipmentDetail(shipment) },
+  });
+}));
+
 // POST /api/shipments/:shipmentId/status - triggered by the DHL UI buttons (T19)
 shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
   const body = updateStatusSchema.parse(req.body);
   const shipment = await shipmentService.updateStatus(String(req.params.shipmentId), {
     status: body.status,
+    eta: body.eta ? new Date(body.eta) : undefined,
+    timestamp: body.timestamp ? new Date(body.timestamp) : undefined,
     reason: body.reason,
     nextAttemptDate: body.next_attempt_date,
   });
@@ -90,6 +158,9 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
     eventType = 'delivery_failed';
     eventData.reason = body.reason;
     eventData.next_attempt_date = body.next_attempt_date || defaultNextAttemptDate();
+  } else if (body.status === 'unknown') {
+    eventType = 'shipment_unknown';
+    eventData.reason = 'package_lost';
   }
 
   const ctResult = await sendControlTowerEvent(eventType, eventData);
@@ -100,6 +171,37 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
       shipment: toShipmentSummary(shipment),
       control_tower_notified: ctResult.sent,
       warning: ctResult.sent ? null : `Status updated, but control tower was not reached: ${ctResult.error}`,
+    },
+  });
+}));
+
+// PATCH /api/shipments/:shipmentId/eta - update expected delivery time (US-LSP-07)
+shipmentsRouter.patch('/:shipmentId/eta', asyncHandler(async (req, res) => {
+  const body = updateEtaSchema.parse(req.body);
+  const newEta = new Date(body.eta);
+  const shipment = await shipmentService.updateEta(String(req.params.shipmentId), newEta);
+
+  if (!shipment) {
+    res.status(404).json({
+      meta: createMeta('error'),
+      error: { code: 'NOT_FOUND', message: 'Shipment not found' },
+    });
+    return;
+  }
+
+  // Push the new ETA to the control tower using the in_transit event format from contracts.md
+  const ctResult = await sendControlTowerEvent('in_transit', {
+    order_number: shipment.orderNumber,
+    shipment_id: shipment.shipmentId,
+    eta: (shipment.eta ?? newEta).toISOString(),
+  });
+
+  res.json({
+    meta: createMeta('shipment_eta_updated'),
+    data: {
+      shipment: toShipmentSummary(shipment),
+      control_tower_notified: ctResult.sent,
+      warning: ctResult.sent ? null : `ETA updated, but control tower was not reached: ${ctResult.error}`,
     },
   });
 }));

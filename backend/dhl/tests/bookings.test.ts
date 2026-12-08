@@ -83,4 +83,26 @@ describe('POST /api/bookings', () => {
     expect(body.error.code).toBe('VALIDATION_ERROR');
     expect(createBooking).not.toHaveBeenCalled();
   });
+
+  it('returns 400 VALIDATION_ERROR when order_number or weight_kg is invalid', async () => {
+    const res = await fetch(`${baseUrl}/api/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        data: {
+          order_number: 'INVALID-123',
+          product_type: 'Mug',
+          size: 'L',
+          weight_kg: -2,
+          pickup_address: validAddress,
+          delivery_address: validAddress,
+        },
+      }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+    expect(createBooking).not.toHaveBeenCalled();
+  });
 });
