@@ -56,7 +56,7 @@
 
 <main>
 	<h1>Hong Kong supplier – purchase orders</h1>
-	<p>Purchase orders from the Gifts-4-U warehouse, newest first. New orders appear by themselves.</p>
+	<p>Purchase orders from the Gifts-4-U warehouse, newest first. New orders appear by themselves. Open a PO number for its lines and shipments.</p>
 
 	{#if outcome}
 		<p class="outcome {outcome.kind}" role="status">{outcome.message}</p>
@@ -85,7 +85,7 @@
 			<tbody>
 				{#each purchaseOrders as purchaseOrder (purchaseOrder.po_number)}
 					<tr>
-						<td>{purchaseOrder.po_number}</td>
+						<td><a href="/purchase-orders/{purchaseOrder.po_number}">{purchaseOrder.po_number}</a></td>
 						<td>{receivedDate(purchaseOrder)}</td>
 						<td>
 							{#each purchaseOrder.lines as line (line.line_number)}
