@@ -75,6 +75,8 @@ When the available stock of a SKU drops below its reorder point, the warehouse s
 ```
 
 - **Once per drop, not after every order:** the warehouse saves a `LOW_STOCK` alert in `warehouse_alerts`. While that alert is open, no new message is sent. When the available stock is back at or above the reorder point (e.g. after a release), the alert is resolved, so the next drop is reported again.
+- **Back again:** when the alert is resolved, the warehouse sends `low_stock_resolved` (`sku`, `available_quantity`, `reorder_point`), so the control tower closes its alert too, also without a goods receipt (a stock correction, a release, a sellable return, a lower reorder point).
+- **Current numbers:** while a SKU stays below, a warehouse action that changes its numbers (stock correction, reorder settings, goods receipt, return) updates the alert and sends `low_stock` again. Web shop orders don't, so they still give one message per drop.
 - **The web shop never waits:** the check runs right after the reservation's answer is sent.
 - **Control tower down:** the alert is still saved, so the drop is recorded and not reported again for every order; the error is logged.
 - The warehouse page shows *Control tower alerted* next to *Below reorder point*.

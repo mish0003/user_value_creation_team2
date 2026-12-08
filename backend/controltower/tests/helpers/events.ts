@@ -39,6 +39,7 @@ export const examples: Record<string, { source: string; data: Record<string, unk
   } },
   // As proposed in the Sprint 1 report; reorder_quantity is optional
   low_stock: { source: 'warehouse', data: { sku: 'SKU03MP', available_quantity: 8, reorder_point: 15 } },
+  low_stock_resolved: { source: 'warehouse', data: { sku: 'SKU03MP', available_quantity: 20, reorder_point: 15 } },
   goods_received: { source: 'warehouse', data: {
     po_number: 'PO-2026-000046', lines: [{ line_number: 1, sku: 'SKU03MP', quantity: 150 }],
     received_at: '2026-12-18T10:30:00Z',

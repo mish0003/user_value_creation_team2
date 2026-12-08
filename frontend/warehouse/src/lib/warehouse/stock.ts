@@ -54,6 +54,7 @@ export type StockCorrectionAnswer = {
 	previous_quantity_on_hand: number;
 	quantity_change: number; // e.g. -22 when 30 became 8
 	low_stock_message_sent: boolean; // true: the control tower got the low-stock message (US-WH-07)
+	low_stock_resolved_sent?: boolean; // true: the stock is back and the control tower closed its low-stock alert
 	warning: string | null; // set when the stock was corrected, but the control tower or the check failed
 };
 
@@ -216,6 +217,9 @@ export function correctionOutcome(answer: StockCorrectionAnswer): StockCorrectio
 			kind: 'success',
 			message: `${summary} Below the reorder point: the low-stock message was sent to the control tower.`,
 		};
+	}
+	if (answer.low_stock_resolved_sent) {
+		return { kind: 'success', message: `${summary} Back at the reorder point: the control tower's low-stock alert is closed.` };
 	}
 	if (stock.below_reorder_point && stock.low_stock_alert_open) {
 		return { kind: 'success', message: `${summary} Still below the reorder point; the control tower was already told.` };

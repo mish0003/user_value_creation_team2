@@ -127,7 +127,7 @@ ordersRouter.post('/:order_number/returns', asyncHandler(async (req, res) => {
   const sellableStockIds = registered.filter((r) => r.condition === 'SELLABLE').map((r) => r.stockId);
   if (sellableStockIds.length > 0) {
     try {
-      await stockAlertService.checkLowStock(sellableStockIds);
+      await stockAlertService.checkLowStock(sellableStockIds, { reportChanges: true });
     } catch (error) {
       console.error('[warehouse] low-stock check after a return failed:', error);
     }

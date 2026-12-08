@@ -297,6 +297,16 @@ const tests = [
       && res.data.alerts.length === 1,
   },
   {
+    // A second correction while still below updates the alert (and sends the new numbers to the control tower)
+    name: 'A second correction while below updates the alert, no second alert', expect: 200,
+    fn: async () => {
+      const res = await request('POST', '/api/stock/corrections', { body: correctionBody('SKU01MW', 3) });
+      return { status: res.status, data: { answer: res.data.data, alerts: await openLowStockAlerts('SKU01MW') } };
+    },
+    check: (res) => res.data.alerts.length === 1
+      && res.data.alerts[0].message === 'Available stock of SKU01MW (3) is below its reorder point (10)',
+  },
+  {
     // US-WH-15: a correction below the stock reserved for orders is refused and changes nothing
     name: 'Stock correction below the reserved stock is refused', expect: 409,
     fn: async () => {

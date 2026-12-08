@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { sendBlanksReady, sendGoodsReceivedEvent, sendLowStockEvent, sendSentToPrintEvent } from '../src/services/partnerClients.js';
+import { sendBlanksReady, sendGoodsReceivedEvent, sendLowStockEvent, sendLowStockResolvedEvent, sendSentToPrintEvent } from '../src/services/partnerClients.js';
 
 // Replace fetch with a fake that answers like a partner service and remembers what we sent
 function fakeFetch(status: number, answer: object | null) {
@@ -107,5 +107,19 @@ describe('sendGoodsReceivedEvent', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
 
     await expect(sendGoodsReceivedEvent(receipt)).rejects.toThrow('fetch failed');
+  });
+});
+
+describe('sendLowStockResolvedEvent', () => {
+  it('sends low_stock_resolved to the control tower with the SKU, available stock and reorder point', async () => {
+    const fetchMock = fakeFetch(202, { data: { event_id: 4 } });
+
+    await sendLowStockResolvedEvent({ sku: 'SKU02LW', available_quantity: 38, reorder_point: 20 });
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3006/api/events');
+    const body = sentBody(fetchMock);
+    expect(body.meta.message_type).toBe('low_stock_resolved');
+    expect(body.meta.source).toBe('warehouse');
+    expect(body.data).toEqual({ sku: 'SKU02LW', available_quantity: 38, reorder_point: 20 });
   });
 });

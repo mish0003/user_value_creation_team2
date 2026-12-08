@@ -63,3 +63,16 @@ export interface GoodsReceivedData {
 export async function sendGoodsReceivedEvent(data: GoodsReceivedData): Promise<void> {
   await postMessage(`${getControlTowerUrl()}/events`, 'goods_received', data);
 }
+
+// The fields of the low_stock_resolved event (proposed for contracts.md, section 6)
+export interface LowStockResolvedData {
+  sku: string;
+  available_quantity: number;
+  reorder_point: number;
+}
+
+// Event "low_stock_resolved" to the control tower: the SKU is back at or above its reorder point without a goods
+// receipt (e.g. a stock correction, a release, a sellable return or a lower reorder point), so its alert closes
+export async function sendLowStockResolvedEvent(data: LowStockResolvedData): Promise<void> {
+  await postMessage(`${getControlTowerUrl()}/events`, 'low_stock_resolved', data);
+}

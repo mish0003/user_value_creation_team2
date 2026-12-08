@@ -113,7 +113,7 @@ describe('POST /api/purchase-orders/:po_number/receipt', () => {
   it('runs the low-stock check for the received SKUs, so a low-stock alert can be resolved', async () => {
     await post('/api/purchase-orders/PO-2026-000046/receipt', receiptBody([{ line_number: 1, sku: 'SKU03MP', quantity: 150 }]));
 
-    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([4]);
+    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([4], { reportChanges: true });
   });
 
   it('still answers 200 when the low-stock check fails', async () => {

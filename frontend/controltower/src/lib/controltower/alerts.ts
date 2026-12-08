@@ -60,6 +60,9 @@ export function formatEventDetails(ev: ControlTowerEvent): string {
   if (ev.meta?.message_type === 'low_stock') {
     parts.push(`${ev.data?.available_quantity} available, reorder point ${ev.data?.reorder_point}`);
   }
+  if (ev.meta?.message_type === 'low_stock_resolved') {
+    parts.push(`back to ${ev.data?.available_quantity} available, reorder point ${ev.data?.reorder_point}`);
+  }
   if (ev.meta?.message_type === 'goods_received' && Array.isArray(ev.data?.lines)) {
     parts.push((ev.data.lines as { sku?: unknown; quantity?: unknown }[]).map((line) => `${line.sku} × ${line.quantity}`).join(', '));
   }

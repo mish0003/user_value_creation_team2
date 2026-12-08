@@ -83,6 +83,13 @@ export const EVENT_DATA_SCHEMAS = {
     reorder_point: z.number().int().nonnegative(),
     reorder_quantity: positiveInt.optional(),
   }).passthrough(),
+  // The warehouse's SKU is back at or above its reorder point without a goods receipt
+  // (a stock correction, a release, a sellable return or a lower reorder point). Closes its low-stock alert.
+  low_stock_resolved: z.object({
+    sku: z.string().min(1),
+    available_quantity: z.number().int().nonnegative(),
+    reorder_point: z.number().int().nonnegative(),
+  }).passthrough(),
   // US-CT-03: the warehouse registered the goods from a Hong Kong purchase order (WH-08).
   // Closes the low-stock alert of every SKU on the receipt.
   goods_received: z.object({
@@ -117,6 +124,7 @@ export const EVENT_SOURCES: Record<EventType, string> = {
   capacity_shortage: 'dhl',
   capacity_shortage_ended: 'dhl',
   low_stock: 'warehouse',
+  low_stock_resolved: 'warehouse',
   goods_received: 'warehouse',
 };
 

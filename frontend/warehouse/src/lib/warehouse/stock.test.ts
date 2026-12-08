@@ -309,6 +309,13 @@ describe('stock correction', () => {
 		});
 	});
 
+	it("says the control tower's alert is closed when the correction brings the stock back", () => {
+		const above = { ...corrected, quantity_on_hand: 30, available_quantity: 30, below_reorder_point: false, low_stock_alert_open: false };
+
+		expect(correctionOutcome(answerFor({ stock: above, quantity_change: 25, low_stock_message_sent: false, low_stock_resolved_sent: true })).message)
+			.toContain("Back at the reorder point: the control tower's low-stock alert is closed.");
+	});
+
 	it('says the control tower was already told when the SKU was below before', () => {
 		const outcome = correctionOutcome(answerFor({ low_stock_message_sent: false }));
 

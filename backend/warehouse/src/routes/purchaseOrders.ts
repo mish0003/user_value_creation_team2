@@ -106,7 +106,7 @@ purchaseOrdersRouter.post('/:po_number/receipt', asyncHandler(async (req, res) =
 
   // The receipt is already saved; a failing check is only logged
   try {
-    await stockAlertService.checkLowStock(result.lines.map((line) => line.stockId));
+    await stockAlertService.checkLowStock(result.lines.map((line) => line.stockId), { reportChanges: true });
   } catch (error) {
     console.error('[warehouse] low-stock check after a goods receipt failed:', error);
   }
