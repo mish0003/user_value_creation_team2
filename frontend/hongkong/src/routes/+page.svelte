@@ -55,6 +55,8 @@
 </svelte:head>
 
 <main>
+	<!-- US-HK-08: the lead time that sets the planned dispatch date of new purchase orders -->
+	<nav><a href="/settings">Lead time setting</a></nav>
 	<h1>Hong Kong supplier – purchase orders</h1>
 	<p>Purchase orders from the Gifts-4-U warehouse, newest first. New orders appear by themselves.</p>
 

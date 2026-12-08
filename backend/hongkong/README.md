@@ -26,6 +26,8 @@ npm run test:api       # smoke test against the running server (npm run dev firs
 | Method | Path | What | Requirement |
 |---|---|---|---|
 | `GET` | `/health` | Health check | – |
+| `GET` | `/api/settings` | The replenishment lead time: `lead_time_days`, `default_lead_time_days` (21), `updated_at` (null while the default is used) | HK-05 (US-HK-08) |
+| `PUT` | `/api/settings` | Change the lead time. Body `{ "lead_time_days": 14 }`, a whole number from 1 to 120 | HK-05 (US-HK-08) |
 | `GET` | `/api/purchase-orders` | All purchase orders with their lines, newest first (for our own page) | HK-03 |
 | `POST` | `/api/purchase-orders` | A new purchase order from the warehouse; answers with the planned dispatch date | HK-01, HK-02 (US-HK-02) |
 | `GET` | `/api/purchase-orders/{po_number}` | Status of one purchase order: `status`, `eta`, `planned_dispatch_date`, `lines` | HK-08 |
@@ -35,6 +37,22 @@ npm run test:api       # smoke test against the running server (npm run dev firs
 Errors use the contract format (`meta` + `error`): `400 VALIDATION_ERROR` for a badly formatted `po_number` or a missing or wrong field, `404 NOT_FOUND` for an unknown one, `409 DUPLICATE` when a purchase order is received or dispatched twice, `409 INVALID_STATUS` when resending for one that is not dispatched, `500 INTERNAL_ERROR` for anything else.
 
 `GET` answers include `dispatch_notice_sent`: `true` when the control tower got the dispatch notice, `false` when it still has to be resent, `null` while the purchase order is not dispatched.
+
+## Lead time setting (US-HK-08)
+
+Requirement HK-05: *"Replenishment lead time is a configurable value (default 3 weeks)."*
+
+The supplier changes the lead time on the page *Lead time setting* (`/settings`, linked above the purchase order list). It is stored in the one row of the `settings` table, which receiving a purchase order already reads (step 3 below). Without a row, the default of 21 days is used.
+
+- Allowed: a whole number of days from 1 to 120. Anything else gives `400 VALIDATION_ERROR` with the field message, e.g. `lead_time_days must be at most 120`.
+- Only purchase orders that arrive **after** the change get the new lead time. Planned dispatch dates that were already sent to the warehouse stay the same.
+
+```json
+{
+  "meta": { "message_id": "…", "message_type": "settings", "source": "hongkong", "sent_at": "2026-12-08T10:00:00.120Z", "version": 1 },
+  "data": { "lead_time_days": 14, "default_lead_time_days": 21, "updated_at": "2026-12-08T10:00:00.000Z" }
+}
+```
 
 ## Receive purchase orders (US-HK-02)
 
