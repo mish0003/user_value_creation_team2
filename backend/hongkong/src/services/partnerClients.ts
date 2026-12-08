@@ -38,3 +38,21 @@ export async function sendPoDispatched(notice: DispatchNotice): Promise<void> {
     throw new Error(`${response.status} ${body?.error?.message ?? response.statusText}`);
   }
 }
+
+// Events "customs_hold" and "customs_released" to the control tower (US-HK-09, US-HK-10, US-CT-05):
+// the control tower marks the orders that wait for the held SKUs "In customs", and clears them on the release.
+// Not in contracts.md v1.1 yet (section 3 leaves "In customs" out); fields are in the Hong Kong README.
+// Throws an Error with a readable message when the control tower cannot be reached or answers with an error.
+export async function sendCustomsEvent(messageType: 'customs_hold' | 'customs_released', data: Record<string, unknown>): Promise<void> {
+  const response = await fetch(`${getControlTowerUrl()}/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ meta: createMeta(messageType), data }),
+    signal: AbortSignal.timeout(PARTNER_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+    throw new Error(`${response.status} ${body?.error?.message ?? response.statusText}`);
+  }
+}

@@ -31,8 +31,10 @@ npm run test:api       # smoke test against the running server (npm run dev firs
 | `GET` | `/api/purchase-orders/{po_number}` | Status of one purchase order: `status`, `eta`, `planned_dispatch_date`, `lines`, plus `shipments[]` for our detail page (`asn_number`, `status` `in_transit`/`in_customs`, `dispatched_at`, `eta`, `dispatch_notice_sent`, `customs_location`, `customs_release_date`, `lines`) | HK-08, US-HK-04 |
 | `POST` | `/api/purchase-orders/{po_number}/dispatch` | The *Dispatch* button: ships every line in full and sends `po_dispatched` to the control tower | HK-03 |
 | `POST` | `/api/purchase-orders/{po_number}/dispatch-notice` | The *Resend* button: sends `po_dispatched` again when the control tower was down | HK-03 |
+| `POST` | `/api/purchase-orders/{po_number}/customs-hold` | The *Place on customs hold* button: holds the shipment at `customs_location` until `expected_release_date` and sends `customs_hold` to the control tower | HK-04 (US-HK-09) |
+| `POST` | `/api/purchase-orders/{po_number}/customs-release` | The *Release from customs* button: puts the shipment back in transit and sends `customs_released` to the control tower | HK-04 (US-HK-10) |
 
-Errors use the contract format (`meta` + `error`): `400 VALIDATION_ERROR` for a badly formatted `po_number` or a missing or wrong field, `404 NOT_FOUND` for an unknown one, `409 DUPLICATE` when a purchase order is received or dispatched twice, `409 INVALID_STATUS` when resending for one that is not dispatched, `500 INTERNAL_ERROR` for anything else.
+Errors use the contract format (`meta` + `error`): `400 VALIDATION_ERROR` for a badly formatted `po_number` or a missing or wrong field, `404 NOT_FOUND` for an unknown one, `409 DUPLICATE` when a purchase order is received or dispatched twice, `409 INVALID_STATUS` when resending for one that is not dispatched, or for a customs hold or release that does not fit the shipment (not dispatched yet, already held, not held), `500 INTERNAL_ERROR` for anything else.
 
 `GET` answers include `dispatch_notice_sent`: `true` when the control tower got the dispatch notice, `false` when it still has to be resent, `null` while the purchase order is not dispatched.
 
@@ -100,4 +102,59 @@ Environment variables for dispatching (see `.env.example`):
 ```env
 CONTROLTOWER_URL=http://localhost:3006/api   # in Docker Compose: http://controltower:3006/api
 TRANSIT_DAYS=15
+```
+
+## Customs hold and release (US-HK-09, US-HK-10)
+
+Requirement HK-04: *"A customs hold can be emulated with location and expected release date, and is pushed to the control tower."* Use cases *Report customs hold* and *Release customs hold*.
+
+On the detail page of a dispatched purchase order (`/purchase-orders/PO-2026-000044`):
+
+1. **Place on customs hold** (shipment `in_transit`): the supplier enters the customs location (1–100 characters) and the expected release date (today or later, in UTC). The shipment becomes `in_customs` and stores both fields.
+2. **Release from customs** (shipment `in_customs`): the shipment goes back to `in_transit`, and the location and release date are cleared, because they only belong to an active hold (ERD legend).
+
+The prototype ships a purchase order in one shipment (full dispatch), so both act on its newest shipment. A purchase order that is not dispatched yet, a hold on a shipment that is already held, or a release of one that is not held gives `409 INVALID_STATUS`. A missing location or a wrong or past date gives `400 VALIDATION_ERROR`.
+
+Like a print breakdown, the change is **saved first** and then sent to the control tower (`POST {CONTROLTOWER_URL}/events`), which marks the orders that wait for these SKUs *In customs* (US-CT-05, see the control tower README). If the control tower cannot be reached, the change stays saved and the page shows a warning. There is no Resend for customs messages.
+
+Request for a hold:
+
+```json
+{ "customs_location": "Port of Rotterdam", "expected_release_date": "2026-12-12" }
+```
+
+Both buttons answer `200` with the purchase order as `GET /api/purchase-orders/{po_number}` returns it, plus whether the control tower was told:
+
+```json
+{
+  "meta": { "message_id": "…", "message_type": "customs_result", "source": "hongkong", "sent_at": "2026-12-08T10:00:00.120Z", "version": 1 },
+  "data": {
+    "purchase_order": { "po_number": "PO-2026-000044", "status": "dispatched", "shipments": [{ "asn_number": "ASN-000044", "status": "in_customs", "customs_location": "Port of Rotterdam", "customs_release_date": "2026-12-12", "…": "…" }], "…": "…" },
+    "control_tower_notified": true,
+    "warning": null
+  }
+}
+```
+
+Messages to the control tower (not in contracts.md v1.1 yet):
+
+```json
+{
+  "meta": { "message_id": "…", "message_type": "customs_hold", "source": "hongkong", "sent_at": "2026-12-08T10:00:00.100Z", "version": 1 },
+  "data": {
+    "po_number": "PO-2026-000044",
+    "asn_number": "ASN-000044",
+    "lines": [{ "line_number": 1, "sku": "SKU02LW", "quantity": 300 }],
+    "customs_location": "Port of Rotterdam",
+    "expected_release_date": "2026-12-12",
+    "held_at": "2026-12-08T10:00:00.000Z"
+  }
+}
+```
+
+```json
+{
+  "meta": { "message_id": "…", "message_type": "customs_released", "source": "hongkong", "sent_at": "2026-12-10T09:00:00.100Z", "version": 1 },
+  "data": { "po_number": "PO-2026-000044", "asn_number": "ASN-000044", "lines": [{ "line_number": 1, "sku": "SKU02LW", "quantity": 300 }], "released_at": "2026-12-10T09:00:00.000Z" }
+}
 ```

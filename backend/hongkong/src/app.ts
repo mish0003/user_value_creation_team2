@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { purchaseOrdersRouter } from './routes/purchaseOrders.js';
+import { customsRouter } from './routes/customs.js';
 import { errorHandler } from './middleware/errorHandling.js';
 import { requestLogger } from './middleware/requestLogger.js';
 
@@ -18,5 +19,6 @@ app.get('/health', (_req, res) => {
 });
 
 app.use('/api/purchase-orders', purchaseOrdersRouter);
+app.use('/api/purchase-orders', customsRouter); // demo customs hold and release (US-HK-09, US-HK-10)
 
 app.use(errorHandler);
