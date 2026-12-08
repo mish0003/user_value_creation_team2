@@ -17,6 +17,7 @@
 
   import TaskList from '#lib/controltower/TaskList.svelte';
   import { comparePriority } from '#lib/controltower/priority.ts';
+  import { ALL_PARTNERS, filterEventsByPartner, partnerLabel, partnerOptions } from '#lib/controltower/feedFilter.ts';
 
   let checkedAt = $state(new Date());
   let orders = $state<OrderOverview[]>([]);
@@ -28,6 +29,9 @@
   let alerts = $derived([...buildOrderAlerts(orders, events, checkedAt), ...buildTimingAlerts(orders, events, checkedAt)]);
   // US-CT-03: low-stock alerts per SKU, from the warehouse's low_stock and goods_received events
   let stockAlerts = $derived(buildStockAlerts(events));
+  // US-CT-07: the activity log shows the messages of one partner, or of all partners
+  let feedPartner = $state(ALL_PARTNERS);
+  let shownEvents = $derived(filterEventsByPartner(events, feedPartner));
 
   let sortedAlerts = $derived([
     ...stockAlerts.map(a => ({...a,reference:a.sku,customer_type:null})),
@@ -114,15 +118,26 @@
   {#if events.length === 0}
     <p>No events received yet.</p>
   {:else}
+    <label class="feed-filter">
+      Partner
+      <select bind:value={feedPartner}>
+        {#each partnerOptions(events) as option (option.value)}
+          <option value={option.value}>{option.label}</option>
+        {/each}
+      </select>
+    </label>
+    {#if shownEvents.length === 0}
+      <p>No messages from {partnerLabel(feedPartner)} yet.</p>
+    {:else}
     <div class="table-scroll">
       <table>
-        <caption>Incoming events from all partners (newest first)</caption>
+        <caption>Incoming events from {feedPartner === ALL_PARTNERS ? 'all partners' : partnerLabel(feedPartner)} (newest first)</caption>
         <thead><tr><th>Time</th><th>Source</th><th>Event</th><th>Order / PO</th><th>Details</th></tr></thead>
         <tbody>
-          {#each events as ev, i (ev.meta.message_id ?? i)}
+          {#each shownEvents as ev, i (ev.meta.message_id ?? i)}
             <tr>
               <td><time datetime={ev.meta.sent_at}>{ev.meta.sent_at}</time></td>
-              <td>{ev.meta.source}</td>
+              <td>{partnerLabel(ev.meta.source)}</td>
               <td>{label(ev.meta.message_type)}</td>
               <td>
                 <!-- US-CT-33: a message about an order links to that order; other messages show their own reference -->
@@ -138,6 +153,7 @@
         </tbody>
       </table>
     </div>
+    {/if}
   {/if}
 </section>
 
@@ -145,6 +161,9 @@
   header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
   button { padding: 0.5rem 0.75rem; font: inherit; cursor: pointer; }
   button:disabled { cursor: wait; }
+  /* US-CT-07: partner filter above the activity log */
+  .feed-filter { display: inline-flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+  .feed-filter select { padding: 0.25rem 0.5rem; font: inherit; }
   .alerts-box {
     margin: 1rem 0;
     padding: 0.75rem 1rem;
