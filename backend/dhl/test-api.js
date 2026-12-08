@@ -1,58 +1,71 @@
-#!/usr/bin/env node
+const BASE_URL = process.env.DHL_URL || 'http://localhost:3005';
 
-/**
- * CAR-SERVICE API SMOKE TEST
- *
- * Run the server first: npm run dev
- * Then run: npm run test:api
- *
- * Targets http://localhost:$PORT (default 4000), or BASE_URL if set.
- */
+const sampleAddress = {
+  recipient_name: 'Test Receiver',
+  street: 'Havenweg',
+  house_number: '5',
+  postal_code: '4381 AA',
+  city: 'Vlissingen',
+  country: 'NL',
+};
 
-import 'dotenv/config';
+async function runSmokeTest() {
+  console.log(`Testing DHL service at ${BASE_URL}...`);
 
-const BASE = process.env.BASE_URL || `http://localhost:${process.env.PORT || 4000}`;
+  const health = await fetch(`${BASE_URL}/health`);
+  if (!health.ok) throw new Error(`Health check failed: ${health.status}`);
+  console.log('1. Health check OK');
 
-async function request(method, path, { body } = {}) {
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  return { status: res.status, data: text ? JSON.parse(text) : null };
-}
+  const list = await fetch(`${BASE_URL}/api/shipments`);
+  const listBody = await list.json();
+  if (!list.ok) throw new Error(`GET /api/shipments failed: ${list.status}`);
+  console.log(`2. Listed ${listBody.data.shipments.length} shipments`);
 
-const tests = [
-  { name: 'Health check', expect: 200, fn: () => request('GET', '/health') },
-  {
-    name: 'List cars', expect: 200,
-    fn: () => request('GET', '/cars'),
-    check: (res) => Array.isArray(res.data?.data) && res.data.meta?.count === res.data.data.length,
-  },
-];
+  const legs = [
+    { order_number: 'PO-2026-000099', leg: 'hk_to_warehouse' },
+    { order_number: 'ORD-2026-000999', leg: 'warehouse_to_printing' },
+    { order_number: 'ORD-2026-000999', leg: 'print_to_customer' },
+  ];
 
-async function runTests() {
-  console.log('\nCAR-SERVICE API SMOKE TEST\n');
-  console.log(`Target: ${BASE}\n`);
-
-  let failed = 0;
-  for (const test of tests) {
-    try {
-      const result = await test.fn();
-      const ok = result.status === test.expect && (test.check?.(result) ?? true);
-      if (!ok) failed++;
-      console.log(`${ok ? 'OK  ' : 'FAIL'} ${test.name} (got ${result.status}, expected ${test.expect})`);
-      if (!ok) console.log(`     ${JSON.stringify(result.data)}`);
-    } catch (error) {
-      console.log(`\nConnection error: ${error.cause?.code || error.message}`);
-      console.log(`Make sure the server is running at ${BASE} (npm run dev)\n`);
-      process.exit(1);
+  for (const item of legs) {
+    const createRes = await fetch(`${BASE_URL}/api/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        data: {
+          order_number: item.order_number,
+          leg: item.leg,
+          product_type: 'Mug',
+          size: 'L',
+          weight_kg: 1.0,
+          pickup_address: sampleAddress,
+          delivery_address: sampleAddress,
+        },
+      }),
+    });
+    const created = await createRes.json();
+    if (createRes.status !== 201) {
+      throw new Error(`Booking failed for ${item.leg}: ${JSON.stringify(created)}`);
     }
+    const shipmentId = created.data.shipment_id;
+
+    for (const status of ['picked_up', 'in_transit', 'delivered']) {
+      const updateRes = await fetch(`${BASE_URL}/api/shipments/${shipmentId}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      if (!updateRes.ok) {
+        throw new Error(`Status ${status} failed for ${shipmentId}: ${updateRes.status}`);
+      }
+    }
+    console.log(`3. Leg ${item.leg} (${shipmentId}) booked and moved through picked_up -> in_transit -> delivered`);
   }
 
-  console.log(`\n${tests.length - failed}/${tests.length} passed\n`);
-  process.exit(failed ? 1 : 0);
+  console.log('DHL smoke test passed.');
 }
 
-runTests();
+runSmokeTest().catch((err) => {
+  console.error('DHL smoke test failed:', err);
+  process.exit(1);
+});
