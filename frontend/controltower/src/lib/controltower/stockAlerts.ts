@@ -1,3 +1,5 @@
+// US-HK-11: a replenishment shipped short by Hong Kong
+import { withShortShipment } from './shortShipments';
 import type { ControlTowerEvent } from './alerts';
 import type { Urgency } from './orderAlerts';
 
@@ -63,7 +65,7 @@ export function buildStockAlerts(events: ControlTowerEvent[]): StockAlert[] {
 
     alerts.push({
       sku,
-      issue: `Low stock: ${numberOr(available, 'unknown')} available, reorder point ${numberOr(lowStock.data.reorder_point, 'unknown')}`,
+      issue: withShortShipment(`Low stock: ${numberOr(available, 'unknown')} available, reorder point ${numberOr(lowStock.data.reorder_point, 'unknown')}`, incoming, sku),
       // Nothing left to sell is more urgent than stock that is only below the reorder point
       urgency: available === 0 ? 'High' : 'Medium',
       responsible_party: 'Warehouse',

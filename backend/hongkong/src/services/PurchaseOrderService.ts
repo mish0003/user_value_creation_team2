@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { calculateEta, formatAsnNumber, getTransitDays } from '../lib/dispatch.js';
+import { resolveDispatchQuantities, type DispatchQuantity } from '../lib/partialDispatch.js';
 import { calculatePlannedDispatchDate, DEFAULT_LEAD_TIME_DAYS } from '../lib/purchaseOrders.js';
 import { sendPoDispatched } from './partnerClients.js';
 
@@ -96,7 +97,8 @@ export class PurchaseOrderService {
   // The Dispatch button (HK-03, T20). In one transaction: one shipment with every line in full,
   // ETA = today + transit days, and the purchase order becomes dispatched.
   // Then the dispatch notice goes to the control tower. If that fails, the dispatch stays and the page offers Resend.
-  async dispatch(poNumber: string, now = new Date()): Promise<DispatchResult> {
+  // US-HK-11: with quantities, a line may ship fewer units than ordered (demo "dispatch fewer units").
+  async dispatch(poNumber: string, now = new Date(), quantities?: DispatchQuantity[]): Promise<DispatchResult> {
     await prisma.$transaction(async (tx) => {
       const purchaseOrder = await tx.purchaseOrder.findUnique({ where: { poNumber }, include: { lines: true } });
       if (!purchaseOrder) {
@@ -105,6 +107,7 @@ export class PurchaseOrderService {
       if (purchaseOrder.status === 'dispatched') {
         throw new AppError(409, 'DUPLICATE', `Purchase order ${poNumber} was already dispatched`);
       }
+      const shipped = resolveDispatchQuantities(purchaseOrder.lines, quantities);
 
       await tx.shipment.create({
         data: {
@@ -113,8 +116,8 @@ export class PurchaseOrderService {
           eta: calculateEta(now, getTransitDays()),
           dispatchedAt: now,
           poDispatchedMessageId: randomUUID(),
-          // Full dispatch only: every line is shipped with its ordered quantity
-          lines: { create: purchaseOrder.lines.map((line) => ({ purchaseOrderLineId: line.id, quantity: line.quantity })) },
+          // Every line in full, unless the supplier entered fewer units (US-HK-11)
+          lines: { create: purchaseOrder.lines.map((line) => ({ purchaseOrderLineId: line.id, quantity: shipped.get(line.id)! })) },
         },
       });
       await tx.purchaseOrder.update({ where: { id: purchaseOrder.id }, data: { status: 'dispatched' } });
@@ -150,6 +153,8 @@ export class PurchaseOrderService {
           line_number: line.purchaseOrderLine.lineNumber,
           sku: line.purchaseOrderLine.sku,
           quantity: line.quantity,
+          // US-HK-11: only a line shipped short carries ordered_quantity, so the control tower sees what is missing
+          ...(line.quantity < line.purchaseOrderLine.quantity ? { ordered_quantity: line.purchaseOrderLine.quantity } : {}),
         })),
       });
     } catch (error) {
