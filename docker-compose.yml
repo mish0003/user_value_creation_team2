@@ -17,7 +17,7 @@ services:
   warehouse:
     <<: *partner
     build: ./backend/warehouse
-    environment: { <<: *partner-env, PORT: 3002, PRINTING_URL: http://printing:3004/api, CONTROLTOWER_URL: http://controltower:3006/api }
+    environment: { <<: *partner-env, PORT: 3002, CONTROLTOWER_URL: http://controltower:3006/api, DHL_URL: http://dhl:3005/api }
     volumes: [warehouse-data:/data]
     ports: ["3002:3002"]
 

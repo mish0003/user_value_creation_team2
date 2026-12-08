@@ -30,9 +30,9 @@ ordersRouter.post('/:order_number/sent-to-print', asyncHandler(async (req, res) 
 
   const result = await reservationService.sendOrderToPrint(orderNumber, body?.data?.operator_id ?? null);
 
-  // Only filled when printing or the control tower could not be reached; the blanks stay picked
+  // Only filled when DHL or the control tower could not be reached; the blanks stay picked
   const problems = [
-    result.printingNotified ? null : `printing was not told (${result.printingError})`,
+    result.dhlBooked ? null : `DHL was not booked to bring them to printing (${result.dhlError})`,
     result.controlTowerNotified ? null : `the control tower was not told (${result.controlTowerError})`,
   ].filter(Boolean);
 
@@ -41,7 +41,8 @@ ordersRouter.post('/:order_number/sent-to-print', asyncHandler(async (req, res) 
     data: {
       order_number: orderNumber,
       reservations: result.reservations.map(toReservationSummary),
-      printing_notified: result.printingNotified,
+      dhl_booked: result.dhlBooked,
+      dhl_shipment_id: result.dhlShipmentId ?? null,
       control_tower_notified: result.controlTowerNotified,
       warning: problems.length === 0 ? null : `Blanks picked, but ${problems.join(' and ')}`,
     },

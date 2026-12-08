@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Fake database and fake partners, so the test needs no SQLite, no printing and no control tower.
 // $transaction runs the callback with the same fake "tx", like Prisma does with the real database.
 // vi.hoisted makes the fakes exist before vi.mock runs.
-const { tx, sendBlanksReady, sendSentToPrintEvent } = vi.hoisted(() => ({
+const { tx, sendBlanksShipmentBooking, sendSentToPrintEvent } = vi.hoisted(() => ({
   tx: {
     reservation: {
       findFirst: vi.fn(),
@@ -16,20 +16,20 @@ const { tx, sendBlanksReady, sendSentToPrintEvent } = vi.hoisted(() => ({
     inventory: { findMany: vi.fn(), update: vi.fn() },
     stockMovement: { create: vi.fn() },
   },
-  sendBlanksReady: vi.fn(),
+  sendBlanksShipmentBooking: vi.fn(),
   sendSentToPrintEvent: vi.fn(),
 }));
 vi.mock('../src/lib/prisma.js', () => ({
   prisma: { ...tx, $transaction: vi.fn(async (callback: (t: typeof tx) => unknown) => callback(tx)) },
 }));
-vi.mock('../src/services/partnerClients.js', () => ({ sendBlanksReady, sendSentToPrintEvent }));
+vi.mock('../src/services/partnerClients.js', () => ({ sendBlanksShipmentBooking, sendSentToPrintEvent }));
 
 import { ReservationService } from '../src/services/ReservationService.js';
 
 const service = new ReservationService();
 
 // Mugs: 40 on hand, 34 reserved -> 6 available. Stuffed animals: 25 available.
-const mug = { id: 3, sku: 'SKU02LW', quantityOnHand: 40, quantityReserved: 34, onProductList: true };
+const mug = { id: 3, sku: 'SKU02LW', productName: 'Mug', size: 'L', weightGrams: 450, quantityOnHand: 40, quantityReserved: 34, onProductList: true };
 const animal = { id: 2, sku: 'SKU01MW', quantityOnHand: 25, quantityReserved: 0, onProductList: true };
 
 beforeEach(() => {
@@ -42,7 +42,7 @@ beforeEach(() => {
     ...data,
     stock: { sku: data.stockId === mug.id ? 'SKU02LW' : 'SKU01MW' },
   }));
-  sendBlanksReady.mockResolvedValue(undefined);
+  sendBlanksShipmentBooking.mockResolvedValue('SHP-000312');
   sendSentToPrintEvent.mockResolvedValue(undefined);
 });
 
@@ -148,7 +148,7 @@ describe('releaseReservation', () => {
 describe('sendOrderToPrint', () => {
   const reservedLine = { id: 1, stockId: mug.id, quantity: 2, status: 'reserved' };
 
-  it('picks the reserved lines, writes a SHIPMENT movement and tells printing and the control tower', async () => {
+  it('picks the reserved lines, writes a SHIPMENT movement, books DHL and tells the control tower', async () => {
     tx.reservation.findMany
       .mockResolvedValueOnce([reservedLine]) // the lines of the order
       .mockResolvedValueOnce([{ ...reservedLine, status: 'picked' }]); // the lines after picking
@@ -164,24 +164,45 @@ describe('sendOrderToPrint', () => {
     expect(tx.stockMovement.create).toHaveBeenCalledWith({
       data: { stockId: mug.id, movementType: 'SHIPMENT', quantityChange: -2, orderNumber: 'ORD-2026-000101', operatorId: 'Jan de Vries' },
     });
-    expect(sendBlanksReady).toHaveBeenCalledWith('ORD-2026-000101');
+    // One DHL booking for the order's blanks, from the warehouse to printing; DHL tells printing when they arrive
+    expect(sendBlanksShipmentBooking).toHaveBeenCalledWith({
+      order_number: 'ORD-2026-000101',
+      leg: 'warehouse_to_printing',
+      product_type: 'Mug',
+      size: 'L',
+      weight_kg: 0.9, // 2 mugs of 450 g; no addresses: DHL knows them for this leg
+    });
     expect(sendSentToPrintEvent).toHaveBeenCalledWith('ORD-2026-000101');
-    expect(result).toMatchObject({ printingNotified: true, controlTowerNotified: true });
+    expect(result).toMatchObject({ dhlBooked: true, dhlShipmentId: 'SHP-000312', controlTowerNotified: true });
   });
 
   // The blanks are physically picked, so the change stays even when a partner is down
   it('keeps the blanks picked and reports a partner that cannot be reached', async () => {
     tx.reservation.findMany.mockResolvedValueOnce([reservedLine]).mockResolvedValueOnce([]);
-    sendBlanksReady.mockRejectedValue(new Error('404 Not Found'));
+    sendBlanksShipmentBooking.mockRejectedValue(new Error('400 weight_kg is required'));
 
     const result = await service.sendOrderToPrint('ORD-2026-000101', null);
 
     expect(tx.stockMovement.create).toHaveBeenCalled();
     expect(sendSentToPrintEvent).toHaveBeenCalled(); // the control tower is still told
     expect(result).toMatchObject({
-      printingNotified: false,
-      printingError: '404 Not Found',
+      dhlBooked: false,
+      dhlError: '400 weight_kg is required',
       controlTowerNotified: true,
+    });
+  });
+
+  // DHL refuses a booking without a weight, so an unknown weight is reported instead of guessed
+  it('does not book DHL when a product has no weight, and says why', async () => {
+    tx.reservation.findMany.mockResolvedValueOnce([reservedLine]).mockResolvedValueOnce([]);
+    tx.inventory.findMany.mockResolvedValue([{ ...mug, weightGrams: 0 }]);
+
+    const result = await service.sendOrderToPrint('ORD-2026-000101', null);
+
+    expect(sendBlanksShipmentBooking).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      dhlBooked: false,
+      dhlError: 'the weight of a product in this order is not set, so DHL was not booked',
     });
   });
 
@@ -189,7 +210,7 @@ describe('sendOrderToPrint', () => {
     tx.reservation.findMany.mockResolvedValueOnce([{ ...reservedLine, status: 'picked' }]);
 
     await expect(service.sendOrderToPrint('ORD-2026-000102', null)).rejects.toMatchObject({ status: 409, code: 'DUPLICATE' });
-    expect(sendBlanksReady).not.toHaveBeenCalled();
+    expect(sendBlanksShipmentBooking).not.toHaveBeenCalled();
   });
 
   it('returns 404 NOT_FOUND for an order without reservations', async () => {

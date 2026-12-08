@@ -144,14 +144,17 @@ describe('sendToPrint', () => {
 	}
 
 	it('posts the pick with the operator name and reports success when both partners were told', async () => {
-		const fetchMock = answer(200, { data: { warning: null } });
+		const fetchMock = answer(200, { data: { warning: null, dhl_booked: true, dhl_shipment_id: 'SHP-000312' } });
 
 		const outcome = await sendToPrint('ORD-2026-000101', '  Jan de Vries ');
 
 		expect(fetchMock.mock.calls[0][0]).toMatch(/\/warehouse\/api\/orders\/ORD-2026-000101\/sent-to-print$/);
 		expect(fetchMock.mock.calls[0][1].method).toBe('POST');
 		expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ data: { operator_id: 'Jan de Vries' } });
-		expect(outcome.kind).toBe('success');
+		expect(outcome).toEqual({
+			kind: 'success',
+			message: 'Order ORD-2026-000101 sent to print: DHL is booked to bring the blanks to printing (SHP-000312), and the control tower is told.'
+		});
 	});
 
 	it('sends no operator name when the name field is empty', async () => {

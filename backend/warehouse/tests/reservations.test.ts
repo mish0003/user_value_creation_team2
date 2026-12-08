@@ -531,10 +531,11 @@ describe('DELETE /api/reservations/:reservation_ref', () => {
 });
 
 describe('POST /api/orders/:order_number/sent-to-print', () => {
-  it('returns the picked lines and no warning when both partners were told', async () => {
+  it('returns the picked lines, the DHL shipment and no warning when both partners were told', async () => {
     reservationService.sendOrderToPrint.mockResolvedValue({
       reservations: [{ ...reservation, status: 'picked' }],
-      printingNotified: true,
+      dhlBooked: true,
+      dhlShipmentId: 'SHP-000312',
       controlTowerNotified: true,
     });
 
@@ -544,22 +545,22 @@ describe('POST /api/orders/:order_number/sent-to-print', () => {
     expect(response.status).toBe(200);
     expect(reservationService.sendOrderToPrint).toHaveBeenCalledWith('ORD-2026-000101', 'Jan de Vries');
     expect(body.data.reservations[0].status).toBe('picked');
-    expect(body.data).toMatchObject({ printing_notified: true, control_tower_notified: true, warning: null });
+    expect(body.data).toMatchObject({ dhl_booked: true, dhl_shipment_id: 'SHP-000312', control_tower_notified: true, warning: null });
   });
 
   it('returns a warning when a partner could not be reached', async () => {
     reservationService.sendOrderToPrint.mockResolvedValue({
       reservations: [],
-      printingNotified: false,
-      printingError: '404 Not Found',
+      dhlBooked: false,
+      dhlError: 'fetch failed',
       controlTowerNotified: true,
     });
 
     const body = await (await post('/api/orders/ORD-2026-000101/sent-to-print')).json();
 
     expect(reservationService.sendOrderToPrint).toHaveBeenCalledWith('ORD-2026-000101', null);
-    expect(body.data.printing_notified).toBe(false);
-    expect(body.data.warning).toBe('Blanks picked, but printing was not told (404 Not Found)');
+    expect(body.data).toMatchObject({ dhl_booked: false, dhl_shipment_id: null });
+    expect(body.data.warning).toBe('Blanks picked, but DHL was not booked to bring them to printing (fetch failed)');
   });
 
   it('returns 400 VALIDATION_ERROR for a wrong order number', async () => {

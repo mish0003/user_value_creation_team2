@@ -7,7 +7,7 @@ Built with Node.js 24, Express, Prisma 7, TypeScript and SQLite. Ports, paths an
 ## Quick start
 
 ```bash
-# Create your local environment file (port 3002, SQLite in ./data, URLs of printing and the control tower)
+# Create your local environment file (port 3002, SQLite in ./data, URLs of the control tower and DHL)
 cp .env.example .env
 
 # Install the packages; this also generates the Prisma client
@@ -49,6 +49,7 @@ All paths start with `/api`. Requests and answers use the `meta` / `data` format
 | PUT | `/api/stock/{sku}/reorder-settings` | New reorder point and reorder quantity from the control tower (US-WH-16, US-CT-04); supervisor only |
 | POST | `/api/stock/corrections` | Stock correction for the demo (US-WH-15): set the stock on hand of one SKU |
 | GET | `/api/purchase-orders?open=true` | Purchase orders to Hong Kong with their lines; `open=true` leaves out the received ones (US-WH-09) |
+| POST | `/api/purchase-orders/{po_number}/arrived` | Called by DHL when it delivered a Hong Kong shipment at the warehouse; the purchase order becomes `ARRIVED` |
 | POST | `/api/purchase-orders/{po_number}/receipt` | Goods receipt from Hong Kong (WH-08, US-WH-09) |
 | GET | `/api/orders/{order_number}/returns` | The order's lines: shipped, already returned and how many can still come back (US-WH-11) |
 | POST | `/api/orders/{order_number}/returns` | Register returned products as sellable or written off (WH-11, US-WH-11) |
@@ -147,6 +148,7 @@ When a shipment from Hong Kong arrives, the *Goods receipt* form on the warehous
 - **Every line of the purchase order** needs a received quantity, for the SKU on that line; `0` when nothing of it arrived (that line is left out of `goods_received`). At least one line must be 1 or more.
 - **More or less than ordered** is still booked, and saves a `QUANTITY_MISMATCH` alert (warehouse ERD).
 - **Once:** the purchase order becomes `RECEIVED`; receiving it again gives `409 DUPLICATE`.
+- **Arrived:** when DHL delivers a Hong Kong shipment at the warehouse (leg `hk_to_warehouse`), DHL calls `POST /api/purchase-orders/{po_number}/arrived` (body optional, e.g. `{ "data": { "shipment_id": "SHP-000301" } }`). The purchase order becomes `ARRIVED` and the form marks it *(arrived)*. Calling it twice changes nothing; a received purchase order gives `409 INVALID_STATUS`. Every open purchase order still shows in the form, so the demo also works before Hong Kong books DHL.
 - The low-stock check from US-WH-07 runs afterwards, so a SKU that is back above its reorder point loses its low-stock alert.
 
 ### Reserve stock
@@ -186,17 +188,33 @@ Rules (use case specification *Check & reserve stock for order*):
 `POST /api/orders/ORD-2026-000101/sent-to-print`, with an optional body `{ "data": { "operator_id": "Jan de Vries" } }`:
 
 1. In one transaction, every `reserved` line of the order becomes `picked`. A `SHIPMENT` stock movement is written, and `quantity_on_hand` and `quantity_reserved` go down by the same amount.
-2. Then printing gets `blanks_ready` (`POST /api/print-jobs/blanks-ready`, contracts.md 5.2) and the control tower gets the `sent_to_print` event (`POST /api/events`).
+2. Then DHL gets **one booking for the order's blanks** (`POST /api/bookings`, contracts.md 5.3) with `leg: "warehouse_to_printing"`, and the control tower gets the `sent_to_print` event (`POST /api/events`). When DHL marks that parcel *Delivered*, **DHL tells printing** the blanks are ready (`blanks_ready`); the warehouse no longer calls printing itself.
 
-When printing or the control tower cannot be reached, the blanks **stay picked**, and the answer has a warning (the same as the DHL and printing buttons):
+```json
+"meta": { "message_type": "create_booking", "source": "warehouse", "…": "…" },
+"data": {
+  "order_number": "ORD-2026-000101",
+  "leg": "warehouse_to_printing",
+  "product_type": "Mug",
+  "size": "L",
+  "weight_kg": 0.9
+}
+```
+
+- `product_type` and `size` name every product and size of the order once (e.g. `Mug, Stuffed animal` and `L, S`).
+- `weight_kg` = quantity × the weight of one blank (`inventory.weight_grams`), added up. A product without a weight is reported instead of guessed: DHL is then not booked and the answer says why.
+- No addresses: DHL has the warehouse and print service addresses for the `warehouse_to_printing` leg predefined.
+
+When DHL or the control tower cannot be reached, the blanks **stay picked**, and the answer has a warning:
 
 ```json
 "data": {
   "order_number": "ORD-2026-000101",
   "reservations": [ { "line_number": 1, "status": "picked", "…": "…" } ],
-  "printing_notified": false,
+  "dhl_booked": false,
+  "dhl_shipment_id": null,
   "control_tower_notified": true,
-  "warning": "Blanks picked, but printing was not told (404 Not Found)"
+  "warning": "Blanks picked, but DHL was not booked to bring them to printing (fetch failed)"
 }
 ```
 
@@ -220,7 +238,7 @@ Six tables from the warehouse ERD, plus `warehouse_returns` (`products/ERD/entit
 
 | Table | Holds |
 | --- | --- |
-| `inventory` | One row per SKU: price, `on_product_list`, stock per location (`quantity_on_hand` in Middelburg, `quantity_in_transit`, `quantity_hong_kong`), `quantity_reserved`, `reorder_point`, `reorder_quantity` |
+| `inventory` | One row per SKU: price, `weight_grams` (one blank, for the DHL booking), `on_product_list`, stock per location (`quantity_on_hand` in Middelburg, `quantity_in_transit`, `quantity_hong_kong`), `quantity_reserved`, `reorder_point`, `reorder_quantity` |
 | `reservations` | One row per reserved order line: `reservation_ref` (unique), `order_number` + `line_number` (unique together), `stock_id`, `quantity`, `status` (`reserved`, `picked`, `released`) |
 | `warehouse_alerts` | Problems the warehouse reports: `alert_type` (`LOW_STOCK`, `QUANTITY_MISMATCH`, …), `severity`, `message`, `is_resolved`, `stock_id` |
 | `stock_movements` | Every change to the stock on hand: `movement_type` (`RECEIPT`, `SHIPMENT`, `ADJUSTMENT`, `RETURN`), `quantity_change`, `order_number`, `replenishment_id` (for a receipt), `operator_id` |
@@ -269,7 +287,8 @@ src/
 │   ├── prisma.ts             # Shared Prisma client (SQLite)
 │   ├── messages.ts           # Builds the "meta" section of every message
 │   ├── errors.ts             # AppError: an expected error with a status and a contract error code
-│   ├── partners.ts           # URLs of printing and the control tower (from environment variables)
+│   ├── partners.ts           # URLs of the control tower and DHL (from environment variables)
+│   ├── blanksShipment.ts     # Business rules: one DHL parcel per order, its products, sizes and weight
 │   ├── orderNumber.ts        # Business rule: ORD-2026-000123
 │   ├── reservations.ts       # Business rule: RES-000001
 │   ├── productList.ts        # Business rule: only SKUs on the fixed product list (US-WH-12)
@@ -299,7 +318,7 @@ src/
 │   ├── PurchaseOrderService.ts # Purchase orders and the goods receipt, send goods_received (US-WH-09)
 │   ├── ReorderSettingsService.ts # New reorder point and quantity from the control tower (US-WH-16)
 │   ├── ReturnService.ts      # Returned products: sellable back into stock, written off recorded (US-WH-11)
-│   ├── partnerClients.ts     # Messages to printing and the control tower
+│   ├── partnerClients.ts     # Messages to DHL and the control tower
 │   └── index.ts
 └── types/
     └── index.ts              # API shapes
@@ -350,14 +369,15 @@ npm run prisma:studio    # Look at the database in the browser
 - `productList.test.ts` – business rule: only SKUs on the client's fixed product list reach the web shop (US-WH-12)
 - `stock.test.ts` – business rules: available to promise, quantity owned (US-WH-03), shortfall (US-WH-04), re-order point, shortages per SKU (the same SKU on two lines is added together)
 - `reservationRules.test.ts` – the `RES-000001` and `ORD-2026-000123` formats
-- `ReservationService.test.ts` – reserve all lines or none, duplicate order, unknown SKU, release, *Sent to print* (stock movement, both partners told, a partner that is down)
-- `partnerClients.test.ts` – the messages to printing and the control tower, and their errors
+- `ReservationService.test.ts` – reserve all lines or none, duplicate order, unknown SKU, release, *Sent to print* (stock movement, the DHL booking, a partner that is down, a product without a weight)
+- `partnerClients.test.ts` – the messages to DHL and the control tower, and their errors
+- `blanksShipment.test.ts` – business rules for the DHL parcel (weight, products, sizes)
 - `reservations.test.ts` – every T17 endpoint, the stock correction and the reorder settings (`403` for an operator): answers and `400` / `404` / `409` errors in the contract format
 - `products.test.ts` – `GET /api/products`, including leaving out SKUs that are not on the product list
 
 The tests replace the database and the partners with fakes, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
-`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-07 it proves that dropping below the reorder point opens one alert, another order while below opens no second one, and going back above resolves it. For US-WH-15 it proves that a stock correction shows the new quantity at once and opens the low-stock alert, that a correction below the reserved stock is refused, and that correcting back up resolves the alert. For US-WH-16 it proves that an operator is refused, that a new reorder point is saved and immediately opens the low-stock alert, and that the old values back resolve it. For US-WH-11 it proves that a sellable return raises the available stock, that a written-off one leaves it unchanged, that nothing more comes back than was shipped, and that a line that was never shipped cannot come back. For US-WH-09 it receives an open purchase order and proves that Middelburg and available stock go up by the received quantity while total owned stays the same, that the purchase order is then received, and that receiving it twice or receiving an unknown one is refused; each run receives one purchase order, so reseed after three runs. For US-WH-03 it checks that total owned is the three locations added up. For US-WH-02 it checks that every SKU in the database follows the SKU format. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
+`npm run test:api` runs the whole flow against the running API: stock, the product list (only listed SKUs), availability, reserve, duplicate, insufficient stock, release, *Sent to print* and *Sent to print* twice. For US-WH-05 it also proves against the real database that reserved stock is no longer available (and is available again after release), that a two-line order gets a reservation reference per line, and that one short line reserves none of the lines. For US-WH-07 it proves that dropping below the reorder point opens one alert, another order while below opens no second one, and going back above resolves it. For US-WH-15 it proves that a stock correction shows the new quantity at once and opens the low-stock alert, that a correction below the reserved stock is refused, and that correcting back up resolves the alert. For US-WH-16 it proves that an operator is refused, that a new reorder point is saved and immediately opens the low-stock alert, and that the old values back resolve it. For US-WH-11 it proves that a sellable return raises the available stock, that a written-off one leaves it unchanged, that nothing more comes back than was shipped, and that a line that was never shipped cannot come back. For US-WH-09 it receives an open purchase order and proves that Middelburg and available stock go up by the received quantity while total owned stays the same, that the purchase order is then received, and that receiving it twice or receiving an unknown one is refused; each run receives one purchase order, so reseed after three runs. For US-WH-03 it checks that total owned is the three locations added up. For US-WH-02 it checks that every SKU in the database follows the SKU format. DHL marking an open purchase order as arrived is checked too. For US-WH-10 it proves that *Sent to print* deducts the picked quantity from both on hand and reserved. It uses new order numbers on every run, so it can be repeated without a new seed.
 
 ## Environment variables
 
@@ -367,11 +387,11 @@ Copy `.env.example` to `.env`. `.env` is not committed.
 DATABASE_URL="file:./data/database.sqlite"
 PORT=3002
 NODE_ENV=development
-PRINTING_URL=http://localhost:3004/api
 CONTROLTOWER_URL=http://localhost:3006/api
+DHL_URL=http://localhost:3005/api
 ```
 
-In Docker Compose, `docker-compose.yml` sets `PRINTING_URL` and `CONTROLTOWER_URL` to the service names (`http://printing:3004/api`, `http://controltower:3006/api`).
+In Docker Compose, `docker-compose.yml` sets `CONTROLTOWER_URL` and `DHL_URL` to the service names (`http://controltower:3006/api`, `http://dhl:3005/api`).
 
 ## Docker
 

@@ -144,7 +144,8 @@ export function formatPrice(cents: number): string {
 	return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(cents / 100);
 }
 
-// The "Sent to print" button (T17): picks the blanks, tells printing and the control tower.
+// The "Sent to print" button (T17): picks the blanks, books DHL to bring them to printing and tells the control tower.
+// DHL tells printing the blanks are ready once it has delivered them.
 // We use fetch here instead of api(), because we need the error message from the answer body.
 // operatorName is optional: the warehouse has no login, so the user types a name for the stock movement.
 export async function sendToPrint(orderNumber: string, operatorName: string): Promise<SentToPrintOutcome> {
@@ -163,12 +164,13 @@ export async function sendToPrint(orderNumber: string, operatorName: string): Pr
 	}
 
 	if (body.data.warning) {
-		// The blanks are picked, but printing or the control tower was not reachable
+		// The blanks are picked, but DHL or the control tower was not reachable
 		return { kind: 'warning', message: body.data.warning };
 	}
+	const shipment = body.data.dhl_shipment_id ? ` (${body.data.dhl_shipment_id})` : '';
 	return {
 		kind: 'success',
-		message: `Order ${orderNumber} sent to print: printing and the control tower are told.`,
+		message: `Order ${orderNumber} sent to print: DHL is booked to bring the blanks to printing${shipment}, and the control tower is told.`,
 	};
 }
 

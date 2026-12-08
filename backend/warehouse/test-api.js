@@ -419,6 +419,21 @@ const tests = [
     check: (res) => res.data.error.code === 'DUPLICATE',
   },
   {
+    // DHL calls this when it delivered a Hong Kong shipment at the warehouse; it stays in the goods receipt list
+    name: 'DHL marks an open purchase order as arrived', expect: 200,
+    fn: async () => {
+      const open = await openPurchaseOrders();
+      if (open.length === 0) return { status: 0, data: 'Reseed first: every purchase order is already received' };
+      const res = await request('POST', `/api/purchase-orders/${open[0].po_number}/arrived`, {
+        body: { meta: { message_type: 'shipment_delivered', source: 'smoke-test', version: 1 }, data: { shipment_id: 'SHP-SMOKE' } },
+      });
+      const after = await openPurchaseOrders();
+      return { status: res.status, data: { po: open[0].po_number, answer: res.data.data, after } };
+    },
+    check: (res) => res.data.answer.purchase_order.status === 'ARRIVED'
+      && res.data.after.some((po) => po.po_number === res.data.po && po.status === 'ARRIVED'),
+  },
+  {
     name: 'Goods receipt for an unknown purchase order', expect: 404,
     fn: () => request('POST', '/api/purchase-orders/PO-2026-999999/receipt', {
       body: { data: { lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 1 }] } },
@@ -430,14 +445,14 @@ const tests = [
     fn: () => request('POST', '/api/reservations', { body: reservationBody(ORDER_C, PICK_QUANTITY) }),
   },
   {
-    // 200 also when printing or the control tower is not running; "warning" then says who was not told
+    // 200 also when DHL or the control tower is not running; "warning" then says who was not told
     name: 'Sent to print', expect: 200,
     fn: async () => {
       mugBeforePick = await mugStock();
       return request('POST', `/api/orders/${ORDER_C}/sent-to-print`, { body: { data: { operator_id: 'Smoke test' } } });
     },
     check: (res) => res.data.data.reservations.every((line) => line.status === 'picked')
-      && typeof res.data.data.printing_notified === 'boolean'
+      && typeof res.data.data.dhl_booked === 'boolean'
       && typeof res.data.data.control_tower_notified === 'boolean',
   },
   {

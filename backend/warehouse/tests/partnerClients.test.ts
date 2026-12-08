@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { sendBlanksReady, sendGoodsReceivedEvent, sendLowStockEvent, sendLowStockResolvedEvent, sendSentToPrintEvent } from '../src/services/partnerClients.js';
+import { sendBlanksShipmentBooking, sendGoodsReceivedEvent, sendLowStockEvent, sendLowStockResolvedEvent, sendSentToPrintEvent } from '../src/services/partnerClients.js';
 
 // Replace fetch with a fake that answers like a partner service and remembers what we sent
 function fakeFetch(status: number, answer: object | null) {
@@ -17,30 +17,39 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('sendBlanksReady', () => {
-  it('sends blanks_ready for the order to printing in the contract format (contracts.md 5.2)', async () => {
-    const fetchMock = fakeFetch(200, { data: {} });
+describe('sendBlanksShipmentBooking', () => {
+  const booking = {
+    order_number: 'ORD-2026-000101',
+    leg: 'warehouse_to_printing' as const,
+    product_type: 'Mug',
+    size: 'L',
+    weight_kg: 0.9,
+  };
 
-    await sendBlanksReady('ORD-2026-000101');
+  it('books the blanks at DHL in the contract format (contracts.md 5.3) and returns the shipment id', async () => {
+    const fetchMock = fakeFetch(201, { data: { shipment_id: 'SHP-000312', leg: 'warehouse_to_printing', status: 'booked' } });
 
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3004/api/print-jobs/blanks-ready');
+    const shipmentId = await sendBlanksShipmentBooking(booking);
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3005/api/bookings');
     expect(fetchMock.mock.calls[0][1].method).toBe('POST');
     const body = sentBody(fetchMock);
-    expect(body.meta.message_type).toBe('blanks_ready');
+    expect(body.meta.message_type).toBe('create_booking');
     expect(body.meta.source).toBe('warehouse');
-    expect(body.data).toEqual({ order_number: 'ORD-2026-000101' });
+    expect(body.data).toEqual(booking);
+    expect(shipmentId).toBe('SHP-000312');
   });
 
-  it('throws with the status and the partner message when printing answers with an error', async () => {
-    fakeFetch(404, { error: { code: 'NOT_FOUND', message: 'No print jobs for ORD-2026-000101' } });
+  it('throws with the status and the DHL message when DHL refuses the booking', async () => {
+    fakeFetch(400, { error: { code: 'VALIDATION_ERROR', message: 'weight_kg is required' } });
 
-    await expect(sendBlanksReady('ORD-2026-000101')).rejects.toThrow('404 No print jobs for ORD-2026-000101');
+    await expect(sendBlanksShipmentBooking(booking)).rejects.toThrow('400 weight_kg is required');
   });
 
-  it('throws when printing cannot be reached', async () => {
+  it('throws when DHL cannot be reached', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
 
-    await expect(sendBlanksReady('ORD-2026-000101')).rejects.toThrow('fetch failed');
+    await expect(sendBlanksShipmentBooking(booking)).rejects.toThrow('fetch failed');
   });
 });
 

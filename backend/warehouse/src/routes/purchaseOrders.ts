@@ -90,6 +90,26 @@ purchaseOrdersRouter.get('/', asyncHandler(async (req, res) => {
   });
 }));
 
+// Optional body of POST /api/purchase-orders/{po_number}/arrived: DHL may send its shipment id
+const arrivedSchema = z.object({
+  data: z.object({ shipment_id: z.string().min(1).optional() }).optional(),
+}).optional();
+
+// POST /api/purchase-orders/PO-2026-000044/arrived – called by DHL when it delivered a Hong Kong shipment at the
+// warehouse (leg hk_to_warehouse). The purchase order becomes ARRIVED, so the warehouse page marks it as arrived
+// in the goods receipt form. Answers 200 with the purchase order; calling it again changes nothing.
+purchaseOrdersRouter.post('/:po_number/arrived', asyncHandler(async (req, res) => {
+  const { po_number: poNumber } = poNumberParamsSchema.parse(req.params);
+  arrivedSchema.parse(req.body);
+
+  const order = await purchaseOrderService.markArrived(poNumber);
+
+  res.json({
+    meta: createMeta('purchase_order_arrived'),
+    data: { purchase_order: toPurchaseOrderSummary(order) },
+  });
+}));
+
 // POST /api/purchase-orders/PO-2026-000045/receipt – register the goods receipt of a Hong Kong shipment (WH-08, US-WH-09).
 // Raises the stock in Middelburg (and so the available stock), tells the control tower (goods_received),
 // then runs the low-stock check, so a SKU that is back above its reorder point loses its low-stock alert.

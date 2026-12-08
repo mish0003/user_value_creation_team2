@@ -1,5 +1,5 @@
 import { createMeta } from '../lib/messages.js';
-import { getControlTowerUrl, getPrintingUrl } from '../lib/partners.js';
+import { getControlTowerUrl, getDhlUrl } from '../lib/partners.js';
 
 // Wait at most 5 seconds for a partner, so the warehouse user never waits forever
 const PARTNER_TIMEOUT_MS = 5000;
@@ -9,9 +9,9 @@ interface PartnerAnswer {
   error?: { message?: string };
 }
 
-// Sends one JSON message in the meta/data format.
+// Sends one JSON message in the meta/data format and returns the partner's answer (null when it has no JSON body).
 // Throws an Error with a readable message when the partner cannot be reached or answers with an error.
-async function postMessage(url: string, messageType: string, data: object): Promise<void> {
+async function postMessage(url: string, messageType: string, data: object): Promise<unknown> {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -25,12 +25,27 @@ async function postMessage(url: string, messageType: string, data: object): Prom
     const reason = body?.error?.message ?? response.statusText;
     throw new Error(`${response.status} ${reason}`);
   }
+  return response.json().catch(() => null);
 }
 
-// POST /print-jobs/blanks-ready at printing (contracts.md, section 5.2):
-// all print jobs of the order change to ready_to_print
-export async function sendBlanksReady(orderNumber: string): Promise<void> {
-  await postMessage(`${getPrintingUrl()}/print-jobs/blanks-ready`, 'blanks_ready', { order_number: orderNumber });
+// The fields of a DHL booking (contracts.md, section 5.3), for the leg from the warehouse to printing.
+// No addresses: DHL knows the pickup (warehouse) and delivery (print service) addresses of this leg itself.
+export interface BlanksShipmentBooking {
+  order_number: string;
+  leg: 'warehouse_to_printing';
+  product_type: string; // e.g. "Mug, Stuffed animal"
+  size: string; // e.g. "L, S"
+  weight_kg: number;
+}
+
+// POST /bookings at DHL: DHL brings the order's blanks from the warehouse to printing ('Sent to print').
+// When DHL marks the parcel Delivered, DHL tells printing the blanks are ready (blanks_ready), so the warehouse
+// no longer calls printing itself. Returns DHL's shipment id, e.g. SHP-000312.
+export async function sendBlanksShipmentBooking(booking: BlanksShipmentBooking): Promise<string | null> {
+  const answer = (await postMessage(`${getDhlUrl()}/bookings`, 'create_booking', booking)) as
+    | { data?: { shipment_id?: unknown } }
+    | null;
+  return typeof answer?.data?.shipment_id === 'string' ? answer.data.shipment_id : null;
 }
 
 // Event "sent_to_print" to the control tower (contracts.md, section 6): sets the order to sent_to_print
