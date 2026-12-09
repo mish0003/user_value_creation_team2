@@ -38,8 +38,9 @@ const CLOSES: Partial<Record<EventType, string>> = {
 };
 
 // Events that only go to the feed and never touch an order.
-// low_stock and goods_received are about a SKU, not an order: the dashboard turns them into the low-stock alert (US-CT-03).
-const FEED_ONLY: EventType[] = ['rejected_demand', 'po_dispatched', 'low_stock', 'goods_received'];
+// low_stock, low_stock_resolved and goods_received are about a SKU, not an order:
+// the dashboard turns them into the low-stock alert (US-CT-03).
+const FEED_ONLY: EventType[] = ['rejected_demand', 'po_dispatched', 'low_stock', 'low_stock_resolved', 'goods_received'];
 
 // The order fields the projection keeps, as in the Prisma Order model
 export interface OrderState {

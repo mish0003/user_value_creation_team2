@@ -43,7 +43,9 @@ export function buildStockAlerts(events: ControlTowerEvent[]): StockAlert[] {
 
   const alerts: StockAlert[] = [];
   for (const [sku, lowStock] of latestLowStock) {
-    const closed = receipts.some((receipt) => sentAt(receipt) > sentAt(lowStock) && skusOf(receipt).includes(sku));
+    const closed = receipts.some((receipt) => sentAt(receipt) > sentAt(lowStock) && skusOf(receipt).includes(sku))
+      // The warehouse's stock is back at or above the reorder point without a goods receipt (e.g. a stock correction)
+      || ofType('low_stock_resolved').some((resolved) => resolved.data.sku === sku && sentAt(resolved) > sentAt(lowStock));
     if (closed) continue;
 
     // Hong Kong already dispatched this SKU and the warehouse has not received it yet: the earliest ETA comes first

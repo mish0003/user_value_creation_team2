@@ -89,10 +89,11 @@ describe('applyEvent', () => {
     expect(next.lastUpdateAt).toEqual(new Date('2026-11-28T15:00:00Z'));
   });
 
-  it('ignores rejected_demand, po_dispatched, low_stock and goods_received', () => {
+  it('ignores rejected_demand, po_dispatched, low_stock, low_stock_resolved and goods_received', () => {
     expect(applyEvent(order(), event('rejected_demand'), ORDER)).toBeNull();
     expect(applyEvent(order(), event('po_dispatched'), ORDER)).toBeNull();
     expect(applyEvent(order(), event('low_stock'), ORDER)).toBeNull();
+    expect(applyEvent(order(), event('low_stock_resolved'), ORDER)).toBeNull();
     expect(applyEvent(order(), event('goods_received'), ORDER)).toBeNull();
   });
 

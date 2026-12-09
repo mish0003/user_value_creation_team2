@@ -30,3 +30,22 @@ describe('lowStockMessage', () => {
     expect(lowStockMessage('SKU02LW', 19, 20)).toBe('Available stock of SKU02LW (19) is below its reorder point (20)');
   });
 });
+
+// Keeping the control tower in step with the warehouse
+describe('decideLowStockAction: changes reported to the control tower', () => {
+  it('updates the alert when a warehouse action changed the numbers while still below', () => {
+    expect(decideLowStockAction(5, 20, true, true)).toBe('update_alert');
+  });
+
+  it('does not update the alert when the numbers did not change (or after a web shop order)', () => {
+    expect(decideLowStockAction(5, 20, true, false)).toBe('none');
+  });
+
+  it('resolves rather than updates when the change brings the stock back at or above the reorder point', () => {
+    expect(decideLowStockAction(25, 20, true, true)).toBe('resolve_alert');
+  });
+
+  it('opens rather than updates when there is no alert yet', () => {
+    expect(decideLowStockAction(5, 20, false, true)).toBe('open_alert');
+  });
+});
