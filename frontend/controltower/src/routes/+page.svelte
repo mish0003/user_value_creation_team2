@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatTimestamp } from '#lib/controltower/time.ts';
   import { onMount } from 'svelte';
   // US-CT-05: one alert per Hong Kong shipment held in customs
   import { buildCustomsAlerts } from '#lib/controltower/customsHolds.ts';
@@ -109,7 +110,7 @@
               <td><span class="order-status">{label(order.status)}</span> <DeliveryIndicator {order} {events} now={checkedAt} /></td>
               <td class:exception={order.open_exceptions.length > 0}>{order.open_exceptions.map(label).join(', ') || 'None'}</td>
               <td>{order.promised_delivery_date}</td>
-              <td><time datetime={order.last_update_at}>{order.last_update_at}</time></td>
+              <td><time datetime={order.last_update_at}>{formatTimestamp(order.last_update_at)}</time></td>
               <td>{order.responsible_partner ?? 'Unassigned'}</td>
             </tr>
           {/each}
@@ -119,6 +120,7 @@
   {/if}
 
   <h2>Activity log</h2>
+  <p>Times shown in Europe/Amsterdam.</p>
   {#if events.length === 0}
     <p>No events received yet.</p>
   {:else}
@@ -129,7 +131,7 @@
         <tbody>
           {#each events as ev, i (ev.meta.message_id ?? i)}
             <tr>
-              <td><time datetime={ev.meta.sent_at}>{ev.meta.sent_at}</time></td>
+              <td><time datetime={ev.meta.sent_at}>{formatTimestamp(ev.meta.sent_at)}</time></td>
               <td>{ev.meta.source}</td>
               <td>{label(ev.meta.message_type)}</td>
               <td>
