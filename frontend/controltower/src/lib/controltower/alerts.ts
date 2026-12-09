@@ -1,3 +1,4 @@
+import { formatTimestamp } from './time';
 import { api } from '#lib/api.js';
 import type { OrderOverview } from './orders';
 
@@ -65,8 +66,8 @@ export function formatEventDetails(ev: ControlTowerEvent): string {
   }
   if (typeof ev.data?.shipment_id === 'string') parts.push(ev.data.shipment_id);
   if (typeof ev.data?.reason === 'string') parts.push(formatReason(ev.data.reason));
-  if (typeof ev.data?.next_attempt_date === 'string') parts.push(`next: ${ev.data.next_attempt_date}`);
-  if (typeof ev.data?.eta === 'string') parts.push(`eta: ${ev.data.eta.slice(0, 10)}`);
+  if (typeof ev.data?.next_attempt_date === 'string') parts.push(`next: ${formatTimestamp(ev.data.next_attempt_date)}`);
+  if (typeof ev.data?.eta === 'string') parts.push(`eta: ${formatTimestamp(ev.data.eta)}`);
   return parts.join(', ') || '-';
 }
 
