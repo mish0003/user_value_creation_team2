@@ -94,13 +94,14 @@
 
   <TaskList />
 
-  <h2>Order overview</h2>
+  <h2>Open orders</h2>
+  <p>Delivered orders move to <a href="/history">Completed orders</a>.</p>
   {#if isLoading}
     <p>Loading orders…</p>
   {:else if unavailable}
     <p role="alert" class="error">Order information is currently unavailable. Check the API connection and try Refresh orders.</p>
   {:else if orders.length === 0}
-    <p>No orders received yet.</p>
+    <p>No open orders. Delivered orders are available in the history.</p>
   {:else}
     <div class="table-scroll">
       <table>

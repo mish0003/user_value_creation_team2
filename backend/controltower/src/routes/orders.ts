@@ -36,6 +36,19 @@ ordersRouter.get('/', asyncHandler(async (_req, res) => {
   });
 }));
 
+// A separate read-only archive keeps the operational /orders contract unchanged.
+ordersRouter.get('/history', asyncHandler(async (req, res) => {
+  const { query, offset, limit } = z.object({
+    query: z.string().trim().max(40).transform(value => value.toUpperCase()).default(''),
+    offset: z.coerce.number().int().min(0).max(100000).default(0),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  }).parse(req.query);
+  const orders = await orderService.getCompletedOrders(query, offset, limit);
+  res.json({ meta: createMeta('completed_order_list'), data: {
+    orders: orders.slice(0, limit).map(toOrderSummary), offset, limit, has_more: orders.length > limit,
+  } });
+}));
+
 // Existing contract endpoint for GetOrderStatus(orderId), including completed orders.
 ordersRouter.get('/:orderNumber', asyncHandler(async (req, res) => {
   const orderNumber = z.string().regex(/^ORD-\d{4}-\d{6}$/, 'must look like ORD-2026-000123').parse(req.params.orderNumber);
