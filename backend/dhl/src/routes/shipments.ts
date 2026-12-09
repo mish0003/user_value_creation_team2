@@ -3,17 +3,25 @@ import { z } from 'zod';
 import { shipmentService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
-import { isValidOrderNumber } from '../lib/orderNumber.js';
+import { isValidReferenceNumber } from '../lib/orderNumber.js';
 import { sendControlTowerEvent } from '../lib/controlTower.js';
-import { FAILED_DELIVERY_REASONS, type Address, type ShipmentDetail, type ShipmentSummary } from '../types/index.js';
+import { notifyPrintingBlanksReady } from '../lib/printing.js';
+import {
+  FAILED_DELIVERY_REASONS,
+  SHIPMENT_LEGS,
+  type Address,
+  type ShipmentDetail,
+  type ShipmentSummary,
+} from '../types/index.js';
 
 export const shipmentsRouter = Router();
 
 const shipmentQuerySchema = z.object({
   order_number: z
     .string()
-    .refine(isValidOrderNumber, 'order_number must match ORD-YYYY-NNNNNN')
+    .refine(isValidReferenceNumber, 'order_number must match ORD-YYYY-NNNNNN or PO-YYYY-NNNNNN')
     .optional(),
+  leg: z.enum(SHIPMENT_LEGS).optional(),
 });
 
 const updateStatusSchema = z
@@ -36,6 +44,7 @@ const updateEtaSchema = z.object({
 function toShipmentSummary(row: {
   shipmentId: string;
   orderNumber: string;
+  leg: string;
   status: string;
   eta: Date | null;
   updatedAt: Date;
@@ -43,6 +52,7 @@ function toShipmentSummary(row: {
   return {
     shipment_id: row.shipmentId,
     order_number: row.orderNumber,
+    leg: row.leg,
     status: row.status,
     eta: row.eta ? row.eta.toISOString() : null,
     updated_at: row.updatedAt.toISOString(),
@@ -96,10 +106,10 @@ function defaultNextAttemptDate(): string {
   return tomorrow.toISOString().slice(0, 10);
 }
 
-// GET /api/shipments?order_number=ORD-2026-000123
+// GET /api/shipments?order_number=ORD-2026-000123&leg=print_to_customer
 shipmentsRouter.get('/', asyncHandler(async (req, res) => {
   const query = shipmentQuerySchema.parse(req.query);
-  const shipments = await shipmentService.getShipments(query.order_number);
+  const shipments = await shipmentService.getShipments(query.order_number, query.leg);
 
   res.json({
     meta: createMeta('shipment_list'),
@@ -145,9 +155,10 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
   }
 
   let eventType: string = body.status;
-  let eventData: Record<string, unknown> = {
+  const eventData: Record<string, unknown> = {
     order_number: shipment.orderNumber,
     shipment_id: shipment.shipmentId,
+    leg: shipment.leg,
   };
 
   if (body.status === 'in_transit') {
@@ -164,13 +175,27 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
   }
 
   const ctResult = await sendControlTowerEvent(eventType, eventData);
+  const warnings: string[] = [];
+  if (!ctResult.sent) {
+    warnings.push(`Control tower was not reached: ${ctResult.error}`);
+  }
+
+  let printingNotified = false;
+  if (shipment.leg === 'warehouse_to_printing' && body.status === 'delivered') {
+    const printResult = await notifyPrintingBlanksReady(shipment.orderNumber);
+    printingNotified = printResult.sent;
+    if (!printResult.sent) {
+      warnings.push(`Printing was not reached: ${printResult.error}`);
+    }
+  }
 
   res.json({
     meta: createMeta('shipment_updated'),
     data: {
       shipment: toShipmentSummary(shipment),
       control_tower_notified: ctResult.sent,
-      warning: ctResult.sent ? null : `Status updated, but control tower was not reached: ${ctResult.error}`,
+      printing_notified: printingNotified,
+      warning: warnings.length > 0 ? `Status updated, but ${warnings.join('; ')}` : null,
     },
   });
 }));
@@ -193,6 +218,7 @@ shipmentsRouter.patch('/:shipmentId/eta', asyncHandler(async (req, res) => {
   const ctResult = await sendControlTowerEvent('in_transit', {
     order_number: shipment.orderNumber,
     shipment_id: shipment.shipmentId,
+    leg: shipment.leg,
     eta: (shipment.eta ?? newEta).toISOString(),
   });
 
