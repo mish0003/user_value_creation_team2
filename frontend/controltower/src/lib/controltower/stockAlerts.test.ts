@@ -14,6 +14,9 @@ const goodsReceived = (po_number: string, sku: string, sent_at: string) =>
     po_number, lines: [{ line_number: 1, sku, quantity: 150 }], received_at: sent_at,
   });
 
+const lowStockResolved = (sku: string, sent_at: string) =>
+  event('low_stock_resolved', 'warehouse', sent_at, { sku, available_quantity: 20, reorder_point: 15 });
+
 const poDispatched = (po_number: string, sku: string, eta: string) =>
   event('po_dispatched', 'hongkong', '2026-12-03T09:00:00Z', {
     po_number, lines: [{ line_number: 1, sku, quantity: 150 }], dispatched_at: '2026-12-03T09:00:00Z', eta,
@@ -41,6 +44,25 @@ describe('low-stock alerts (US-CT-03)', () => {
   it('a goods receipt with that SKU closes the alert', () => {
     const events = [lowStock('SKU03MP', '2026-12-02T10:00:00Z'), goodsReceived('PO-2026-000046', 'SKU03MP', '2026-12-18T10:30:00Z')];
     expect(buildStockAlerts(events)).toEqual([]);
+  });
+
+  it('low_stock_resolved for that SKU closes the alert (stock back without a goods receipt)', () => {
+    const events = [lowStock('SKU03MP', '2026-12-02T10:00:00Z'), lowStockResolved('SKU03MP', '2026-12-02T11:00:00Z')];
+    expect(buildStockAlerts(events)).toEqual([]);
+  });
+
+  it('low_stock_resolved for another SKU, or from before the low_stock, leaves the alert open', () => {
+    const events = [
+      lowStockResolved('SKU03MP', '2026-12-01T10:00:00Z'),
+      lowStock('SKU03MP', '2026-12-02T10:00:00Z'),
+      lowStockResolved('SKU02LW', '2026-12-02T11:00:00Z'),
+    ];
+    expect(buildStockAlerts(events).map((alert) => alert.sku)).toEqual(['SKU03MP']);
+  });
+
+  it('a new low_stock while still below shows the newest numbers (e.g. after a stock correction)', () => {
+    const events = [lowStock('SKU03MP', '2026-12-02T10:00:00Z', 8), lowStock('SKU03MP', '2026-12-02T11:00:00Z', 2)];
+    expect(buildStockAlerts(events).map((alert) => alert.issue)).toEqual(['Low stock: 2 available, reorder point 15']);
   });
 
   it('a goods receipt for another SKU leaves the alert open', () => {

@@ -33,6 +33,7 @@ async function main() {
         size: 'S',
         colour: 'Brown',
         unitPriceCents: 1495,
+        weightGrams: 250,
         onProductList: true,
         quantityOnHand: 30,
         quantityHongKong: 100, // PO-2026-000045
@@ -45,6 +46,7 @@ async function main() {
         size: 'M',
         colour: 'White',
         unitPriceCents: 1995,
+        weightGrams: 400,
         onProductList: true,
         quantityOnHand: 25,
         reorderPoint: 10,
@@ -57,6 +59,7 @@ async function main() {
         size: 'L',
         colour: 'White',
         unitPriceCents: 1295,
+        weightGrams: 450,
         onProductList: true,
         quantityOnHand: 40,
         quantityReserved: 2,
@@ -72,6 +75,7 @@ async function main() {
         size: 'M',
         colour: 'Pink',
         unitPriceCents: 1795,
+        weightGrams: 200,
         onProductList: true,
         quantityOnHand: 8,
         quantityHongKong: 150, // PO-2026-000046

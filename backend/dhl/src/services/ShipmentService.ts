@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { ConflictError } from '../middleware/errorHandling.js';
-import type { FailedDeliveryReason, ShipmentStatus } from '../types/index.js';
+import type { FailedDeliveryReason, ShipmentLeg, ShipmentStatus } from '../types/index.js';
 
 export interface CreateBookingInput {
   orderNumber: string;
+  leg?: ShipmentLeg;
   productType: string;
   size: string;
   weightKg: number;
@@ -21,9 +22,13 @@ export interface UpdateStatusInput {
 }
 
 export class ShipmentService {
-  async getShipments(orderNumber?: string) {
+  async getShipments(orderNumber?: string, leg?: ShipmentLeg) {
+    const where: { orderNumber?: string; leg?: string } = {};
+    if (orderNumber) where.orderNumber = orderNumber;
+    if (leg) where.leg = leg;
+
     return prisma.shipment.findMany({
-      where: orderNumber ? { orderNumber } : undefined,
+      where: Object.keys(where).length > 0 ? where : undefined,
       orderBy: { id: 'asc' },
     });
   }
@@ -53,6 +58,7 @@ export class ShipmentService {
       data: {
         shipmentId,
         orderNumber: input.orderNumber,
+        leg: input.leg ?? 'print_to_customer',
         productType: input.productType,
         size: input.size,
         weightKg: input.weightKg,

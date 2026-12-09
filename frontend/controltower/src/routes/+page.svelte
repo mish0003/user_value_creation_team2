@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  // US-CT-05: one alert per Hong Kong shipment held in customs
+  import { buildCustomsAlerts } from '#lib/controltower/customsHolds.ts';
   import { buildTimingAlerts } from '#lib/controltower/deliveryTiming.ts';
   import DeliveryIndicator from '#lib/controltower/DeliveryIndicator.svelte';
   import { loadOrders, type OrderOverview } from '#lib/controltower/orders.ts';
@@ -31,6 +33,7 @@
 
   let sortedAlerts = $derived([
     ...stockAlerts.map(a => ({...a,reference:a.sku,customer_type:null})),
+    ...buildCustomsAlerts(events, checkedAt),
     ...alerts.map(a => ({...a,reference:a.order_number,customer_type:orders.find(o=>o.order_number===a.order_number)?.customer_type??null}))
   ].sort(comparePriority));
 
@@ -61,19 +64,24 @@
 </script>
 
 <svelte:head><title>Control Tower — order overview</title></svelte:head>
-<section>
+<section class="dashboard">
   <header>
-    <h1>Control Tower</h1>
+    <div><p class="eyebrow">Operations workspace</p><h1>Control Tower</h1><p class="page-description">Orders, exceptions and partner updates in one place.</p></div>
     <button onclick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh orders'}</button>
   </header>
-  <OrderSearch {orders} />
+  <div class="overview-stats" aria-label="Current overview">
+    <div><span>Open orders</span><strong>{isLoading || unavailable ? '—' : orders.length}</strong><small>Across all partners</small></div>
+    <div><span>Open alerts</span><strong>{isLoading || unavailable ? '—' : sortedAlerts.length}</strong><small>Exceptions needing attention</small></div>
+    <div><span>High urgency</span><strong>{isLoading || unavailable ? '—' : sortedAlerts.filter(alert => alert.urgency === 'High').length}</strong><small>Prioritise these follow-ups</small></div>
+  </div>
+  <div class="search-panel"><OrderSearch {orders} /></div>
 
-  {#if alerts.length + stockAlerts.length > 0}
+  {#if sortedAlerts.length > 0}
     <div class="alerts-box" aria-labelledby="alert-heading">
-      <h2 id="alert-heading">Open alerts ({alerts.length + stockAlerts.length})</h2>
+      <h2 id="alert-heading">Open alerts ({sortedAlerts.length})</h2>
       <ul>
         {#each sortedAlerts as alert, i (`${alert.reference}:${i}`)}
-          <li><strong>{alert.reference}</strong><dl><dt>Issue</dt><dd>{alert.issue}</dd><dt>Urgency</dt><dd>{alert.urgency}</dd><dt>Responsible party</dt><dd>{alert.responsible_party}</dd><dt>Suggested next action</dt><dd>{alert.next_action}</dd></dl></li>
+          <li><strong class="alert-reference">{alert.reference}</strong><dl><dt>Issue</dt><dd>{alert.issue}</dd><dt>Urgency</dt><dd><span class="urgency" class:high={alert.urgency === 'High'}>{alert.urgency}</span></dd><dt>Responsible party</dt><dd>{alert.responsible_party}</dd><dt>Suggested next action</dt><dd>{alert.next_action}</dd></dl></li>
         {/each}
       </ul>
     </div>
@@ -97,8 +105,8 @@
           {#each orders as order (order.order_number)}
             <tr class:failed-row={order.open_exceptions.includes('failed_delivery')}>
               <th scope="row"><a href={`/orders/${encodeURIComponent(order.order_number)}`}>{order.order_number}</a></th>
-              <td>{order.customer_type}</td>
-              <td>{label(order.status)} <DeliveryIndicator {order} {events} now={checkedAt} /></td>
+              <td><span class="customer-tag">{order.customer_type}</span></td>
+              <td><span class="order-status">{label(order.status)}</span> <DeliveryIndicator {order} {events} now={checkedAt} /></td>
               <td class:exception={order.open_exceptions.length > 0}>{order.open_exceptions.map(label).join(', ') || 'None'}</td>
               <td>{order.promised_delivery_date}</td>
               <td><time datetime={order.last_update_at}>{order.last_update_at}</time></td>
@@ -142,7 +150,7 @@
 </section>
 
 <style>
-  header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+  header { flex-wrap:wrap; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
   button { padding: 0.5rem 0.75rem; font: inherit; cursor: pointer; }
   button:disabled { cursor: wait; }
   .alerts-box {

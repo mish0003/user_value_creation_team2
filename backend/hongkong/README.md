@@ -28,7 +28,7 @@ npm run test:api       # smoke test against the running server (npm run dev firs
 | `GET` | `/health` | Health check | – |
 | `GET` | `/api/purchase-orders` | All purchase orders with their lines, newest first (for our own page) | HK-03 |
 | `POST` | `/api/purchase-orders` | A new purchase order from the warehouse; answers with the planned dispatch date | HK-01, HK-02 (US-HK-02) |
-| `GET` | `/api/purchase-orders/{po_number}` | Status of one purchase order: `status`, `eta`, `planned_dispatch_date`, `lines` | HK-08 |
+| `GET` | `/api/purchase-orders/{po_number}` | Status of one purchase order: `status`, `eta`, `planned_dispatch_date`, `lines`, plus `shipments[]` for our detail page (`asn_number`, `status` `in_transit`/`in_customs`, `dispatched_at`, `eta`, `dispatch_notice_sent`, `customs_location`, `expected_release_date`, `lines`) | HK-08, US-HK-04 |
 | `POST` | `/api/purchase-orders/{po_number}/dispatch` | The *Dispatch* button: ships every line in full and sends `po_dispatched` to the control tower | HK-03 |
 | `POST` | `/api/purchase-orders/{po_number}/dispatch-notice` | The *Resend* button: sends `po_dispatched` again when the control tower was down | HK-03 |
 
@@ -95,9 +95,12 @@ The ETA is a date, but the control tower expects timestamps in events, so it is 
 
 Steps 1–3 happen in one transaction. If the control tower cannot be reached, the purchase order **stays dispatched** and the page shows a warning and a *Resend* button. *Resend* sends the same notice with the **same `message_id`**, which the shipment stores, so the control tower recognises a repeat (contracts.md, section 2).
 
+After the dispatch, Hong Kong books the transport with DHL: `POST {DHL_URL}/api/bookings` (`create_booking`, as Printing sends it) with `order_number` = the PO number, `leg: "hk_to_warehouse"`, `product_type` (e.g. `Blanks: SKU02LW × 200, SKU01SB × 100`), `size: "L"`, `weight_kg` (an estimate of 0.5 kg per unit, because the Hong Kong data has no weights) and the pickup (Hong Kong supplier) and delivery (warehouse) addresses. The shipment then shows up in DHL under the PO number. If DHL cannot be reached or refuses, the purchase order stays dispatched and the page shows a warning. Without `DHL_URL` nothing is booked. DHL accepts PO numbers and the leg from Mees's DHL multi-leg PR on.
+
 Environment variables for dispatching (see `.env.example`):
 
 ```env
 CONTROLTOWER_URL=http://localhost:3006/api   # in Docker Compose: http://controltower:3006/api
+DHL_URL=http://localhost:3005                 # in Docker Compose: http://dhl:3005; with or without /api
 TRANSIT_DAYS=15
 ```
