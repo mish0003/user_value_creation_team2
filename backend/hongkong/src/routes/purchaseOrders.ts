@@ -125,10 +125,14 @@ function dispatchAnswer(messageType: string, result: Awaited<ReturnType<typeof p
     data: {
       purchase_order: toPurchaseOrderSummary(result.purchaseOrder),
       control_tower_notified: result.controlTowerNotified,
-      // Only filled when the control tower could not be reached; the purchase order stays dispatched
-      warning: result.controlTowerNotified
-        ? null
-        : `Dispatched, but the control tower was not told: ${result.controlTowerError}. Press Resend to try again.`,
+      // After Dispatch: whether DHL booked the transport to the warehouse (null for Resend, which does not book)
+      dhl_booked: result.dhlBooked ?? null,
+      dhl_shipment_id: result.dhlShipmentId ?? null,
+      // Only filled when the control tower or DHL could not be reached; the purchase order stays dispatched
+      warning: [
+        result.controlTowerNotified ? null : `Dispatched, but the control tower was not told: ${result.controlTowerError}. Press Resend to try again.`,
+        result.dhlBooked === false ? `DHL could not book the transport to the warehouse: ${result.dhlError}. Book it in the DHL app.` : null,
+      ].filter((message) => message !== null).join(' ') || null,
     },
   };
 }

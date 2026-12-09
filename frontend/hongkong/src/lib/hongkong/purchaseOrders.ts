@@ -77,13 +77,15 @@ async function postDispatch(
 		// e.g. 409 DUPLICATE: already dispatched
 		return { kind: 'error', message: body?.error?.message ?? `${response.status} ${response.statusText}` };
 	}
-	if (!body.data.control_tower_notified) {
-		// The purchase order is dispatched, but the control tower was not reachable: the page shows Resend
+	if (!body.data.control_tower_notified || body.data.dhl_booked === false) {
+		// The purchase order is dispatched, but the control tower or DHL was not reachable: the page shows why
 		return { kind: 'warning', message: body.data.warning };
 	}
+	// After Dispatch, DHL booked the transport to the warehouse (leg hk_to_warehouse)
+	const dhl = body.data.dhl_shipment_id ? ` DHL transport ${body.data.dhl_shipment_id} is booked.` : '';
 	return {
 		kind: 'success',
-		message: `${purchaseOrder.po_number} is dispatched (ETA warehouse ${body.data.purchase_order.eta}). The control tower was told.`
+		message: `${purchaseOrder.po_number} is dispatched (ETA warehouse ${body.data.purchase_order.eta}). The control tower was told.${dhl}`
 	};
 }
 
