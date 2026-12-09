@@ -55,7 +55,7 @@ describe('POST /api/purchase-orders/{po_number}/customs-hold (US-HK-09)', () => 
     expect(response.status).toBe(200);
     expect(placeHold).toHaveBeenCalledWith('PO-2026-000044', { customsLocation: 'Port of Rotterdam', expectedReleaseDate: '2099-12-12' }, expect.any(Date));
     expect(body.meta.message_type).toBe('customs_result');
-    expect(body.data.purchase_order.shipments[0]).toMatchObject({ status: 'in_customs', customs_location: 'Port of Rotterdam', customs_release_date: '2099-12-12' });
+    expect(body.data.purchase_order.shipments[0]).toMatchObject({ status: 'in_customs', customs_location: 'Port of Rotterdam', expected_release_date: '2099-12-12' });
     expect(body.data.control_tower_notified).toBe(true);
     expect(body.data.warning).toBeNull();
   });

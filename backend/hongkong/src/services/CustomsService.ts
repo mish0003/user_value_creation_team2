@@ -20,7 +20,7 @@ export interface CustomsHoldInput {
 
 // The demo customs hold (US-HK-09) and its release (US-HK-10) of a purchase order's newest shipment.
 // Like a print breakdown: the change is saved first and then pushed to the control tower (customs_hold /
-// customs_released), which marks the affected orders "In customs" (US-CT-05). If the control tower is down,
+// customs_released), which shows an alert for the held shipment (US-CT-05). If the control tower is down,
 // the change stays saved and the page shows a warning.
 export class CustomsService {
   constructor(private readonly purchaseOrders: PurchaseOrderService) {}

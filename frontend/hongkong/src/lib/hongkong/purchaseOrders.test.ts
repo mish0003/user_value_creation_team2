@@ -8,6 +8,7 @@ import {
 	loadPurchaseOrder,
 	shipmentStatusLabel,
 	formatTimestamp,
+	applyLoad,
 	type PurchaseOrder
 } from './purchaseOrders.js';
 import { vi } from 'vitest';
@@ -159,5 +160,33 @@ describe('shipmentStatusLabel', () => {
 describe('formatTimestamp', () => {
 	it('shows date and time in UTC', () => {
 		expect(formatTimestamp('2026-11-23T09:00:00.000Z')).toBe('2026-11-23 09:00 UTC');
+	});
+});
+
+// Review of #252: one failed 5-second poll must not hide the page
+describe('applyLoad', () => {
+	it('shows the loaded data and clears any message', () => {
+		expect(applyLoad(null, { kind: 'found', data: purchaseOrder })).toEqual({ data: purchaseOrder, errorMessage: '', refreshNotice: '' });
+	});
+
+	it('shows the full error while nothing was loaded yet', () => {
+		expect(applyLoad(null, { kind: 'error', message: 'Purchase order PO-2026-999999 does not exist' })).toEqual({
+			data: null,
+			errorMessage: 'Purchase order PO-2026-999999 does not exist',
+			refreshNotice: ''
+		});
+	});
+
+	it('keeps the data on screen when a reload fails, with a small notice', () => {
+		expect(applyLoad(purchaseOrder, { kind: 'error', message: '502 Bad Gateway' })).toEqual({
+			data: purchaseOrder,
+			errorMessage: '',
+			refreshNotice: 'Could not refresh: 502 Bad Gateway. The data below may be out of date.'
+		});
+	});
+
+	it('removes the notice when the next reload works', () => {
+		const updated = { ...purchaseOrder, status: 'dispatched' };
+		expect(applyLoad(purchaseOrder, { kind: 'found', data: updated })).toEqual({ data: updated, errorMessage: '', refreshNotice: '' });
 	});
 });

@@ -77,7 +77,7 @@ export function placeCustomsHold(poNumber: string, input: CustomsHoldInput, requ
 		input,
 		request,
 		(shipment) =>
-			`${shipment.asn_number} is held in customs at ${shipment.customs_location}, expected release ${shipment.customs_release_date}. The control tower was told.`
+			`${shipment.asn_number} is held in customs at ${shipment.customs_location}, expected release ${shipment.expected_release_date}. The control tower was told.`
 	);
 }
 

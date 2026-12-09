@@ -9,10 +9,10 @@ const inTransit: Shipment = {
 	eta: '2026-12-08',
 	dispatch_notice_sent: true,
 	customs_location: null,
-	customs_release_date: null,
+	expected_release_date: null,
 	lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 300 }]
 };
-const inCustoms: Shipment = { ...inTransit, status: 'in_customs', customs_location: 'Port of Rotterdam', customs_release_date: '2026-12-12' };
+const inCustoms: Shipment = { ...inTransit, status: 'in_customs', customs_location: 'Port of Rotterdam', expected_release_date: '2026-12-12' };
 
 const purchaseOrder = (shipment: Shipment): PurchaseOrderDetail => ({
 	po_number: 'PO-2026-000044',

@@ -28,7 +28,7 @@ npm run test:api       # smoke test against the running server (npm run dev firs
 | `GET` | `/health` | Health check | – |
 | `GET` | `/api/purchase-orders` | All purchase orders with their lines, newest first (for our own page) | HK-03 |
 | `POST` | `/api/purchase-orders` | A new purchase order from the warehouse; answers with the planned dispatch date | HK-01, HK-02 (US-HK-02) |
-| `GET` | `/api/purchase-orders/{po_number}` | Status of one purchase order: `status`, `eta`, `planned_dispatch_date`, `lines`, plus `shipments[]` for our detail page (`asn_number`, `status` `in_transit`/`in_customs`, `dispatched_at`, `eta`, `dispatch_notice_sent`, `customs_location`, `customs_release_date`, `lines`) | HK-08, US-HK-04 |
+| `GET` | `/api/purchase-orders/{po_number}` | Status of one purchase order: `status`, `eta`, `planned_dispatch_date`, `lines`, plus `shipments[]` for our detail page (`asn_number`, `status` `in_transit`/`in_customs`, `dispatched_at`, `eta`, `dispatch_notice_sent`, `customs_location`, `expected_release_date`, `lines`) | HK-08, US-HK-04 |
 | `POST` | `/api/purchase-orders/{po_number}/dispatch` | The *Dispatch* button: ships every line in full and sends `po_dispatched` to the control tower | HK-03 |
 | `POST` | `/api/purchase-orders/{po_number}/dispatch-notice` | The *Resend* button: sends `po_dispatched` again when the control tower was down | HK-03 |
 | `POST` | `/api/purchase-orders/{po_number}/customs-hold` | The *Place on customs hold* button: holds the shipment at `customs_location` until `expected_release_date` and sends `customs_hold` to the control tower | HK-04 (US-HK-09) |
@@ -115,7 +115,7 @@ On the detail page of a dispatched purchase order (`/purchase-orders/PO-2026-000
 
 The prototype ships a purchase order in one shipment (full dispatch), so both act on its newest shipment. A purchase order that is not dispatched yet, a hold on a shipment that is already held, or a release of one that is not held gives `409 INVALID_STATUS`. A missing location or a wrong or past date gives `400 VALIDATION_ERROR`.
 
-Like a print breakdown, the change is **saved first** and then sent to the control tower (`POST {CONTROLTOWER_URL}/events`), which marks the orders that wait for these SKUs *In customs* (US-CT-05, see the control tower README). If the control tower cannot be reached, the change stays saved and the page shows a warning. There is no Resend for customs messages.
+Like a print breakdown, the change is **saved first** and then sent to the control tower (`POST {CONTROLTOWER_URL}/events`), which shows an alert for the held shipment and tells the low-stock alert of its SKUs that the replenishment is held (US-CT-05, see the control tower README). If the control tower cannot be reached, the change stays saved and the page shows a warning. There is no Resend for customs messages.
 
 Request for a hold:
 
@@ -129,7 +129,7 @@ Both buttons answer `200` with the purchase order as `GET /api/purchase-orders/{
 {
   "meta": { "message_id": "…", "message_type": "customs_result", "source": "hongkong", "sent_at": "2026-12-08T10:00:00.120Z", "version": 1 },
   "data": {
-    "purchase_order": { "po_number": "PO-2026-000044", "status": "dispatched", "shipments": [{ "asn_number": "ASN-000044", "status": "in_customs", "customs_location": "Port of Rotterdam", "customs_release_date": "2026-12-12", "…": "…" }], "…": "…" },
+    "purchase_order": { "po_number": "PO-2026-000044", "status": "dispatched", "shipments": [{ "asn_number": "ASN-000044", "status": "in_customs", "customs_location": "Port of Rotterdam", "expected_release_date": "2026-12-12", "…": "…" }], "…": "…" },
     "control_tower_notified": true,
     "warning": null
   }
