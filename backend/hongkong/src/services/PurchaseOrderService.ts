@@ -4,6 +4,7 @@ import { AppError } from '../lib/errors.js';
 import { calculateEta, formatAsnNumber, getTransitDays } from '../lib/dispatch.js';
 import { calculatePlannedDispatchDate, DEFAULT_LEAD_TIME_DAYS } from '../lib/purchaseOrders.js';
 import { sendPoDispatched } from './partnerClients.js';
+import { bookDhlTransport } from './dhlClient.js';
 
 // Lines in line order and shipments newest first, so the latest ETA is shipments[0]
 const purchaseOrderInclude = {
@@ -21,6 +22,10 @@ export interface DispatchResult {
   purchaseOrder: PurchaseOrderWithShipments;
   controlTowerNotified: boolean;
   controlTowerError?: string;
+  // Only after Dispatch: whether DHL booked the transport to the warehouse, its shipment id, or why not
+  dhlBooked?: boolean;
+  dhlShipmentId?: string;
+  dhlError?: string;
 }
 
 // A new purchase order from the warehouse (create_purchase_order, contracts.md 5.4), already checked by the route
@@ -120,7 +125,25 @@ export class PurchaseOrderService {
       await tx.purchaseOrder.update({ where: { id: purchaseOrder.id }, data: { status: 'dispatched' } });
     });
 
-    return this.notifyControlTower(poNumber);
+    // DHL picks the shipment up in Hong Kong (leg hk_to_warehouse). Like the control tower notice, a failed booking
+    // keeps the dispatch; the answer then says so.
+    const dhl = await this.bookDhl(poNumber);
+    return { ...(await this.notifyControlTower(poNumber)), ...dhl };
+  }
+
+  // Books the DHL transport of the new shipment with the units it contains
+  private async bookDhl(poNumber: string): Promise<Pick<DispatchResult, 'dhlBooked' | 'dhlShipmentId' | 'dhlError'>> {
+    const shipment = (await this.getPurchaseOrder(poNumber))!.shipments[0];
+    try {
+      const shipmentId = await bookDhlTransport({
+        poNumber,
+        lines: shipment.lines.map((line) => ({ sku: line.purchaseOrderLine.sku, quantity: line.quantity })),
+      });
+      // null: DHL_URL is not set, so nothing was booked
+      return shipmentId === null ? {} : { dhlBooked: true, dhlShipmentId: shipmentId };
+    } catch (error) {
+      return { dhlBooked: false, dhlError: error instanceof Error ? error.message : 'unknown error' };
+    }
   }
 
   // The Resend button: sends the dispatch notice again, with the same message_id, after the control tower was down

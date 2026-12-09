@@ -50,7 +50,7 @@ Every event is stored once in the `events` table, with the full envelope as JSON
 - `responsible_partner` is the partner that has to act next: `received_reserved` → warehouse, `sent_to_print` → printing, `printed_ready` → dhl, `in_transit` → dhl, `delivered` → none.
 - `delivery_failed` opens `failed_delivery`; the next `in_transit` or `delivered` closes it. `print_breakdown` opens `print_breakdown` on every affected order; `print_repaired` closes it.
 - `last_update_at` is the `meta.sent_at` of the newest event for the order.
-- `rejected_demand`, `po_dispatched`, `low_stock`, `goods_received`, `customs_hold` and `customs_released` only go to the feed. `print_started` and `picked_up` only update `last_update_at`.
+- `rejected_demand`, `po_dispatched`, `low_stock`, `low_stock_resolved` and `goods_received` only go to the feed. `print_started` and `picked_up` only update `last_update_at`.
 
 ### Low-stock alert (US-CT-03)
 
@@ -58,12 +58,15 @@ The warehouse sends two stock events. They are about a SKU, not an order, so the
 
 - `low_stock` opens the alert, with a reorder task: order the SKU from the Hong Kong supplier (with the quantity, when `reorder_quantity` is sent). Urgency is High when nothing is available, otherwise Medium.
 - `goods_received` with a line for that SKU, sent after the `low_stock`, closes it. A new `low_stock` opens it again.
+- `low_stock_resolved` for that SKU, sent after the `low_stock`, closes it too: the stock is back at or above the reorder point without a goods receipt (a stock correction, a release, a sellable return or a lower reorder point in the warehouse).
+- While the SKU stays below, the warehouse sends `low_stock` again when a warehouse action changes the numbers (e.g. a stock correction); the alert shows the newest one.
 - If Hong Kong already dispatched that SKU (`po_dispatched`) and that purchase order has not been received yet, the next action is to register its goods receipt on arrival.
 - If that shipment is held in customs (`customs_hold`, see below), the next action is to follow up with the Hong Kong supplier instead.
 
 | `message_type` | Source | `data` fields |
 | --- | --- | --- |
 | `low_stock` | warehouse | `sku`, `available_quantity` (0 or more), `reorder_point`; optional `reorder_quantity` (1 or more). The first three are the fields proposed in the Sprint 1 report (warehouse use case Check & Reserve Stock). |
+| `low_stock_resolved` | warehouse | `sku`, `available_quantity` (0 or more), `reorder_point` |
 | `goods_received` | warehouse | `po_number`, `lines[]` (`line_number`, `sku`, `quantity`), `received_at` |
 
 ```json

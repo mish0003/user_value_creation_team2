@@ -62,8 +62,8 @@ describe('parseEvent', () => {
   });
 
   // US-CT-03: both stock events come from the warehouse
-  it('only accepts low_stock and goods_received from the warehouse', () => {
-    for (const type of ['low_stock', 'goods_received']) {
+  it('only accepts low_stock, low_stock_resolved and goods_received from the warehouse', () => {
+    for (const type of ['low_stock', 'low_stock_resolved', 'goods_received']) {
       const body = example(type);
       body.meta.source = 'hongkong';
       expect(fieldsOf(body)).toEqual(['meta.source']);
@@ -87,6 +87,14 @@ describe('parseEvent', () => {
     expect(fieldsOf(body)).toEqual(['data.reorder_quantity']);
   });
 
+  it('requires the SKU, the available quantity and the reorder point in low_stock_resolved', () => {
+    const body = example('low_stock_resolved');
+    delete body.data.sku;
+    body.data.available_quantity = -1;
+    delete body.data.reorder_point;
+    expect(fieldsOf(body).sort()).toEqual(['data.available_quantity', 'data.reorder_point', 'data.sku']);
+  });
+
   it('requires a PO number, at least one line and received_at in goods_received', () => {
     const body = example('goods_received');
     body.data.po_number = 'PO-46';
@@ -99,6 +107,13 @@ describe('parseEvent', () => {
     const body = example('sent_to_print');
     body.data.note = 'blanks picked';
     expect(parseEvent(body).data.note).toBe('blanks picked');
+  });
+
+  it('accepts PO numbers and leg on DHL events', () => {
+    const body = example('in_transit');
+    body.data.order_number = 'PO-2026-000045';
+    body.data.leg = 'hk_to_warehouse';
+    expect(fieldsOf(body)).toEqual([]);
   });
 });
 
