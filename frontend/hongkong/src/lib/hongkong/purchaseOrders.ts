@@ -30,7 +30,7 @@ export type Shipment = {
 	dispatch_notice_sent: boolean;
 	// Only filled while the shipment is held in customs
 	customs_location: string | null;
-	customs_release_date: string | null;
+	expected_release_date: string | null;
 	lines: PurchaseOrderLine[];
 };
 
@@ -154,4 +154,18 @@ export function shipmentStatusLabel(status: string): string {
 // UTC, like the received date in the list, so both pages show the same day.
 export function formatTimestamp(timestamp: string): string {
 	return `${timestamp.slice(0, 10)} ${timestamp.slice(11, 16)} UTC`;
+}
+
+// The result of one load of a page's data
+export type LoadOutcome<T> = { kind: 'found'; data: T } | { kind: 'error'; message: string };
+
+// What a page shows after a load (review of #252): the full error only while nothing could be loaded yet.
+// A failed reload keeps the data that is already on screen and adds a small notice, so one failed 5-second poll
+// does not hide the page.
+export type PageData<T> = { data: T | null; errorMessage: string; refreshNotice: string };
+
+export function applyLoad<T>(current: T | null, outcome: LoadOutcome<T>): PageData<T> {
+	if (outcome.kind === 'found') return { data: outcome.data, errorMessage: '', refreshNotice: '' };
+	if (current === null) return { data: null, errorMessage: outcome.message, refreshNotice: '' };
+	return { data: current, errorMessage: '', refreshNotice: `Could not refresh: ${outcome.message}. The data below may be out of date.` };
 }

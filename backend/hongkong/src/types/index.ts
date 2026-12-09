@@ -24,7 +24,7 @@ export interface PurchaseOrderSummary {
 }
 
 // One shipment (ASN) of a purchase order, for the detail view (US-HK-04).
-// status: in_transit, or in_customs while customs holds it (then customs_location and customs_release_date are filled).
+// status: in_transit, or in_customs while customs holds it (then customs_location and expected_release_date are filled).
 export interface ShipmentSummary {
   asn_number: string;
   status: string;
@@ -33,7 +33,7 @@ export interface ShipmentSummary {
   // Whether the control tower got the dispatch notice
   dispatch_notice_sent: boolean;
   customs_location: string | null;
-  customs_release_date: string | null;
+  expected_release_date: string | null;
   lines: PurchaseOrderLineSummary[];
 }
 

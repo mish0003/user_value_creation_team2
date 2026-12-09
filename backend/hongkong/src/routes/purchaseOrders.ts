@@ -89,7 +89,8 @@ export function toShipmentSummary(row: ShipmentRow): ShipmentSummary {
     eta: row.eta,
     dispatch_notice_sent: Boolean(row.poDispatchedSentAt),
     customs_location: row.customsLocation,
-    customs_release_date: row.customsReleaseDate,
+    // Same name as in the customs_hold message to the control tower (review of #253)
+    expected_release_date: row.customsReleaseDate,
     // The quantity in this shipment, with the line_number and sku of the purchase order line
     lines: row.lines.map((line) => ({
       line_number: line.purchaseOrderLine.lineNumber,

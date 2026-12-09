@@ -293,7 +293,7 @@ describe('GET /api/purchase-orders/{po_number} (HK-08)', () => {
         eta: '2026-12-08',
         dispatch_notice_sent: true,
         customs_location: null,
-        customs_release_date: null,
+        expected_release_date: null,
         lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 200 }],
       },
     ]);
@@ -318,7 +318,7 @@ describe('GET /api/purchase-orders/{po_number} (HK-08)', () => {
 
     const body = await (await fetch(`${baseUrl}/api/purchase-orders/PO-2026-000044`)).json();
 
-    expect(body.data.shipments[0]).toMatchObject({ status: 'in_customs', customs_location: 'Rotterdam', customs_release_date: '2026-12-12' });
+    expect(body.data.shipments[0]).toMatchObject({ status: 'in_customs', customs_location: 'Rotterdam', expected_release_date: '2026-12-12' });
   });
 
   it('returns 404 NOT_FOUND for an unknown po_number', async () => {

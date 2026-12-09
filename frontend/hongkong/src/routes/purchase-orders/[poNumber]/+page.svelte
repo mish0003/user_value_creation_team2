@@ -8,6 +8,7 @@
 		shipmentStatusLabel,
 		formatTimestamp,
 		REFRESH_INTERVAL_MS,
+		applyLoad,
 		type PurchaseOrderDetail
 	} from '#lib/hongkong/purchaseOrders.js';
 
@@ -17,15 +18,15 @@
 	let purchaseOrder = $state<PurchaseOrderDetail | null>(null);
 	let isLoading = $state(true);
 	let errorMessage = $state('');
+	// A failed reload after the purchase order was loaded: the page keeps it and shows this notice
+	let refreshNotice = $state('');
 
 	async function refreshPurchaseOrder() {
 		const result = await loadPurchaseOrder(poNumber);
-		if (result.kind === 'found') {
-			purchaseOrder = result.purchaseOrder;
-			errorMessage = '';
-		} else {
-			errorMessage = result.message;
-		}
+		const next = applyLoad(purchaseOrder, result.kind === 'found' ? { kind: 'found', data: result.purchaseOrder } : result);
+		purchaseOrder = next.data;
+		errorMessage = next.errorMessage;
+		refreshNotice = next.refreshNotice;
 		isLoading = false;
 	}
 
@@ -50,6 +51,9 @@
 	{:else if errorMessage}
 		<p class="error" role="alert">Could not load the purchase order: {errorMessage}</p>
 	{:else if purchaseOrder}
+		{#if refreshNotice}
+			<p class="notice" role="status">{refreshNotice}</p>
+		{/if}
 		<p><span class="status {purchaseOrder.status}">{statusLabel(purchaseOrder.status)}</span></p>
 
 		<dl>
@@ -110,7 +114,7 @@
 							<dt>Customs location</dt>
 							<dd>{shipment.customs_location ?? '-'}</dd>
 							<dt>Expected release</dt>
-							<dd>{shipment.customs_release_date ?? '-'}</dd>
+							<dd>{shipment.expected_release_date ?? '-'}</dd>
 						{/if}
 						<dt>Contents</dt>
 						<dd>
@@ -201,5 +205,13 @@
 
 	.error {
 		color: #b00020;
+	}
+
+	/* A failed reload: small amber notice above the data that stays on screen */
+	.notice {
+		padding: 0.25rem 0.5rem;
+		border-radius: 4px;
+		background: #fff4e5;
+		color: #8a4b00;
 	}
 </style>

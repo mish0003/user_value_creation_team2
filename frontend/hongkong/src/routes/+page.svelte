@@ -9,6 +9,8 @@
 		REFRESH_INTERVAL_MS,
 		dispatchPurchaseOrder,
 		resendDispatchNotice,
+		applyLoad,
+		type LoadOutcome,
 		type PurchaseOrder,
 		type DispatchOutcome
 	} from '#lib/hongkong/purchaseOrders.js';
@@ -16,17 +18,24 @@
 	let purchaseOrders = $state<PurchaseOrder[]>([]);
 	let isLoading = $state(true);
 	let errorMessage = $state('');
+	// A failed reload after the list was loaded once: the list stays and this notice shows (review of #252)
+	let refreshNotice = $state('');
+	let hasLoaded = false;
 
 	async function refreshPurchaseOrders() {
+		let result: LoadOutcome<PurchaseOrder[]>;
 		try {
-			purchaseOrders = await loadPurchaseOrders();
-			errorMessage = '';
+			result = { kind: 'found', data: await loadPurchaseOrders() };
 		} catch (error) {
 			// Show a clear message instead of an empty page when the API is not running
-			errorMessage = error instanceof Error ? error.message : 'Could not load the purchase orders';
-		} finally {
-			isLoading = false;
+			result = { kind: 'error', message: error instanceof Error ? error.message : 'Could not load the purchase orders' };
 		}
+		const next = applyLoad(hasLoaded ? purchaseOrders : null, result);
+		purchaseOrders = next.data ?? [];
+		errorMessage = next.errorMessage;
+		refreshNotice = next.refreshNotice;
+		hasLoaded = hasLoaded || result.kind === 'found';
+		isLoading = false;
 	}
 
 	// The result of the last button click, shown above the table
@@ -60,6 +69,9 @@
 
 	{#if outcome}
 		<p class="outcome {outcome.kind}" role="status">{outcome.message}</p>
+	{/if}
+	{#if refreshNotice}
+		<p class="notice" role="status">{refreshNotice}</p>
 	{/if}
 
 	{#if isLoading}
@@ -161,6 +173,14 @@
 
 	.error {
 		color: #b00020;
+	}
+
+	/* A failed reload: small amber notice above the list that stays on screen (review of #252) */
+	.notice {
+		padding: 0.25rem 0.5rem;
+		border-radius: 4px;
+		background: #fff4e5;
+		color: #8a4b00;
 	}
 
 	.outcome {
