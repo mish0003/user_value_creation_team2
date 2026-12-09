@@ -48,3 +48,14 @@ model TaskDecision {
   updatedAt DateTime @updatedAt @map("updated_at")
   @@map("task_decisions")
 }
+
+// Supervisor-entered planning limits, not measurements from partner systems.
+model CapacityPlan {
+  partner String
+  date String
+  plannedOrders Int @map("planned_orders")
+  updatedBy String @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@id([partner, date])
+  @@map("capacity_plans")
+}
