@@ -20,6 +20,25 @@ export type PurchaseOrder = {
 	updated_at: string;
 };
 
+// One shipment (ASN) of a purchase order, for the detail view (US-HK-04)
+export type Shipment = {
+	asn_number: string;
+	// in_transit, or in_customs while customs holds it
+	status: string;
+	dispatched_at: string;
+	eta: string;
+	dispatch_notice_sent: boolean;
+	// Only filled while the shipment is held in customs
+	customs_location: string | null;
+	expected_release_date: string | null;
+	lines: PurchaseOrderLine[];
+};
+
+// One purchase order with its shipments, newest first (GET /api/purchase-orders/{po_number})
+export type PurchaseOrderDetail = PurchaseOrder & {
+	shipments: Shipment[];
+};
+
 // All purchase orders, newest first (HK-03). Goes through the API gateway: /hongkong/... -> hongkong service.
 export async function loadPurchaseOrders(): Promise<PurchaseOrder[]> {
 	const body = await api('/hongkong/api/purchase-orders');
@@ -97,4 +116,58 @@ export function dispatchPurchaseOrder(purchaseOrder: PurchaseOrder, request: typ
 // The Resend button: sends the dispatch notice again when the control tower was down
 export function resendDispatchNotice(purchaseOrder: PurchaseOrder, request: typeof fetch = fetch) {
 	return postDispatch(purchaseOrder, 'dispatch-notice', request);
+}
+
+// What the detail page gets: the purchase order, or a message to show instead
+export type DetailResult =
+	| { kind: 'found'; purchaseOrder: PurchaseOrderDetail }
+	| { kind: 'error'; message: string };
+
+// One purchase order with its shipments (US-HK-04).
+// We use fetch here instead of api(), because we need the error message from the answer body, e.g. for 404.
+export async function loadPurchaseOrder(poNumber: string, request: typeof fetch = fetch): Promise<DetailResult> {
+	let response: Response;
+	try {
+		response = await request(`${GATEWAY_URL}/hongkong/api/purchase-orders/${encodeURIComponent(poNumber)}`);
+	} catch {
+		return { kind: 'error', message: `The Hong Kong service could not be reached. Is the API gateway running on ${GATEWAY_URL}?` };
+	}
+	const body = await response.json().catch(() => null);
+
+	if (!response.ok) {
+		// 404: "Purchase order PO-2026-999999 does not exist"; 400: the field message, e.g. "po_number must look like PO-2026-000045"
+		const message = body?.error?.details?.[0]?.message ?? body?.error?.message ?? `${response.status} ${response.statusText}`;
+		return { kind: 'error', message };
+	}
+	return { kind: 'found', purchaseOrder: body.data };
+}
+
+// The shipment status as the supplier reads it; customs is the problem case, so the page colours it red
+const SHIPMENT_STATUS_LABELS: Record<string, string> = {
+	in_transit: 'In transit',
+	in_customs: 'In customs'
+};
+
+export function shipmentStatusLabel(status: string): string {
+	return SHIPMENT_STATUS_LABELS[status] ?? status;
+}
+
+// A timestamp from the API as date and time in UTC, e.g. '2026-11-23T09:00:00.000Z' -> '2026-11-23 09:00 UTC'.
+// UTC, like the received date in the list, so both pages show the same day.
+export function formatTimestamp(timestamp: string): string {
+	return `${timestamp.slice(0, 10)} ${timestamp.slice(11, 16)} UTC`;
+}
+
+// The result of one load of a page's data
+export type LoadOutcome<T> = { kind: 'found'; data: T } | { kind: 'error'; message: string };
+
+// What a page shows after a load (review of #252): the full error only while nothing could be loaded yet.
+// A failed reload keeps the data that is already on screen and adds a small notice, so one failed 5-second poll
+// does not hide the page.
+export type PageData<T> = { data: T | null; errorMessage: string; refreshNotice: string };
+
+export function applyLoad<T>(current: T | null, outcome: LoadOutcome<T>): PageData<T> {
+	if (outcome.kind === 'found') return { data: outcome.data, errorMessage: '', refreshNotice: '' };
+	if (current === null) return { data: null, errorMessage: outcome.message, refreshNotice: '' };
+	return { data: current, errorMessage: '', refreshNotice: `Could not refresh: ${outcome.message}. The data below may be out of date.` };
 }

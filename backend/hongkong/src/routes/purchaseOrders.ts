@@ -5,7 +5,7 @@ import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
 import { findRepeatedLines, isValidPoNumber } from '../lib/purchaseOrders.js';
-import type { PurchaseOrderSummary } from '../types/index.js';
+import type { PurchaseOrderDetail, PurchaseOrderSummary, ShipmentSummary } from '../types/index.js';
 
 export const purchaseOrdersRouter = Router();
 
@@ -69,6 +69,44 @@ export function toPurchaseOrderSummary(row: {
   };
 }
 
+// A shipment row as the service loads it: its lines point to the purchase order line for line_number and sku
+type ShipmentRow = {
+  asnNumber: string;
+  status: string;
+  dispatchedAt: Date;
+  eta: string;
+  poDispatchedSentAt: Date | null;
+  customsLocation: string | null;
+  customsReleaseDate: string | null;
+  lines: { quantity: number; purchaseOrderLine: { lineNumber: number; sku: string } }[];
+};
+
+export function toShipmentSummary(row: ShipmentRow): ShipmentSummary {
+  return {
+    asn_number: row.asnNumber,
+    status: row.status,
+    dispatched_at: row.dispatchedAt.toISOString(),
+    eta: row.eta,
+    dispatch_notice_sent: Boolean(row.poDispatchedSentAt),
+    customs_location: row.customsLocation,
+    // Same name as in the customs_hold message to the control tower (review of #253)
+    expected_release_date: row.customsReleaseDate,
+    // The quantity in this shipment, with the line_number and sku of the purchase order line
+    lines: row.lines.map((line) => ({
+      line_number: line.purchaseOrderLine.lineNumber,
+      sku: line.purchaseOrderLine.sku,
+      quantity: line.quantity,
+    })),
+  };
+}
+
+// The detail view (US-HK-04): everything from the list plus every shipment of the purchase order
+export function toPurchaseOrderDetail(
+  row: Omit<Parameters<typeof toPurchaseOrderSummary>[0], 'shipments'> & { shipments: ShipmentRow[] },
+): PurchaseOrderDetail {
+  return { ...toPurchaseOrderSummary(row), shipments: row.shipments.map(toShipmentSummary) };
+}
+
 // GET /api/purchase-orders – the supplier's purchase order list (HK-03).
 // Our own endpoint for our own page (contracts.md, section 5: services add their own frontend endpoints).
 purchaseOrdersRouter.get('/', asyncHandler(async (_req, res) => {
@@ -103,7 +141,8 @@ purchaseOrdersRouter.post('/', asyncHandler(async (req, res) => {
   });
 }));
 
-// GET /api/purchase-orders/{po_number} – purchase order status (HK-08, contracts.md section 5.4)
+// GET /api/purchase-orders/{po_number} – purchase order status (HK-08, contracts.md section 5.4).
+// Also the detail view of our own page (US-HK-04), so it adds the shipments.
 purchaseOrdersRouter.get('/:po_number', asyncHandler(async (req, res) => {
   const { po_number: poNumber } = poNumberParamsSchema.parse(req.params);
 
@@ -114,7 +153,7 @@ purchaseOrdersRouter.get('/:po_number', asyncHandler(async (req, res) => {
 
   res.json({
     meta: createMeta('purchase_order_status'),
-    data: toPurchaseOrderSummary(purchaseOrder),
+    data: toPurchaseOrderDetail(purchaseOrder),
   });
 }));
 

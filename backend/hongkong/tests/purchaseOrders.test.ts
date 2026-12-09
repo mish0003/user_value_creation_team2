@@ -35,7 +35,17 @@ const dispatchedOrder = {
   ...receivedOrder,
   poNumber: 'PO-2026-000044',
   status: 'dispatched',
-  shipments: [{ eta: '2026-12-08', poDispatchedSentAt: new Date('2026-11-23T09:00:01Z') }],
+  // A shipment as the service loads it (US-HK-04): the lines point to the purchase order line
+  shipments: [{
+    asnNumber: 'ASN-000044',
+    status: 'in_transit',
+    dispatchedAt: new Date('2026-11-23T09:00:00Z'),
+    eta: '2026-12-08',
+    poDispatchedSentAt: new Date('2026-11-23T09:00:01Z'),
+    customsLocation: null,
+    customsReleaseDate: null,
+    lines: [{ quantity: 200, purchaseOrderLine: { lineNumber: 1, sku: 'SKU02LW' } }],
+  }],
 };
 
 let server: Server;
@@ -264,6 +274,51 @@ describe('GET /api/purchase-orders/{po_number} (HK-08)', () => {
     expect(body.data.eta).toBe('2026-12-08');
     expect(body.data.dispatch_notice_sent).toBe(true);
     expect(getPurchaseOrder).toHaveBeenCalledWith('PO-2026-000044');
+  });
+
+  it('adds every shipment for the detail view (US-HK-04)', async () => {
+    getPurchaseOrder.mockResolvedValue(dispatchedOrder);
+
+    const body = await (await fetch(`${baseUrl}/api/purchase-orders/PO-2026-000044`)).json();
+
+    expect(body.data.lines).toEqual([
+      { line_number: 1, sku: 'SKU02LW', quantity: 200 },
+      { line_number: 2, sku: 'SKU01SB', quantity: 100 },
+    ]);
+    expect(body.data.shipments).toEqual([
+      {
+        asn_number: 'ASN-000044',
+        status: 'in_transit',
+        dispatched_at: '2026-11-23T09:00:00.000Z',
+        eta: '2026-12-08',
+        dispatch_notice_sent: true,
+        customs_location: null,
+        expected_release_date: null,
+        lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 200 }],
+      },
+    ]);
+  });
+
+  it('returns an empty shipment list for a purchase order that is not dispatched yet', async () => {
+    getPurchaseOrder.mockResolvedValue(receivedOrder);
+
+    const body = await (await fetch(`${baseUrl}/api/purchase-orders/PO-2026-000045`)).json();
+
+    expect(body.data.status).toBe('received');
+    expect(body.data.eta).toBeNull();
+    expect(body.data.shipments).toEqual([]);
+  });
+
+  it('shows where a shipment is held in customs and until when', async () => {
+    const [shipment] = dispatchedOrder.shipments;
+    getPurchaseOrder.mockResolvedValue({
+      ...dispatchedOrder,
+      shipments: [{ ...shipment, status: 'in_customs', customsLocation: 'Rotterdam', customsReleaseDate: '2026-12-12' }],
+    });
+
+    const body = await (await fetch(`${baseUrl}/api/purchase-orders/PO-2026-000044`)).json();
+
+    expect(body.data.shipments[0]).toMatchObject({ status: 'in_customs', customs_location: 'Rotterdam', expected_release_date: '2026-12-12' });
   });
 
   it('returns 404 NOT_FOUND for an unknown po_number', async () => {
