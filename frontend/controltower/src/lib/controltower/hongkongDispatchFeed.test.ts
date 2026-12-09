@@ -22,12 +22,12 @@ describe('Hong Kong dispatch notice in the activity log (US-CT-06)', () => {
   });
 
   it('shows the SKUs and quantities on the way and the ETA at the warehouse', () => {
-    expect(formatEventDetails(dispatchNotice)).toBe('SKU02LW × 200, SKU01SB × 100, eta: 2026-12-14');
+    expect(formatEventDetails(dispatchNotice)).toBe('SKU02LW × 200, SKU01SB × 100, eta: 14 Dec 2026, 01:00 CET');
   });
 
   it('still shows the ETA when a notice has no lines', () => {
     const withoutLines = { ...dispatchNotice, data: { po_number: 'PO-2026-000045', eta: '2026-12-14T00:00:00Z' } };
-    expect(formatEventDetails(withoutLines)).toBe('eta: 2026-12-14');
+    expect(formatEventDetails(withoutLines)).toBe('eta: 14 Dec 2026, 01:00 CET');
   });
 
   it('does not add lines to other messages that carry lines', () => {
