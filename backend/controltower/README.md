@@ -48,9 +48,9 @@ Every event is stored once in the `events` table, with the full envelope as JSON
 - `order_created` creates the order with status `received_reserved`.
 - `sent_to_print`, `printed`, `in_transit` and `delivered` set the status. The status only moves forward: a late event (e.g. `sent_to_print` after `in_transit`) is kept in the feed but does not move the status back.
 - `responsible_partner` is the partner that has to act next: `received_reserved` → warehouse, `sent_to_print` → printing, `printed_ready` → dhl, `in_transit` → dhl, `delivered` → none.
-- `delivery_failed` opens `failed_delivery`; the next `in_transit` or `delivered` closes it. `print_breakdown` opens `print_breakdown` on every affected order; `print_repaired` closes it. `customs_hold` opens `in_customs` and `customs_released` closes it (see below).
+- `delivery_failed` opens `failed_delivery`; the next `in_transit` or `delivered` closes it. `print_breakdown` opens `print_breakdown` on every affected order; `print_repaired` closes it.
 - `last_update_at` is the `meta.sent_at` of the newest event for the order.
-- `rejected_demand`, `po_dispatched`, `low_stock` and `goods_received` only go to the feed. `print_started` and `picked_up` only update `last_update_at`.
+- `rejected_demand`, `po_dispatched`, `low_stock`, `goods_received`, `customs_hold` and `customs_released` only go to the feed. `print_started` and `picked_up` only update `last_update_at`.
 
 ### Low-stock alert (US-CT-03)
 
@@ -84,17 +84,33 @@ The warehouse sends two stock events. They are about a SKU, not an order, so the
 }
 ```
 
-### In customs on affected orders (US-CT-05)
+Example (sent by the warehouse):
+
+```json
+{
+  "meta": {
+    "message_id": "b3f1c2e4-7a9d-4c1e-9f0a-2d6e8b5c4a11",
+    "message_type": "sent_to_print",
+    "source": "warehouse",
+    "sent_at": "2026-11-28T09:12:00Z",
+    "version": 1
+  },
+  "data": { "order_number": "ORD-2026-000123" }
+}
+```
+
+Inside Docker Compose, partners send to `http://controltower:3006/api/events`; outside Docker to `http://localhost:3006/api/events`.
+
+### Customs holds from Hong Kong (US-CT-05)
 
 Hong Kong sends two customs events (US-HK-09 and US-HK-10, requirement HK-04). They are not in contracts.md v1.1 yet (section 3 leaves "In customs" out), so the fields are listed here.
 
-Hong Kong does not know our customer orders, so a hold names the shipment and its SKUs. The control tower works out the affected orders itself (`src/lib/customs.ts`):
+**Design (review of #253):** a customs hold is a supply problem, not an order problem. The warehouse only creates an order after it has reserved stock for every line, and rejects an order it has no stock for (`rejected_demand`). So no order in the control tower waits for a Hong Kong shipment, and a hold cannot delay one. Marking orders "In customs" would flag orders that are on time. Instead:
 
-- `customs_hold` opens the exception `in_customs` on every order that still waits in the warehouse (status `received_reserved`) and has a line with a SKU on the held shipment. These orders are stored as the event's order numbers, so the hold shows in each order's feed.
-- `customs_released` for the same `asn_number` closes it. An order affected by two held shipments keeps `in_customs` until both are released.
-- `sent_to_print` also closes it: the blanks are picked, so the order no longer waits for the shipment.
-- The dashboard alert names the shipment, the location and the expected release date; the task goes to the Hong Kong supplier.
-- Known limit: an order placed while a hold is already open is not marked.
+- Both events only go to the feed (source `hongkong`). No order changes, and no task is made.
+- The dashboard shows one alert per held shipment until its `customs_released` arrives: shipment, purchase order, SKUs and quantities, location and expected release date. Responsible party: Hong Kong supplier. Urgency Medium; High once the expected release date has passed.
+- The low-stock alert of a SKU whose replenishment is held says to follow up with the Hong Kong supplier (see US-CT-03 above). That is where a hold hurts: the stock stays low, and new orders for that SKU can be rejected.
+- The exception state `in_customs` stays in the status model (requirement CT-06), but nothing sets it while the warehouse has no backorders.
 
 | `message_type` | Source | `data` fields |
 | --- | --- | --- |
@@ -126,23 +142,6 @@ Hong Kong does not know our customer orders, so a hold names the shipment and it
   }
 }
 ```
-
-Example (sent by the warehouse):
-
-```json
-{
-  "meta": {
-    "message_id": "b3f1c2e4-7a9d-4c1e-9f0a-2d6e8b5c4a11",
-    "message_type": "sent_to_print",
-    "source": "warehouse",
-    "sent_at": "2026-11-28T09:12:00Z",
-    "version": 1
-  },
-  "data": { "order_number": "ORD-2026-000123" }
-}
-```
-
-Inside Docker Compose, partners send to `http://controltower:3006/api/events`; outside Docker to `http://localhost:3006/api/events`.
 
 ## Checks
 

@@ -1,5 +1,4 @@
 import {capacityDates} from './deliveryExceptionDetails';
-import { customsHoldsForOrder, describeCustomsHold } from './customsHolds';
 import { buildFailedDeliveryAlerts, type ControlTowerEvent } from './alerts';
 import type { OrderOverview } from './orders';
 
@@ -83,11 +82,6 @@ export function buildOrderAlerts(orders: OrderOverview[], events: ControlTowerEv
       issue = `Failed delivery: ${alert.reason.replaceAll('_', ' ')}`;
       owner = alert.responsible_partner;
       action = alert.next_action;
-    }
-    // US-CT-05: where the shipment is held and when customs should release it
-    if (type === 'in_customs') {
-      const holds = customsHoldsForOrder(events, order.order_number);
-      if (holds.length > 0) issue = `Shipment held in customs: ${holds.map(describeCustomsHold).join('; ')}`;
     }
     if (type === 'print_breakdown') {
       const repairTime = expectedRepairTime(events, order.order_number);

@@ -9,7 +9,8 @@ import { PrismaClient } from '../src/generated/prisma/client.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { envelope, example } from './helpers/events.js';
 
-// US-CT-05 through real HTTP and a real SQLite database: customs_hold opens in_customs, customs_released closes it
+// US-CT-05 through real HTTP and a real SQLite database. A customs hold is a supply problem: the warehouse only accepts
+// orders whose stock it reserved, so no order waits for a held shipment. The messages go to the feed; no order changes.
 const storage = vi.hoisted(() => ({ client: null as unknown as PrismaClient }));
 vi.mock('../src/lib/prisma.js', () => ({ get prisma() { return storage.client; } }));
 import { app } from '../src/app.js';
@@ -71,111 +72,46 @@ function customs(type: 'customs_hold' | 'customs_released', asnNumber: string, s
   return body;
 }
 
-describe('In customs on affected orders (US-CT-05)', () => {
-  it('opens in_customs on the waiting orders that need a held SKU, and the release closes it', async () => {
+describe('customs holds from Hong Kong (US-CT-05)', () => {
+  it('stores the hold and the release in the feed of the Hong Kong supplier', async () => {
+    expect((await send(customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z'))).status).toBe(202);
+    expect((await send(customs('customs_released', 'ASN-000044', 'SKU02LW', '2026-11-29T09:00:00Z'))).status).toBe(202);
+
+    const feed = await (await fetch(`${baseUrl}/api/events?source=hongkong`)).json();
+    expect(feed.data.events.map((event: { meta: { message_type: string } }) => event.meta.message_type)).toEqual(['customs_released', 'customs_hold']);
+    expect(feed.data.events[1].data).toMatchObject({ asn_number: 'ASN-000044', customs_location: 'Port of Rotterdam', expected_release_date: '2026-12-12' });
+  });
+
+  it('does not change any order, also not one that needs a held SKU, because its stock is already reserved', async () => {
     await send(order('ORD-2026-000123', 'SKU02LW'));
-    await send(order('ORD-2026-000124', 'SKU03MP'));
+    const before = await (await fetch(`${baseUrl}/api/orders/ORD-2026-000123`)).json();
 
-    const response = await send(customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z'));
-    expect(response.status).toBe(202);
-    expect(await exceptionsOf('ORD-2026-000123')).toEqual(['in_customs']);
-    expect(await exceptionsOf('ORD-2026-000124')).toEqual([]);
+    await send(customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z'));
 
-    await send(customs('customs_released', 'ASN-000044', 'SKU02LW', '2026-11-29T09:00:00Z'));
+    const after = await (await fetch(`${baseUrl}/api/orders/ORD-2026-000123`)).json();
     expect(await exceptionsOf('ORD-2026-000123')).toEqual([]);
+    expect(after.data.status).toBe(before.data.status);
+    expect(after.data.last_update_at).toBe(before.data.last_update_at);
+    const orderFeed = await (await fetch(`${baseUrl}/api/events?order_number=ORD-2026-000123`)).json();
+    expect(orderFeed.data.events.map((event: { meta: { message_type: string } }) => event.meta.message_type)).toEqual(['order_created']);
   });
 
-  it('does not mark an order whose blanks are already picked', async () => {
-    await send(order('ORD-2026-000123', 'SKU02LW'));
-    await send(example('sent_to_print', '2026-11-28T10:00:00Z'));
-
-    await send(customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z'));
-
-    expect(await exceptionsOf('ORD-2026-000123')).toEqual([]);
-  });
-
-  it('closes in_customs when the blanks are picked while the shipment is still held', async () => {
+  it('makes no task; the dashboard shows the hold as an alert of the shipment', async () => {
     await send(order('ORD-2026-000123', 'SKU02LW'));
     await send(customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z'));
 
-    await send(example('sent_to_print', '2026-11-28T12:00:00Z'));
-
-    expect(await exceptionsOf('ORD-2026-000123')).toEqual([]);
+    const body = await (await fetch(`${baseUrl}/api/tasks`)).json();
+    expect(body.data.tasks.filter((task: { issue: string }) => task.issue.includes('customs'))).toEqual([]);
   });
 
-  it('leaves an order alone at the release when it was sent to print meanwhile', async () => {
-    await send(order('ORD-2026-000123', 'SKU02LW'));
-    await send(customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z'));
-    await send(example('sent_to_print', '2026-11-28T12:00:00Z'));
-
-    await send(customs('customs_released', 'ASN-000044', 'SKU02LW', '2026-11-29T09:00:00Z'));
-
-    const body = await (await fetch(`${baseUrl}/api/orders/ORD-2026-000123`)).json();
-    expect(body.data.last_update_at).toBe('2026-11-28T12:00:00.000Z');
-    const feed = await (await fetch(`${baseUrl}/api/events?order_number=ORD-2026-000123`)).json();
-    expect(feed.data.events.map((event: { meta: { message_type: string } }) => event.meta.message_type)).not.toContain('customs_released');
-  });
-
-  it('keeps in_customs while another held shipment still affects the order', async () => {
-    await send(order('ORD-2026-000123', 'SKU02LW'));
-    await send(customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z'));
-    await send(customs('customs_hold', 'ASN-000046', 'SKU02LW', '2026-11-28T12:00:00Z'));
-
-    await send(customs('customs_released', 'ASN-000044', 'SKU02LW', '2026-11-29T09:00:00Z'));
-    expect(await exceptionsOf('ORD-2026-000123')).toEqual(['in_customs']);
-
-    await send(customs('customs_released', 'ASN-000046', 'SKU02LW', '2026-11-29T10:00:00Z'));
-    expect(await exceptionsOf('ORD-2026-000123')).toEqual([]);
-  });
-
-  it('keeps other exceptions of the order', async () => {
-    await send(order('ORD-2026-000123', 'SKU02LW'));
-    await send(envelope('print_breakdown', 'printing', { affected_order_numbers: ['ORD-2026-000123'], expected_repair_at: '2026-11-29T12:00:00Z' }, '2026-11-28T10:00:00Z'));
-
-    await send(customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z'));
-    expect((await exceptionsOf('ORD-2026-000123')).sort()).toEqual(['in_customs', 'print_breakdown']);
-
-    await send(customs('customs_released', 'ASN-000044', 'SKU02LW', '2026-11-29T09:00:00Z'));
-    expect(await exceptionsOf('ORD-2026-000123')).toEqual(['print_breakdown']);
-  });
-
-  it('changes nothing when the same hold arrives twice', async () => {
-    await send(order('ORD-2026-000123', 'SKU02LW'));
+  it('stores the same hold only once', async () => {
     const hold = customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z');
     await send(hold);
 
     const again = await (await send(hold)).json();
 
     expect(again.data.duplicate).toBe(true);
-    expect(await exceptionsOf('ORD-2026-000123')).toEqual(['in_customs']);
     expect(await storage.client.event.count({ where: { messageType: 'customs_hold' } })).toBe(1);
-  });
-
-  it('stores a hold that affects no order in the feed only', async () => {
-    const response = await send(customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z'));
-    expect(response.status).toBe(202);
-
-    const feed = await (await fetch(`${baseUrl}/api/events?source=hongkong`)).json();
-    expect(feed.data.events.map((event: { meta: { message_type: string } }) => event.meta.message_type)).toEqual(['customs_hold']);
-  });
-
-  it('shows the hold and the release in the feed of each affected order', async () => {
-    await send(order('ORD-2026-000123', 'SKU02LW'));
-    await send(customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z'));
-    await send(customs('customs_released', 'ASN-000044', 'SKU02LW', '2026-11-29T09:00:00Z'));
-
-    const feed = await (await fetch(`${baseUrl}/api/events?order_number=ORD-2026-000123`)).json();
-    expect(feed.data.events.map((event: { meta: { message_type: string } }) => event.meta.message_type))
-      .toEqual(['customs_released', 'customs_hold', 'order_created']);
-  });
-
-  it('makes a task for the Hong Kong supplier', async () => {
-    await send(order('ORD-2026-000123', 'SKU02LW'));
-    await send(customs('customs_hold', 'ASN-000044', 'SKU02LW', '2026-11-28T11:00:00Z'));
-
-    const body = await (await fetch(`${baseUrl}/api/tasks`)).json();
-    const task = body.data.tasks.find((item: { reference: string; issue: string }) => item.reference === 'ORD-2026-000123' && item.issue === 'in customs');
-    expect(task).toMatchObject({ responsible_party: 'Hong Kong supplier', next_action: 'Contact the Hong Kong supplier about the customs release' });
   });
 
   it('rejects a customs hold without a location with 400', async () => {

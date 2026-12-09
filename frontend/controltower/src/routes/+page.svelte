@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  // US-CT-05: one alert per Hong Kong shipment held in customs
+  import { buildCustomsAlerts } from '#lib/controltower/customsHolds.ts';
   import { buildTimingAlerts } from '#lib/controltower/deliveryTiming.ts';
   import DeliveryIndicator from '#lib/controltower/DeliveryIndicator.svelte';
   import { loadOrders, type OrderOverview } from '#lib/controltower/orders.ts';
@@ -31,6 +33,7 @@
 
   let sortedAlerts = $derived([
     ...stockAlerts.map(a => ({...a,reference:a.sku,customer_type:null})),
+    ...buildCustomsAlerts(events, checkedAt),
     ...alerts.map(a => ({...a,reference:a.order_number,customer_type:orders.find(o=>o.order_number===a.order_number)?.customer_type??null}))
   ].sort(comparePriority));
 
@@ -68,9 +71,9 @@
   </header>
   <OrderSearch {orders} />
 
-  {#if alerts.length + stockAlerts.length > 0}
+  {#if sortedAlerts.length > 0}
     <div class="alerts-box" aria-labelledby="alert-heading">
-      <h2 id="alert-heading">Open alerts ({alerts.length + stockAlerts.length})</h2>
+      <h2 id="alert-heading">Open alerts ({sortedAlerts.length})</h2>
       <ul>
         {#each sortedAlerts as alert, i (`${alert.reference}:${i}`)}
           <li><strong>{alert.reference}</strong><dl><dt>Issue</dt><dd>{alert.issue}</dd><dt>Urgency</dt><dd>{alert.urgency}</dd><dt>Responsible party</dt><dd>{alert.responsible_party}</dd><dt>Suggested next action</dt><dd>{alert.next_action}</dd></dl></li>

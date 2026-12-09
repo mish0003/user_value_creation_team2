@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { customsHoldsForOrder, describeCustomsHold, openCustomsHolds } from './customsHolds';
-import { buildOrderAlerts } from './orderAlerts';
+import { buildCustomsAlerts, describeCustomsHold, openCustomsHolds } from './customsHolds';
 import { formatEventDetails, type ControlTowerEvent } from './alerts';
 import { buildStockAlerts } from './stockAlerts';
-import type { OrderOverview } from './orders';
 
 // US-CT-05: details of a Hong Kong shipment held in customs on the dashboard
 function event(message_type: string, sent_at: string, data: Record<string, unknown>, source = 'hongkong'): ControlTowerEvent {
@@ -15,18 +13,10 @@ const hold = (asn: string, sku: string, sentAt: string, location = 'Port of Rott
   event('customs_hold', sentAt, { po_number: `PO-2026-${asn.slice(-6)}`, asn_number: asn, lines: lines(sku), customs_location: location, expected_release_date: release, held_at: sentAt });
 const release = (asn: string, sku: string, sentAt: string) =>
   event('customs_released', sentAt, { po_number: `PO-2026-${asn.slice(-6)}`, asn_number: asn, lines: lines(sku), released_at: sentAt });
-const orderCreated = (orderNumber: string, sku: string) =>
-  event('order_created', '2026-12-01T08:00:00Z', { order_number: orderNumber, lines: [{ line_number: 1, sku, quantity: 2 }] }, 'webshop');
-
-const order: OrderOverview = {
-  order_number: 'ORD-2026-000123', customer_type: 'B2C', status: 'received_reserved', open_exceptions: ['in_customs'],
-  promised_delivery_date: '2026-12-10', last_update_at: '2026-12-01T10:00:00Z', responsible_partner: 'warehouse',
-};
-
 describe('openCustomsHolds', () => {
   it('lists a held shipment until its release comes in', () => {
     expect(openCustomsHolds([hold('ASN-000044', 'SKU02LW', '2026-12-01T10:00:00Z')])).toEqual([
-      { asn_number: 'ASN-000044', po_number: 'PO-2026-000044', customs_location: 'Port of Rotterdam', expected_release_date: '2026-12-12', skus: ['SKU02LW'] },
+      { asn_number: 'ASN-000044', po_number: 'PO-2026-000044', customs_location: 'Port of Rotterdam', expected_release_date: '2026-12-12', skus: ['SKU02LW'], contents: ['SKU02LW × 300'] },
     ]);
     expect(openCustomsHolds([
       release('ASN-000044', 'SKU02LW', '2026-12-02T10:00:00Z'),
@@ -45,32 +35,34 @@ describe('openCustomsHolds', () => {
   });
 });
 
-describe('customsHoldsForOrder', () => {
-  const events = [orderCreated('ORD-2026-000123', 'SKU02LW'), hold('ASN-000044', 'SKU02LW', '2026-12-01T10:00:00Z'), hold('ASN-000046', 'SKU03MP', '2026-12-01T11:00:00Z')];
+describe('the customs alert per held shipment (US-CT-05, review of #253)', () => {
+  const now = new Date('2026-12-08T10:00:00Z');
 
-  it('finds only the holds with a SKU the order needs', () => {
-    expect(customsHoldsForOrder(events, 'ORD-2026-000123').map((item) => item.asn_number)).toEqual(['ASN-000044']);
-  });
-
-  it('finds nothing for an order the control tower has no lines for', () => {
-    expect(customsHoldsForOrder(events, 'ORD-2026-999999')).toEqual([]);
-  });
-});
-
-describe('the In customs alert (US-CT-05)', () => {
-  it('says where the shipment is held and when it should be released', () => {
-    const events = [orderCreated('ORD-2026-000123', 'SKU02LW'), hold('ASN-000044', 'SKU02LW', '2026-12-01T10:00:00Z')];
-    const [alert] = buildOrderAlerts([order], events, new Date('2026-12-02T10:00:00Z'));
-    expect(alert).toMatchObject({
-      exception_type: 'in_customs',
-      issue: 'Shipment held in customs: ASN-000044 (PO-2026-000044) at Port of Rotterdam, expected release 2026-12-12',
+  it('names the shipment, the location, the expected release and what is on it', () => {
+    expect(buildCustomsAlerts([hold('ASN-000044', 'SKU02LW', '2026-12-07T10:00:00Z')], now)).toEqual([{
+      reference: 'PO-2026-000044',
+      customer_type: null,
+      exception_type: 'customs_hold',
+      issue: 'Shipment held in customs: ASN-000044 (PO-2026-000044) at Port of Rotterdam, expected release 2026-12-12 (SKU02LW × 300)',
+      urgency: 'Medium',
       responsible_party: 'Hong Kong supplier',
-    });
+      next_action: 'Contact the Hong Kong supplier about the customs release of ASN-000044',
+    }]);
   });
 
-  it('keeps the general text when the hold is not in the loaded events', () => {
-    const [alert] = buildOrderAlerts([order], [], new Date('2026-12-02T10:00:00Z'));
-    expect(alert.issue).toBe('Shipment held in customs');
+  it('is High once the expected release date has passed', () => {
+    const [alert] = buildCustomsAlerts([hold('ASN-000044', 'SKU02LW', '2026-12-01T10:00:00Z', 'Port of Rotterdam', '2026-12-05')], now);
+    expect(alert.urgency).toBe('High');
+    expect(alert.next_action).toBe('The expected release date has passed: ask the Hong Kong supplier for a new release date of ASN-000044');
+  });
+
+  it('closes with the release', () => {
+    expect(buildCustomsAlerts([hold('ASN-000044', 'SKU02LW', '2026-12-07T10:00:00Z'), release('ASN-000044', 'SKU02LW', '2026-12-08T09:00:00Z')], now)).toEqual([]);
+  });
+
+  it('shows one alert per held shipment', () => {
+    const alerts = buildCustomsAlerts([hold('ASN-000044', 'SKU02LW', '2026-12-07T10:00:00Z'), hold('ASN-000046', 'SKU03MP', '2026-12-07T11:00:00Z', 'Schiphol', '2026-12-10')], now);
+    expect(alerts.map((alert) => alert.reference)).toEqual(['PO-2026-000046', 'PO-2026-000044']);
   });
 });
 

@@ -56,7 +56,7 @@ export class TaskService {
             prisma.order.findMany({ where: { openExceptions: { not: '[]' } } })
         ]);
         const tasks = stockTasks(events);
-        const opening: Record<string, string> = { failed_delivery: 'delivery_failed', print_breakdown: 'print_breakdown', carrier_capacity_shortage: 'capacity_shortage', in_customs: 'customs_hold' };
+        const opening: Record<string, string> = { failed_delivery: 'delivery_failed', print_breakdown: 'print_breakdown', carrier_capacity_shortage: 'capacity_shortage' };
         for (const order of orders)
             for (const type of JSON.parse(order.openExceptions) as string[]) {
                 const event = events.find(e => e.messageType === (opening[type] ?? type) && e.orderNumbers.includes(`"${order.orderNumber}"`));
@@ -72,8 +72,8 @@ export class TaskService {
                 const delay = Math.floor((Date.parse(reference) - Date.parse(order.promisedDeliveryDate)) / 86400000);
                 const urgency = delay > 2 ? 'High' : delay > 0 ? 'Medium' : 'Low';
                 tasks.push({ task_id: `order:${order.orderNumber}:${type}:${event?.messageId ?? 'current'}`, reference: order.orderNumber, customer_type: order.customerType, urgency,
-                    issue: label, next_action: type === 'in_customs' ? 'Contact the Hong Kong supplier about the customs release' : type === 'print_breakdown' ? 'Contact printing to confirm repair and recovery' : type === 'failed_delivery' ? 'Contact DHL and the customer before the next attempt' : type === 'carrier_capacity_shortage' || type === 'shipment_unknown' ? 'Contact DHL to confirm transport recovery' : `Contact ${order.responsiblePartner ?? 'the responsible partner'} to resolve ${label}`,
-                    responsible_party: type === 'in_customs' ? 'Hong Kong supplier' : type === 'print_breakdown' ? 'Printing' : type === 'failed_delivery' || type === 'carrier_capacity_shortage' || type === 'shipment_unknown' ? 'DHL' : order.responsiblePartner ?? 'Operations coordinator' });
+                    issue: label, next_action: type === 'print_breakdown' ? 'Contact printing to confirm repair and recovery' : type === 'failed_delivery' ? 'Contact DHL and the customer before the next attempt' : type === 'carrier_capacity_shortage' || type === 'shipment_unknown' ? 'Contact DHL to confirm transport recovery' : `Contact ${order.responsiblePartner ?? 'the responsible partner'} to resolve ${label}`,
+                    responsible_party: type === 'print_breakdown' ? 'Printing' : type === 'failed_delivery' || type === 'carrier_capacity_shortage' || type === 'shipment_unknown' ? 'DHL' : order.responsiblePartner ?? 'Operations coordinator' });
             }
         return tasks.sort(priority);
     }

@@ -1,14 +1,18 @@
 import type { ControlTowerEvent } from './alerts';
+import type { Urgency } from './orderAlerts';
 
 // US-CT-05: a Hong Kong shipment that customs holds (customs_hold) and has not released yet (customs_released).
-// The control tower backend decides which orders get the exception in_customs; this file only finds the
-// details of the hold for the alert text: where the shipment is held and when it should be released.
+// A hold is a supply problem, not an order problem (review of #253): the warehouse only accepts an order after it
+// reserved the stock, so no order waits for the shipment. The dashboard shows one alert per held shipment, and the
+// low-stock alert of its SKUs says the replenishment is held.
 export interface CustomsHold {
   asn_number: string;
   po_number: string;
   customs_location: string;
   expected_release_date: string;
   skus: string[];
+  // e.g. ['SKU02LW × 300']
+  contents: string[];
 }
 
 function sentAt(event: ControlTowerEvent): number {
@@ -42,21 +46,44 @@ export function openCustomsHolds(events: ControlTowerEvent[]): CustomsHold[] {
       customs_location: text(event.data.customs_location, 'an unknown location'),
       expected_release_date: text(event.data.expected_release_date, 'unknown'),
       skus: skusOf(event.data),
+      contents: (Array.isArray(event.data.lines) ? (event.data.lines as { sku?: unknown; quantity?: unknown }[]) : [])
+        .filter((line) => typeof line.sku === 'string')
+        .map((line) => `${line.sku} × ${line.quantity}`),
     }))
     .sort((a, b) => a.expected_release_date.localeCompare(b.expected_release_date) || a.asn_number.localeCompare(b.asn_number));
-}
-
-// The open holds that affect one order: the order (its order_created event) has a line with a held SKU
-export function customsHoldsForOrder(events: ControlTowerEvent[], orderNumber: string): CustomsHold[] {
-  const orderSkus = new Set(
-    events
-      .filter((event) => event.meta?.message_type === 'order_created' && event.data?.order_number === orderNumber)
-      .flatMap((event) => skusOf(event.data)),
-  );
-  return openCustomsHolds(events).filter((hold) => hold.skus.some((sku) => orderSkus.has(sku)));
 }
 
 // One hold in words, e.g. "ASN-000044 (PO-2026-000044) at Port of Rotterdam, expected release 2026-12-12"
 export function describeCustomsHold(hold: CustomsHold): string {
   return `${hold.asn_number} (${hold.po_number}) at ${hold.customs_location}, expected release ${hold.expected_release_date}`;
+}
+
+// One dashboard alert per held shipment, in the same shape as the other alerts (US-CT-09): issue, urgency,
+// responsible party and next action. Urgency is Medium, and High once the expected release date has passed.
+export interface CustomsAlert {
+  reference: string;
+  customer_type: null;
+  exception_type: 'customs_hold';
+  issue: string;
+  urgency: Urgency;
+  responsible_party: string;
+  next_action: string;
+}
+
+export function buildCustomsAlerts(events: ControlTowerEvent[], now = new Date()): CustomsAlert[] {
+  const today = now.toISOString().slice(0, 10);
+  return openCustomsHolds(events).map((hold) => {
+    const overdue = /^\d{4}-\d{2}-\d{2}$/.test(hold.expected_release_date) && hold.expected_release_date < today;
+    return {
+      reference: hold.po_number,
+      customer_type: null,
+      exception_type: 'customs_hold',
+      issue: `Shipment held in customs: ${describeCustomsHold(hold)}${hold.contents.length > 0 ? ` (${hold.contents.join(', ')})` : ''}`,
+      urgency: overdue ? 'High' : 'Medium',
+      responsible_party: 'Hong Kong supplier',
+      next_action: overdue
+        ? `The expected release date has passed: ask the Hong Kong supplier for a new release date of ${hold.asn_number}`
+        : `Contact the Hong Kong supplier about the customs release of ${hold.asn_number}`,
+    };
+  });
 }
