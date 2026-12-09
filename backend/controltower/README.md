@@ -34,7 +34,7 @@ Status updates remain partner-driven: the `orders` table is filled only by `POST
 
 ## Receiving events
 
-`POST /api/events` takes the envelope from contracts.md section 2, with `meta.message_type` set to one of the 12 event types in section 6, or one of the two warehouse stock events below (US-CT-03).
+`POST /api/events` takes the envelope from contracts.md section 2, with `meta.message_type` set to one of the 12 event types in section 6, one of the two warehouse stock events (US-CT-03) or one of the two Hong Kong customs events (US-CT-05) below.
 
 | Case | Answer |
 | --- | --- |
@@ -61,6 +61,7 @@ The warehouse sends two stock events. They are about a SKU, not an order, so the
 - `low_stock_resolved` for that SKU, sent after the `low_stock`, closes it too: the stock is back at or above the reorder point without a goods receipt (a stock correction, a release, a sellable return or a lower reorder point in the warehouse).
 - While the SKU stays below, the warehouse sends `low_stock` again when a warehouse action changes the numbers (e.g. a stock correction); the alert shows the newest one.
 - If Hong Kong already dispatched that SKU (`po_dispatched`) and that purchase order has not been received yet, the next action is to register its goods receipt on arrival.
+- If that shipment is held in customs (`customs_hold`, see below), the next action is to follow up with the Hong Kong supplier instead.
 
 | `message_type` | Source | `data` fields |
 | --- | --- | --- |
@@ -102,6 +103,48 @@ Example (sent by the warehouse):
 ```
 
 Inside Docker Compose, partners send to `http://controltower:3006/api/events`; outside Docker to `http://localhost:3006/api/events`.
+
+### Customs holds from Hong Kong (US-CT-05)
+
+Hong Kong sends two customs events (US-HK-09 and US-HK-10, requirement HK-04). They are not in contracts.md v1.1 yet (section 3 leaves "In customs" out), so the fields are listed here.
+
+**Design (review of #253):** a customs hold is a supply problem, not an order problem. The warehouse only creates an order after it has reserved stock for every line, and rejects an order it has no stock for (`rejected_demand`). So no order in the control tower waits for a Hong Kong shipment, and a hold cannot delay one. Marking orders "In customs" would flag orders that are on time. Instead:
+
+- Both events only go to the feed (source `hongkong`). No order changes, and no task is made.
+- The dashboard shows one alert per held shipment until its `customs_released` arrives: shipment, purchase order, SKUs and quantities, location and expected release date. Responsible party: Hong Kong supplier. Urgency Medium; High once the expected release date has passed.
+- The low-stock alert of a SKU whose replenishment is held says to follow up with the Hong Kong supplier (see US-CT-03 above). That is where a hold hurts: the stock stays low, and new orders for that SKU can be rejected.
+- The exception state `in_customs` stays in the status model (requirement CT-06), but nothing sets it while the warehouse has no backorders.
+
+| `message_type` | Source | `data` fields |
+| --- | --- | --- |
+| `customs_hold` | hongkong | `po_number`, `asn_number`, `lines[]` (`line_number`, `sku`, `quantity`), `customs_location`, `expected_release_date` (YYYY-MM-DD), `held_at` |
+| `customs_released` | hongkong | `po_number`, `asn_number`, `lines[]` (`line_number`, `sku`, `quantity`), `released_at` |
+
+```json
+{
+  "meta": { "message_id": "3a7c9e1b-5d2f-4b8a-9c6e-0f1a2b3c4d5e", "message_type": "customs_hold", "source": "hongkong", "sent_at": "2026-12-07T10:00:00Z", "version": 1 },
+  "data": {
+    "po_number": "PO-2026-000044",
+    "asn_number": "ASN-000044",
+    "lines": [ { "line_number": 1, "sku": "SKU02LW", "quantity": 300 } ],
+    "customs_location": "Port of Rotterdam",
+    "expected_release_date": "2026-12-12",
+    "held_at": "2026-12-07T10:00:00Z"
+  }
+}
+```
+
+```json
+{
+  "meta": { "message_id": "8b2d4f6a-1c3e-4a5b-8d7f-9e0a1b2c3d4e", "message_type": "customs_released", "source": "hongkong", "sent_at": "2026-12-11T15:00:00Z", "version": 1 },
+  "data": {
+    "po_number": "PO-2026-000044",
+    "asn_number": "ASN-000044",
+    "lines": [ { "line_number": 1, "sku": "SKU02LW", "quantity": 300 } ],
+    "released_at": "2026-12-11T15:00:00Z"
+  }
+}
+```
 
 ## Checks
 
