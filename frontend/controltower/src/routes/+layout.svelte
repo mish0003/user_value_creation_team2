@@ -4,6 +4,7 @@
 
 <nav aria-label="Control tower">
   <a href="/">Dashboard</a>
+  <a href="/history">Completed orders</a>
   <a href="/reorder-settings">Reorder settings</a>
   <a href="/management">Management KPIs</a>
 </nav>

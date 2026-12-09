@@ -12,7 +12,7 @@ export interface OrderOverview {
 
 type ApiRequester = (path: string, options?: RequestInit) => Promise<unknown>;
 
-function isOrder(value: unknown): value is OrderOverview {
+export function isOrder(value: unknown): value is OrderOverview {
   if (!value || typeof value !== 'object') return false;
   const order = value as Record<string, unknown>;
   return typeof order.order_number === 'string'
@@ -37,4 +37,14 @@ export async function loadOrders(requester: ApiRequester = api) {
   } catch {
     return { orders: [] as OrderOverview[], unavailable: true };
   }
+}
+
+export async function loadOrderHistory(query: string, offset: number, requester: ApiRequester = api) {
+  const params = new URLSearchParams({ query: query.trim(), offset: String(offset), limit: '50' });
+  const payload = await requester(`/controltower/api/orders/history?${params}`, { signal: AbortSignal.timeout(5000) });
+  const data = (payload as { data?: { orders?: unknown; has_more?: unknown } })?.data;
+  if (!Array.isArray(data?.orders) || !data.orders.every(isOrder) || typeof data.has_more !== 'boolean') {
+    throw new Error('Invalid completed order response');
+  }
+  return { orders: data.orders, hasMore: data.has_more };
 }
