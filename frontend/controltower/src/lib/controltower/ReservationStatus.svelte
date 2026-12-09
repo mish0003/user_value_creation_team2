@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatTimestamp } from './time';
   import {
     loadReservationStatus,
     reservationStatusLabel,
@@ -16,7 +17,7 @@
   async function check() {
     checking = true;
     result = await loadReservationStatus(orderNumber);
-    checkedAt = new Date().toLocaleTimeString('nl-NL');
+    checkedAt = formatTimestamp(new Date().toISOString());
     checking = false;
   }
 </script>

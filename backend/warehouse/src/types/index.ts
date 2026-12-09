@@ -60,7 +60,7 @@ export interface PurchaseOrderLineSummary {
 // One purchase order to Hong Kong (GET /api/purchase-orders, our own endpoint)
 export interface PurchaseOrderSummary {
   po_number: string;
-  status: string; // PENDING, SENT_TO_SUPPLIER, IN_TRANSIT or RECEIVED
+  status: string; // PENDING, SENT_TO_SUPPLIER, IN_TRANSIT, ARRIVED or RECEIVED
   trigger_type: string;
   expected_delivery: string | null;
   created_at: string;

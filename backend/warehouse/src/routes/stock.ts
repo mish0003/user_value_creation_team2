@@ -119,13 +119,20 @@ stockRouter.post('/corrections', asyncHandler(async (req, res) => {
 
   // The correction is already saved; a failing check or an unreachable control tower only gives a warning
   let lowStockMessageSent = false;
+  let lowStockResolvedSent = false;
   let warning: string | null = null;
   try {
-    const [check] = await stockAlertService.checkLowStock([correction.stockId]);
-    if (check?.action === 'open_alert') {
+    // A warehouse action: changed numbers while still below the reorder point are reported again
+    const [check] = await stockAlertService.checkLowStock([correction.stockId], { reportChanges: true });
+    if (check?.action === 'open_alert' || check?.action === 'update_alert') {
       lowStockMessageSent = check.controlTowerNotified === true;
       if (!lowStockMessageSent) {
         warning = `Stock corrected, but the control tower was not told about the low stock (${check.controlTowerError})`;
+      }
+    } else if (check?.action === 'resolve_alert') {
+      lowStockResolvedSent = check.controlTowerNotified === true;
+      if (!lowStockResolvedSent) {
+        warning = `Stock corrected, but the control tower was not told that the stock is back (${check.controlTowerError})`;
       }
     }
   } catch (error) {
@@ -145,6 +152,7 @@ stockRouter.post('/corrections', asyncHandler(async (req, res) => {
       previous_quantity_on_hand: correction.previousQuantityOnHand,
       quantity_change: correction.quantityChange,
       low_stock_message_sent: lowStockMessageSent,
+      low_stock_resolved_sent: lowStockResolvedSent,
       warning,
     },
   });
@@ -167,13 +175,20 @@ stockRouter.put('/:sku/reorder-settings', asyncHandler(async (req, res) => {
 
   // The new values are already saved; a failing check or an unreachable control tower only gives a warning
   let lowStockMessageSent = false;
+  let lowStockResolvedSent = false;
   let warning: string | null = null;
   try {
-    const [check] = await stockAlertService.checkLowStock([change.stockId]);
-    if (check?.action === 'open_alert') {
+    // A warehouse action: changed numbers while still below the reorder point are reported again
+    const [check] = await stockAlertService.checkLowStock([change.stockId], { reportChanges: true });
+    if (check?.action === 'open_alert' || check?.action === 'update_alert') {
       lowStockMessageSent = check.controlTowerNotified === true;
       if (!lowStockMessageSent) {
         warning = `Reorder settings saved, but the control tower was not told about the low stock (${check.controlTowerError})`;
+      }
+    } else if (check?.action === 'resolve_alert') {
+      lowStockResolvedSent = check.controlTowerNotified === true;
+      if (!lowStockResolvedSent) {
+        warning = `Reorder settings saved, but the control tower was not told that the stock is back (${check.controlTowerError})`;
       }
     }
   } catch (error) {
@@ -193,6 +208,7 @@ stockRouter.put('/:sku/reorder-settings', asyncHandler(async (req, res) => {
       previous_reorder_point: change.previousReorderPoint,
       previous_reorder_quantity: change.previousReorderQuantity,
       low_stock_message_sent: lowStockMessageSent,
+      low_stock_resolved_sent: lowStockResolvedSent,
       warning,
     },
   });

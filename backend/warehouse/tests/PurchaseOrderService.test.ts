@@ -194,3 +194,32 @@ describe('getPurchaseOrders', () => {
     expect(tx.replenishmentOrder.findMany.mock.calls[0][0].where).toEqual({});
   });
 });
+
+describe('markArrived', () => {
+  it('sets a purchase order that DHL delivered to ARRIVED', async () => {
+    const result = await service.markArrived('PO-2026-000045');
+
+    expect(tx.replenishmentOrder.update).toHaveBeenCalledWith({ where: { id: 2 }, data: { status: 'ARRIVED' } });
+    expect(result.status).toBe('ARRIVED');
+  });
+
+  it('changes nothing when it already arrived (DHL may call twice)', async () => {
+    tx.replenishmentOrder.findUnique.mockResolvedValue({ ...order, status: 'ARRIVED' });
+
+    await service.markArrived('PO-2026-000045');
+
+    expect(tx.replenishmentOrder.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a purchase order that was already received with 409 INVALID_STATUS', async () => {
+    tx.replenishmentOrder.findUnique.mockResolvedValue({ ...order, status: 'RECEIVED' });
+
+    await expect(service.markArrived('PO-2026-000045')).rejects.toMatchObject({ status: 409, code: 'INVALID_STATUS' });
+  });
+
+  it('returns 404 NOT_FOUND for an unknown purchase order', async () => {
+    tx.replenishmentOrder.findUnique.mockResolvedValue(null);
+
+    await expect(service.markArrived('PO-2026-000999')).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+  });
+});

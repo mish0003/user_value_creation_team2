@@ -11,12 +11,18 @@ const { getShipments, getShipmentById, updateStatus, updateEta } = vi.hoisted(()
 const { sendControlTowerEvent } = vi.hoisted(() => ({
   sendControlTowerEvent: vi.fn(),
 }));
+const { notifyPrintingBlanksReady } = vi.hoisted(() => ({
+  notifyPrintingBlanksReady: vi.fn(),
+}));
 
 vi.mock('../src/services/index.js', () => ({
   shipmentService: { getShipments, getShipmentById, updateStatus, updateEta },
 }));
 vi.mock('../src/lib/controlTower.js', () => ({
   sendControlTowerEvent,
+}));
+vi.mock('../src/lib/printing.js', () => ({
+  notifyPrintingBlanksReady,
 }));
 
 import { app } from '../src/app.js';
@@ -26,6 +32,7 @@ const sampleShipment = {
   id: 1,
   shipmentId: 'SHP-000312',
   orderNumber: 'ORD-2026-000123',
+  leg: 'print_to_customer',
   status: 'in_transit',
   eta: new Date('2026-12-01T16:00:00Z'),
   deliveredAt: null,
@@ -51,6 +58,7 @@ beforeEach(() => {
   updateStatus.mockReset();
   updateEta.mockReset();
   sendControlTowerEvent.mockReset();
+  notifyPrintingBlanksReady.mockReset();
 });
 
 describe('GET /api/shipments', () => {
@@ -68,6 +76,7 @@ describe('GET /api/shipments', () => {
       {
         shipment_id: 'SHP-000312',
         order_number: 'ORD-2026-000123',
+        leg: 'print_to_customer',
         status: 'in_transit',
         eta: '2026-12-01T16:00:00.000Z',
         updated_at: '2026-11-28T09:12:00.000Z',
@@ -75,13 +84,13 @@ describe('GET /api/shipments', () => {
     ]);
   });
 
-  it('passes order_number filter to the service', async () => {
+  it('passes order_number and leg filters to the service', async () => {
     getShipments.mockResolvedValue([]);
 
-    const res = await fetch(`${baseUrl}/api/shipments?order_number=ORD-2026-000123`);
+    const res = await fetch(`${baseUrl}/api/shipments?order_number=PO-2026-000045&leg=hk_to_warehouse`);
 
     expect(res.status).toBe(200);
-    expect(getShipments).toHaveBeenCalledWith('ORD-2026-000123');
+    expect(getShipments).toHaveBeenCalledWith('PO-2026-000045', 'hk_to_warehouse');
   });
 
   it('returns 400 VALIDATION_ERROR for an invalid order_number', async () => {
@@ -175,6 +184,7 @@ describe('POST /api/shipments/:shipmentId/status', () => {
     expect(sendControlTowerEvent).toHaveBeenCalledWith('picked_up', {
       order_number: 'ORD-2026-000123',
       shipment_id: 'SHP-000312',
+      leg: 'print_to_customer',
     });
   });
 
@@ -205,6 +215,7 @@ describe('POST /api/shipments/:shipmentId/status', () => {
     expect(sendControlTowerEvent).toHaveBeenCalledWith('in_transit', {
       order_number: 'ORD-2026-000123',
       shipment_id: 'SHP-000312',
+      leg: 'print_to_customer',
       eta: '2026-12-05T15:30:00.000Z',
     });
   });
@@ -226,6 +237,36 @@ describe('POST /api/shipments/:shipmentId/status', () => {
     expect(sendControlTowerEvent).toHaveBeenCalledWith('delivered', {
       order_number: 'ORD-2026-000123',
       shipment_id: 'SHP-000312',
+      leg: 'print_to_customer',
+      delivered_at: '2026-12-03T12:00:00.000Z',
+    });
+  });
+
+  it('notifies printing when warehouse_to_printing shipment is delivered', async () => {
+    const deliveredAt = new Date('2026-12-03T12:00:00Z');
+    updateStatus.mockResolvedValue({
+      ...sampleShipment,
+      leg: 'warehouse_to_printing',
+      status: 'delivered',
+      deliveredAt,
+    });
+    sendControlTowerEvent.mockResolvedValue({ sent: true });
+    notifyPrintingBlanksReady.mockResolvedValue({ sent: true });
+
+    const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'delivered' }),
+    });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.data.printing_notified).toBe(true);
+    expect(notifyPrintingBlanksReady).toHaveBeenCalledWith('ORD-2026-000123');
+    expect(sendControlTowerEvent).toHaveBeenCalledWith('delivered', {
+      order_number: 'ORD-2026-000123',
+      shipment_id: 'SHP-000312',
+      leg: 'warehouse_to_printing',
       delivered_at: '2026-12-03T12:00:00.000Z',
     });
   });
@@ -250,6 +291,7 @@ describe('POST /api/shipments/:shipmentId/status', () => {
     expect(sendControlTowerEvent).toHaveBeenCalledWith('delivery_failed', {
       order_number: 'ORD-2026-000123',
       shipment_id: 'SHP-000312',
+      leg: 'print_to_customer',
       reason: 'incorrect_address',
       next_attempt_date: '2026-12-02',
     });
@@ -271,6 +313,7 @@ describe('POST /api/shipments/:shipmentId/status', () => {
     expect(sendControlTowerEvent).toHaveBeenCalledWith('shipment_unknown', {
       order_number: 'ORD-2026-000123',
       shipment_id: 'SHP-000312',
+      leg: 'print_to_customer',
       reason: 'package_lost',
     });
   });
@@ -341,6 +384,7 @@ describe('PATCH /api/shipments/:shipmentId/eta', () => {
     expect(sendControlTowerEvent).toHaveBeenCalledWith('in_transit', {
       order_number: 'ORD-2026-000123',
       shipment_id: 'SHP-000312',
+      leg: 'print_to_customer',
       eta: '2026-12-06T18:00:00.000Z',
     });
   });

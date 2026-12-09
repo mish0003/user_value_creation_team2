@@ -76,8 +76,11 @@ export function reorderSettingsError(reorderPoint: number | null, reorderQuantit
 }
 
 // The text after a successful save
-export function savedMessage(row: ReorderSettingsRow, lowStockMessageSent: boolean): string {
+export function savedMessage(row: ReorderSettingsRow, lowStockMessageSent: boolean, lowStockResolvedSent = false): string {
   const values = `${row.sku}: reorder point ${row.reorder_point}, reorder quantity ${row.reorder_quantity}. The warehouse uses the new values.`;
+  if (lowStockResolvedSent) {
+    return `${values} ${row.available_quantity} available is no longer below the reorder point, so its low-stock alert is closed.`;
+  }
   if (lowStockMessageSent) {
     return `${values} ${row.available_quantity} available is below the new reorder point, so the warehouse sent a low-stock alert.`;
   }
@@ -111,7 +114,7 @@ export async function saveReorderSettings(
     }
 
     const row = toRow(body.data.stock);
-    const message = savedMessage(row, body.data.low_stock_message_sent === true);
+    const message = savedMessage(row, body.data.low_stock_message_sent === true, body.data.low_stock_resolved_sent === true);
     if (body.data.warning) return { kind: 'warning', message: `${message} ${body.data.warning}.`, row };
     return { kind: 'success', message, row };
   } catch {

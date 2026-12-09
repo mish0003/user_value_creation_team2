@@ -70,6 +70,12 @@ describe('reorder settings (US-CT-04)', () => {
     expect(savedMessage(row, true)).toContain('8 available is below the new reorder point, so the warehouse sent a low-stock alert.');
   });
 
+  it('says the low-stock alert is closed when the new reorder point is no longer above the stock', () => {
+    const row = { ...stockRow('SKU03MP'), reorder_point: 5, below_reorder_point: false };
+
+    expect(savedMessage(row, false, true)).toContain('8 available is no longer below the reorder point, so its low-stock alert is closed.');
+  });
+
   it('shows a warning when the values were saved but the control tower was not told', async () => {
     const fetcher = answer(200, {
       data: { stock: stockRow('SKU03MP'), low_stock_message_sent: false, warning: 'Reorder settings saved, but the low-stock check failed' },
