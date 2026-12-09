@@ -95,9 +95,12 @@ The ETA is a date, but the control tower expects timestamps in events, so it is 
 
 Steps 1–3 happen in one transaction. If the control tower cannot be reached, the purchase order **stays dispatched** and the page shows a warning and a *Resend* button. *Resend* sends the same notice with the **same `message_id`**, which the shipment stores, so the control tower recognises a repeat (contracts.md, section 2).
 
+After the dispatch, Hong Kong books the transport with DHL: `POST {DHL_URL}/api/bookings` (`create_booking`, as Printing sends it) with `order_number` = the PO number, `leg: "hk_to_warehouse"`, `product_type` (e.g. `Blanks: SKU02LW × 200, SKU01SB × 100`), `size: "L"`, `weight_kg` (an estimate of 0.5 kg per unit, because the Hong Kong data has no weights) and the pickup (Hong Kong supplier) and delivery (warehouse) addresses. The shipment then shows up in DHL under the PO number. If DHL cannot be reached or refuses, the purchase order stays dispatched and the page shows a warning. Without `DHL_URL` nothing is booked. DHL accepts PO numbers and the leg from Mees's DHL multi-leg PR on.
+
 Environment variables for dispatching (see `.env.example`):
 
 ```env
 CONTROLTOWER_URL=http://localhost:3006/api   # in Docker Compose: http://controltower:3006/api
+DHL_URL=http://localhost:3005                 # in Docker Compose: http://dhl:3005; with or without /api
 TRANSIT_DAYS=15
 ```
