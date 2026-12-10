@@ -36,11 +36,11 @@ export function contrastRatio(foreground: string, background: string): number {
 export interface ColourRule {
   selector: string;
   color: string;
-  // The rule's own background, or white (the page) when the rule sets none
-  background: string;
+  // The rule's own background; null when it sets none, so its text is read on the box it sits in
+  background: string | null;
 }
 
-// The CSS rules in a <style> block that set a text colour, with the background they are read on
+// The CSS rules in a stylesheet or <style> block that set a text colour, with the background they set
 export function colourRules(css: string): ColourRule[] {
   const rules: ColourRule[] = [];
   for (const match of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
@@ -49,7 +49,7 @@ export function colourRules(css: string): ColourRule[] {
     );
     const color = declarations.color;
     if (!color || !parseColour(color)) continue;
-    const background = [declarations['background-color'], declarations.background].find((value) => value && parseColour(value)) ?? '#ffffff';
+    const background = [declarations['background-color'], declarations.background].find((value) => value && parseColour(value)) ?? null;
     rules.push({ selector: match[1].trim(), color, background });
   }
   return rules;
