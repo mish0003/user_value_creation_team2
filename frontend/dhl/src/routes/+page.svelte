@@ -22,6 +22,7 @@
 	type Shipment = {
 		shipment_id: string;
 		order_number: string;
+		leg: string;
 		status: string;
 		eta: string | null;
 		updated_at: string;
@@ -46,6 +47,7 @@
 	};
 
 	let shipments = $state<Shipment[]>([]);
+	let selectedLeg = $state('all');
 	let shortages = $state<ActiveShortage[]>([]);
 	let reportingShortage = $state(false);
 	let shortageDate = $state(new Date().toISOString().slice(0, 10));
@@ -63,6 +65,9 @@
 	let editEtaValue = $state('');
 
 	let openShipments = $derived(shipments.filter((s) => s.status !== 'delivered'));
+	let visibleShipments = $derived(
+		selectedLeg === 'all' ? shipments : shipments.filter((s) => s.leg === selectedLeg),
+	);
 
 	function toggleShortageShipment(shipmentId: string) {
 		if (selectedShortageIds.includes(shipmentId)) {
@@ -113,7 +118,9 @@
 
 	function formatLabel(value: string): string {
 		const labels: Record<string, string> = {
-			hk_to_warehouse: 'Hong Kong to warehouse',
+			hk_to_warehouse: 'HK -> Warehouse',
+			warehouse_to_printing: 'Warehouse -> Printing',
+			print_to_customer: 'Printing -> Customer',
 			eta_updated: 'ETA updated',
 		};
 		if (labels[value]) return labels[value];
@@ -223,6 +230,8 @@
 
 			if (body.data.warning) {
 				warning = body.data.warning;
+			} else if (body.data.printing_notified) {
+				feedback = `${shipmentId} updated to ${formatLabel(updated.status)}, sent to control tower, and notified printing.`;
 			} else {
 				feedback = `${shipmentId} updated to ${formatLabel(updated.status)} and sent to control tower.`;
 			}
@@ -341,16 +350,27 @@
 
 	<div class="page-layout">
 		<div class="shipments-column">
+			<div class="leg-filter">
+				<label for="leg-filter">Leg:</label>
+				<select id="leg-filter" bind:value={selectedLeg}>
+					<option value="all">All legs</option>
+					<option value="hk_to_warehouse">HK -> Warehouse</option>
+					<option value="warehouse_to_printing">Warehouse -> Printing</option>
+					<option value="print_to_customer">Printing -> Customer</option>
+				</select>
+			</div>
+
 			{#if isLoading}
 				<p>Loading shipments...</p>
-			{:else if shipments.length === 0}
+			{:else if visibleShipments.length === 0}
 				<p>No shipments yet.</p>
 			{:else}
 				<table>
 			<thead>
 				<tr>
 					<th>Shipment ID</th>
-					<th>Order number</th>
+					<th>Reference</th>
+					<th>Leg</th>
 					<th>Status</th>
 					<th>ETA</th>
 					<th>Last update</th>
@@ -358,7 +378,7 @@
 				</tr>
 			</thead>
 			<tbody>
-				{#each shipments as shipment (shipment.shipment_id)}
+				{#each visibleShipments as shipment (shipment.shipment_id)}
 					<tr>
 						<td>
 							<button class="link-btn" onclick={() => openDetail(shipment.shipment_id)}>
@@ -366,6 +386,7 @@
 							</button>
 						</td>
 						<td>{shipment.order_number}</td>
+						<td>{formatLabel(shipment.leg)}</td>
 						<td>{formatLabel(shipment.status)}</td>
 						<td>{formatDate(shipment.eta)}</td>
 						<td>{formatDate(shipment.updated_at)}</td>
@@ -537,11 +558,11 @@
 
 					{#if loadingDetailId === shipment.shipment_id}
 						<tr class="detail-row">
-							<td colspan="6">Loading shipment details...</td>
+							<td colspan="7">Loading shipment details...</td>
 						</tr>
 					{:else if selectedShipment?.shipment_id === shipment.shipment_id}
 						<tr class="detail-row">
-							<td colspan="6">
+							<td colspan="7">
 								<div class="detail-card">
 									<div class="detail-header">
 										<h2>Shipment {selectedShipment.shipment_id}</h2>
@@ -732,6 +753,21 @@
 
 	.page-header {
 		margin-bottom: 1.5rem;
+	}
+
+	.leg-filter {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin-bottom: 0.75rem;
+		font-size: 0.9rem;
+	}
+
+	.leg-filter select {
+		padding: 0.3rem 0.5rem;
+		border: 1px solid #d1d5db;
+		border-radius: 4px;
+		background: #ffffff;
 	}
 
 	.dhl-badge {

@@ -2,7 +2,7 @@
  import {onMount} from 'svelte';
  import {api} from '#lib/api.js';
  import {loadRole,saveRole,type Role} from '#lib/controltower/role.ts';
- import {loadCapacity,saveCapacity,planningStatus,type CapacityDay} from '#lib/controltower/capacityPlanning.ts';
+ import {loadCapacity,saveCapacity,planningStatus,formatPlanningDate,formatPlanningTimestamp,type CapacityDay} from '#lib/controltower/capacityPlanning.ts';
  let role=$state<Role>('operator'),days=$state<CapacityDay[]>([]),from=$state(''),to=$state(''),date=$state('');
  let partner=$state('printing'),limit=$state<number|undefined>(),operator=$state(''),error=$state(''),notice=$state(''),busy=$state(false);
  function today(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const p=Object.fromEntries(parts.map(p=>[p.type,p.value]));return `${p.year}-${p.month}-${p.day}`;}
@@ -27,7 +27,7 @@
  {#if busy}<p role="status">Updating capacity plans…</p>{/if}
  {#if error}<p role="alert">{error}</p>{/if}{#if notice}<p role="status">{notice}</p>{/if}
  <div class="table-scroll"><table><caption>Daily capacity and forecast orders. Ranges can contain up to 31 days.</caption><thead><tr><th>Date</th><th>Forecast orders</th><th>Printing limit</th><th>Printing outlook</th><th>DHL limit</th><th>DHL outlook</th></tr></thead>
- <tbody>{#each days as day(day.date)}<tr><th scope="row">{day.date}</th><td>{day.forecast_orders}</td><td>{day.printing.planned_orders??'Not supplied'}</td><td class:over={day.printing.over_capacity}>{planningStatus(day.printing)}</td><td>{day.dhl.planned_orders??'Not supplied'}</td><td class:over={day.dhl.over_capacity}>{planningStatus(day.dhl)}</td></tr>{/each}</tbody></table></div></section>
+ <tbody>{#each days as day(day.date)}<tr><th scope="row">{formatPlanningDate(day.date)}</th><td>{day.forecast_orders}</td><td>{day.printing.planned_orders??'Not supplied'}</td><td class:over={day.printing.over_capacity}>{planningStatus(day.printing)}</td><td>{day.dhl.planned_orders??'Not supplied'}</td><td class:over={day.dhl.over_capacity}>{planningStatus(day.dhl)}</td></tr>{/each}</tbody></table></div></section>
  <section><h2>Set a planning limit</h2><p>Enter an agreed limit. Zero means no capacity; remove a limit to mark it unknown.</p>
  <form onsubmit={e=>{e.preventDefault();void save();}}>
  <label>Partner <select bind:value={partner}><option value="printing">Printing</option><option value="dhl">DHL</option></select></label>
@@ -35,7 +35,7 @@
  <label>Orders per day <input type="number" min="0" max="1000000" step="1" bind:value={limit} required/></label>
  <label>Your name <input bind:value={operator} maxlength="100" required/></label>
  <button disabled={busy}>Save limit</button><button type="button" disabled={busy||!date} onclick={remove}>Remove limit</button></form>
- <details><summary>Who supplied these limits?</summary><ul>{#each days as day}{#each ['printing','dhl'] as p}{@const plan=p==='printing'?day.printing:day.dhl}{#if plan.updated_by}<li>{day.date} — {p}: {plan.planned_orders} orders, entered by {plan.updated_by} at {new Date(plan.updated_at!).toLocaleString('en-GB',{timeZone:'Europe/Amsterdam'})} (Amsterdam)</li>{/if}{/each}{/each}</ul></details>
+ <details><summary>Who supplied these limits?</summary><ul>{#each days as day}{#each ['printing','dhl'] as p}{@const plan=p==='printing'?day.printing:day.dhl}{#if plan.updated_by}<li>{formatPlanningDate(day.date)} — {p}: {plan.planned_orders} orders, entered by {plan.updated_by} at {formatPlanningTimestamp(plan.updated_at!)} (Amsterdam)</li>{/if}{/each}{/each}</ul></details>
  </section>
 {/if}
 <style>

@@ -11,3 +11,17 @@ export async function saveCapacity(partner:string,date:string,planned_orders:num
 export function planningStatus(plan:Plan) {
  return plan.planned_orders===null?'Not supplied':plan.over_capacity?'Over capacity':'Within capacity';
 }
+
+// Date-only planning keys are calendar dates, never timezone-shifted instants.
+export function formatPlanningDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : value;
+}
+export function formatPlanningTimestamp(value: string): string {
+  const date = new Date(value);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',
+  }).formatToParts(date);
+  const p = Object.fromEntries(parts.map(part => [part.type,part.value]));
+  return `${p.day}-${p.month}-${p.year}, ${p.hour}:${p.minute}`;
+}

@@ -3,6 +3,7 @@ import cors from 'cors';
 import { purchaseOrdersRouter } from './routes/purchaseOrders.js';
 import { errorHandler } from './middleware/errorHandling.js';
 import { requestLogger } from './middleware/requestLogger.js';
+import { settingsRouter } from './routes/settings.js';
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
 
@@ -12,6 +13,9 @@ export const app = express();
 app.use(express.json());
 app.use(cors());
 app.use(requestLogger);
+
+// US-HK-08: the replenishment lead time for our settings page
+app.use('/api/settings', settingsRouter);
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'hongkong', environment: NODE_ENV });
