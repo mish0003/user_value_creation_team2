@@ -85,8 +85,8 @@
 		}
 	}
 
-	// "Sent to print" (US-WH-10): asks to confirm the pick, then picks the blanks, tells printing and the control tower,
-	// and reloads both tables, so the lower stock shows right away
+	// "Sent to print" (US-WH-10): asks to confirm the pick, then picks the blanks, books DHL to bring them to printing,
+	// tells the control tower and reloads both tables, so the lower stock shows right away
 	async function handleSendToPrint(order: OrderReservations) {
 		if (!confirm(pickConfirmationText(order))) return;
 

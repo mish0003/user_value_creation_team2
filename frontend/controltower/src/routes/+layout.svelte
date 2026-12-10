@@ -1,31 +1,19 @@
 <script>
+  import '../app.css';
+  import { page } from '$app/state';
   let { children } = $props();
 </script>
 
-<!-- US-CT-32: the first Tab stop jumps over the menu straight to the page content -->
 <a class="skip-link" href="#main-content">Skip to main content</a>
-
-<nav aria-label="Control tower">
-  <a href="/">Dashboard</a>
-  <a href="/reorder-settings">Reorder settings</a>
-  <a href="/management">Management KPIs</a>
+<nav class="ct-nav" aria-label="Control tower">
+  <div class="ct-brand"><span class="ct-mark" aria-hidden="true">CT</span><div>GIFTS-4-U<small>Control Tower</small></div></div>
+  <span class="ct-nav-label">Workspace</span>
+  <a href="/" class:ct-current={page.url.pathname === '/'} aria-current={page.url.pathname === '/' ? 'page' : undefined}>Dashboard</a>
+  <a href="/history" class:ct-current={page.url.pathname === '/history'} aria-current={page.url.pathname === '/history' ? 'page' : undefined}>Completed orders</a>
+  <a href="/reorder-settings" class:ct-current={page.url.pathname === '/reorder-settings'} aria-current={page.url.pathname === '/reorder-settings' ? 'page' : undefined}>Reorder settings</a>
+  <a href="/management" class:ct-current={page.url.pathname === '/management'} aria-current={page.url.pathname === '/management' ? 'page' : undefined}>Management KPIs</a>
 </nav>
 
-<main id="main-content" tabindex="-1">
+<main class="ct-main" id="main-content" tabindex="-1">
   {@render children()}
 </main>
-
-<style>
-  main { padding: 1rem; font-family: system-ui, sans-serif; }
-  nav { display: flex; gap: 1rem; padding: 0.75rem 1rem 0; font-family: system-ui, sans-serif; }
-
-  /* US-CT-32: keyboard users always see where they are. The browser's own 1px ring was hard to see,
-     especially on the pink alert box; this ring is 3px and has a contrast of more than 8:1 with the page. */
-  :global(:focus-visible) { outline: 3px solid #1a4d8f; outline-offset: 2px; }
-  /* main only gets focus from the skip link, so the next Tab starts in the content; no ring around the whole page */
-  main:focus { outline: none; }
-
-  /* Hidden above the page until it gets keyboard focus */
-  .skip-link { position: absolute; left: 1rem; top: -3rem; z-index: 10; padding: 0.5rem 1rem; background: #1a4d8f; color: #ffffff; font-family: system-ui, sans-serif; }
-  .skip-link:focus { top: 0.5rem; }
-</style>

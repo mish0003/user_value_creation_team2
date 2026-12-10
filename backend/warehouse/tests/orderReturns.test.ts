@@ -94,7 +94,7 @@ describe('POST /api/orders/:order_number/returns', () => {
   it('runs the low-stock check for sellable products, so an alert can be resolved', async () => {
     await post('ORD-2026-000102', [{ line_number: 1, quantity: 2, condition: 'SELLABLE' }]);
 
-    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([3]);
+    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([3], { reportChanges: true });
   });
 
   it('runs no low-stock check when everything was written off', async () => {

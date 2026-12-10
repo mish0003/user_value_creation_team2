@@ -1,3 +1,11 @@
+export const SHIPMENT_LEGS = [
+  'hk_to_warehouse',
+  'warehouse_to_printing',
+  'print_to_customer',
+] as const;
+
+export type ShipmentLeg = (typeof SHIPMENT_LEGS)[number];
+
 export const SHIPMENT_STATUSES = [
   'booked',
   'picked_up',
@@ -28,6 +36,7 @@ export interface Address {
 export interface ShipmentSummary {
   shipment_id: string;
   order_number: string;
+  leg: string;
   status: string;
   eta: string | null;
   updated_at: string;
