@@ -88,11 +88,35 @@ Answer `201`, the order acknowledgement (HK-02):
 
 `planned_dispatch_date` is not in contracts.md v1.1 yet (the contract only has `data.status`). It is an extra field, so a sender that only reads `status` keeps working.
 
+## Dispatch fewer units (US-HK-11)
+
+Requirement HK-06: *"The supplier can dispatch fewer units than ordered (partial dispatch)."* A demo problem trigger.
+
+Next to *Dispatch*, the list has a link *Dispatch fewer…* (`/purchase-orders/{po_number}/dispatch`). The supplier enters the units to ship per line and presses *Dispatch these quantities*. This uses the same endpoint as *Dispatch*, with an optional body:
+
+```json
+{ "lines": [{ "line_number": 2, "quantity": 60 }] }
+```
+
+- A line that is not listed ships in full. Without a body (the normal *Dispatch* button) every line ships in full, as before.
+- Each listed line ships **1 to the ordered quantity**. A line number that is not on the purchase order, listed twice, or a quantity outside that range gives `400 VALIDATION_ERROR` with the field, e.g. `Line 2 (SKU01SB): ship 1 to 100 units`. Nothing is saved then.
+- It is still **one shipment**, and the purchase order is `dispatched` afterwards. The missing units do not follow in a second shipment; the warehouse reorders them through its normal low-stock flow.
+- In `po_dispatched`, a line that was shipped short also has `ordered_quantity` (an extra field, not in contracts.md v1.1). A full dispatch sends exactly the same message as before:
+
+```json
+"lines": [
+  { "line_number": 1, "sku": "SKU02LW", "quantity": 200 },
+  { "line_number": 2, "sku": "SKU01SB", "quantity": 60, "ordered_quantity": 100 }
+]
+```
+
+The control tower shows the shortfall in the low-stock alert of that SKU: *"PO-2026-000045 was shipped short: 60 of 100 SKU01SB, reorder the missing 40"*.
+
 ## Dispatch (T20)
 
 Pressing *Dispatch* on the Hong Kong page:
 
-1. creates one shipment (`ASN-000045` for `PO-2026-000045`) with **every line in full**; partial dispatch (HK-06) is not built yet,
+1. creates one shipment (`ASN-000045` for `PO-2026-000045`) with **every line in full**; to ship fewer units, see *Dispatch fewer units (US-HK-11)* below,
 2. sets the ETA at the warehouse to the dispatch date + `TRANSIT_DAYS` (default 15 days, to be confirmed with the client),
 3. marks the purchase order as `dispatched`,
 4. sends `po_dispatched` to the control tower (contracts.md, section 6), where it shows in the message feed:

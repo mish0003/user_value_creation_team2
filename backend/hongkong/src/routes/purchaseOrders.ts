@@ -176,11 +176,24 @@ function dispatchAnswer(messageType: string, result: Awaited<ReturnType<typeof p
   };
 }
 
+// US-HK-11: optional quantities per line for the demo "dispatch fewer units than ordered".
+// The service checks that each line exists and ships 1 to the ordered quantity.
+const dispatchBodySchema = z.object({
+  lines: z.array(z.object({
+    line_number: z.number().int().min(1),
+    quantity: z.number({ invalid_type_error: 'quantity must be a whole number' }).int('quantity must be a whole number').min(1, 'quantity must be at least 1'),
+  })).min(1).optional(),
+});
+
 // POST /api/purchase-orders/{po_number}/dispatch – the Dispatch button (HK-03, T20).
 // Our own endpoint for our own page (contracts.md, section 5: services add their own frontend endpoints).
 purchaseOrdersRouter.post('/:po_number/dispatch', asyncHandler(async (req, res) => {
   const { po_number: poNumber } = poNumberParamsSchema.parse(req.params);
-  const result = await purchaseOrderService.dispatch(poNumber);
+  // US-HK-11: an optional body ships fewer units, e.g. { "lines": [{ "line_number": 2, "quantity": 60 }] }
+  const body = dispatchBodySchema.parse(req.body ?? {});
+  const result = body.lines
+    ? await purchaseOrderService.dispatch(poNumber, new Date(), body.lines.map((line) => ({ lineNumber: line.line_number, quantity: line.quantity })))
+    : await purchaseOrderService.dispatch(poNumber);
   res.json(dispatchAnswer('po_dispatch_result', result));
 }));
 

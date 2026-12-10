@@ -118,6 +118,8 @@
 								>
 									{busyPoNumber === purchaseOrder.po_number ? 'Dispatching…' : 'Dispatch'}
 								</button>
+								<!-- US-HK-11: demo of a dispatch with fewer units than ordered -->
+								<a href="/purchase-orders/{purchaseOrder.po_number}/dispatch">Dispatch fewer…</a>
 							{:else if purchaseOrder.dispatch_notice_sent === false}
 								<button
 									onclick={() => handle(purchaseOrder, resendDispatchNotice)}
