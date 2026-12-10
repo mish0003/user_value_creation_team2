@@ -27,11 +27,12 @@ function partnerName(partner: string | null): string {
   return partner ? (PARTNER_NAMES[partner] ?? partner) : 'Operations coordinator';
 }
 
-// Hours since the last status update, rounded down; null when the time cannot be read
+// Exact hours since the last status update (24h 30m is 24.5), not rounded, so the alert starts right after
+// the limit and not one hour later; null when the time cannot be read
 export function hoursSinceUpdate(order: OrderOverview, now: Date): number | null {
   const last = Date.parse(order.last_update_at);
   if (Number.isNaN(last)) return null;
-  return Math.floor((now.getTime() - last) / HOUR);
+  return (now.getTime() - last) / HOUR;
 }
 
 // Medium once the update is missed, High when it is more than twice as late as allowed
@@ -53,7 +54,7 @@ export function buildMissedUpdateAlerts(orders: OrderOverview[], now = new Date(
     return [{
       order_number: order.order_number,
       exception_type: 'missed_status_update',
-      issue: `No status update from ${partner} for ${hours} hours (status ${order.status.replaceAll('_', ' ')}, expected within ${maxHours} hours)`,
+      issue: `No status update from ${partner} for ${Math.floor(hours)} hours (status ${order.status.replaceAll('_', ' ')}, expected within ${maxHours} hours)`,
       urgency: missedUpdateUrgency(hours, maxHours),
       responsible_party: partner,
       next_action: `Ask ${partner} for the status of ${order.order_number}`,

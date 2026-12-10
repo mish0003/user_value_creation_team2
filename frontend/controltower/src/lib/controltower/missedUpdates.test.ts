@@ -52,6 +52,25 @@ describe('buildMissedUpdateAlerts', () => {
     expect(buildMissedUpdateAlerts([inTransit('2026-12-06T11:00:00Z')], NOW)).toHaveLength(1);
   });
 
+  it('alerts right after the limit, not only once a full extra hour has passed', () => {
+    // exactly 24:00 is still in time, 24:01 and 24:30 are late
+    expect(buildMissedUpdateAlerts([order({ last_update_at: '2026-12-07T12:00:00Z' })], NOW)).toEqual([]);
+    expect(buildMissedUpdateAlerts([order({ last_update_at: '2026-12-07T11:59:00Z' })], NOW)).toHaveLength(1);
+    const [alert] = buildMissedUpdateAlerts([order({ last_update_at: '2026-12-07T11:30:00Z' })], NOW);
+    expect(alert.issue).toBe('No status update from Warehouse for 24 hours (status received reserved, expected within 24 hours)');
+
+    // in transit: exactly 48:00 is still in time, 48:01 is late
+    const inTransit = (lastUpdate: string) => order({ status: 'in_transit', responsible_partner: 'dhl', last_update_at: lastUpdate });
+    expect(buildMissedUpdateAlerts([inTransit('2026-12-06T12:00:00Z')], NOW)).toEqual([]);
+    expect(buildMissedUpdateAlerts([inTransit('2026-12-06T11:59:00Z')], NOW)).toHaveLength(1);
+  });
+
+  it('turns High right after twice the limit', () => {
+    const urgency = (lastUpdate: string) => buildMissedUpdateAlerts([order({ last_update_at: lastUpdate })], NOW)[0].urgency;
+    expect(urgency('2026-12-06T12:00:00Z')).toBe('Medium'); // exactly 48:00 on a 24-hour step
+    expect(urgency('2026-12-06T11:30:00Z')).toBe('High'); // 48:30
+  });
+
   it('gives no alert for a delivered order', () => {
     expect(buildMissedUpdateAlerts([order({ status: 'delivered', responsible_partner: null, last_update_at: '2026-12-01T12:00:00Z' })], NOW)).toEqual([]);
   });
@@ -70,12 +89,13 @@ describe('missedUpdateUrgency', () => {
   it('is Medium once the update is missed and High when it is more than twice as late as allowed', () => {
     expect(missedUpdateUrgency(25, 24)).toBe('Medium');
     expect(missedUpdateUrgency(48, 24)).toBe('Medium');
+    expect(missedUpdateUrgency(48.5, 24)).toBe('High');
     expect(missedUpdateUrgency(49, 24)).toBe('High');
   });
 });
 
 describe('hoursSinceUpdate', () => {
-  it('counts whole hours since the last status update', () => {
-    expect(hoursSinceUpdate(order({ last_update_at: '2026-12-08T09:30:00Z' }), NOW)).toBe(2);
+  it('counts exact hours since the last status update, not rounded down', () => {
+    expect(hoursSinceUpdate(order({ last_update_at: '2026-12-08T09:30:00Z' }), NOW)).toBe(2.5);
   });
 });
