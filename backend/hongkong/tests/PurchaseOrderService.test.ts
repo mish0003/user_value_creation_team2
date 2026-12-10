@@ -121,13 +121,14 @@ describe('PurchaseOrderService.dispatch', () => {
     db.purchaseOrder.findUnique.mockResolvedValueOnce(received).mockResolvedValue(dispatched);
   });
 
-  it('creates one shipment with every line in full and an ETA 15 days out, and marks the PO dispatched', async () => {
+  it('creates one shipment with every line in full and an ETA 21 days out (default lead time), and marks the PO dispatched', async () => {
+    db.setting.findUnique.mockResolvedValue(null);
     sendPoDispatched.mockResolvedValue(undefined);
 
     await service.dispatch('PO-2026-000045', NOW);
 
     const data = db.shipment.create.mock.calls[0][0].data;
-    expect(data).toMatchObject({ asnNumber: 'ASN-000045', purchaseOrderId: 1, eta: '2026-12-14', dispatchedAt: NOW });
+    expect(data).toMatchObject({ asnNumber: 'ASN-000045', purchaseOrderId: 1, eta: '2026-12-20', dispatchedAt: NOW });
     expect(data.poDispatchedMessageId).toMatch(/^[0-9a-f-]{36}$/);
     expect(data.lines.create).toEqual([
       { purchaseOrderLineId: 11, quantity: 200 },
@@ -136,11 +137,12 @@ describe('PurchaseOrderService.dispatch', () => {
     expect(db.purchaseOrder.update).toHaveBeenCalledWith({ where: { id: 1 }, data: { status: 'dispatched' } });
   });
 
-  it('uses TRANSIT_DAYS for the ETA', async () => {
+  it('uses the lead time from the settings page for the ETA, not TRANSIT_DAYS (US-HK-07)', async () => {
+    db.setting.findUnique.mockResolvedValue({ id: 1, leadTimeDays: 14 });
     vi.stubEnv('TRANSIT_DAYS', '30');
     sendPoDispatched.mockResolvedValue(undefined);
     await service.dispatch('PO-2026-000045', NOW);
-    expect(db.shipment.create.mock.calls[0][0].data.eta).toBe('2026-12-29');
+    expect(db.shipment.create.mock.calls[0][0].data.eta).toBe('2026-12-13');
   });
 
   it('sends po_dispatched with the shipped lines and records that it was delivered', async () => {

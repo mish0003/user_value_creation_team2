@@ -5,6 +5,7 @@ const { db, sendPoDispatched } = vi.hoisted(() => ({
   db: {
     purchaseOrder: { findUnique: vi.fn(), update: vi.fn() },
     shipment: { create: vi.fn(), update: vi.fn() },
+    setting: { findUnique: vi.fn() },
     $transaction: vi.fn(),
   },
   sendPoDispatched: vi.fn(),

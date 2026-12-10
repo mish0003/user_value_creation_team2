@@ -46,6 +46,7 @@ The supplier changes the lead time on the page *Lead time setting* (`/settings`,
 
 - Allowed: a whole number of days from 1 to 120. Anything else gives `400 VALIDATION_ERROR` with the field message, e.g. `lead_time_days must be at most 120`.
 - Only purchase orders that arrive **after** the change get the new lead time. Planned dispatch dates that were already sent to the warehouse stay the same.
+- A dispatch gets the ETA dispatch date + the lead time at that moment (US-HK-07), so a change applies to the next dispatch. ETAs that were already sent stay the same.
 
 ```json
 {
@@ -117,7 +118,7 @@ The control tower shows the shortfall in the low-stock alert of that SKU: *"PO-2
 Pressing *Dispatch* on the Hong Kong page:
 
 1. creates one shipment (`ASN-000045` for `PO-2026-000045`) with **every line in full**; to ship fewer units, see *Dispatch fewer units (US-HK-11)* below,
-2. sets the ETA at the warehouse to the dispatch date + `TRANSIT_DAYS` (default 15 days, to be confirmed with the client),
+2. sets the ETA at the warehouse to the dispatch date + the lead time from the settings page (US-HK-07, default 21 days),
 3. marks the purchase order as `dispatched`,
 4. sends `po_dispatched` to the control tower (contracts.md, section 6), where it shows in the message feed:
 

@@ -51,6 +51,7 @@
 	<p>
 		The planned dispatch date of a new purchase order is the day it arrives plus this lead time. A change only applies to
 		purchase orders that arrive after it; planned dispatch dates that were already sent to the warehouse stay the same.
+		A dispatch gets the expected arrival date at the warehouse of the dispatch date plus this lead time.
 	</p>
 
 	{#if loadError}
