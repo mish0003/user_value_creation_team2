@@ -9,6 +9,7 @@
 		photoFileName,
 		PRINT_CHECKLIST,
 		isChecklistDone,
+		photoQualityBadge,
 		NO_PHOTO_MESSAGE,
 		NO_TEXT_MESSAGE,
 		type PrintJobDetail,
@@ -36,6 +37,15 @@
 	let outcome = $state<MarkPrintedOutcome | null>(null);
 	let isBusy = $state(false);
 	let tickedPoints = $state<string[]>([]);
+
+	// #280: the real size of the photo (known after it loaded), and Fit or 100% view
+	let photoSize = $state<{ width: number; height: number } | null>(null);
+	let isFitView = $state(true);
+
+	function readPhotoSize(event: Event) {
+		const image = event.currentTarget as HTMLImageElement;
+		photoSize = { width: image.naturalWidth, height: image.naturalHeight };
+	}
 
 	// Review of #236 (Mikolay): free the photo memory when the operator leaves the page
 	onDestroy(() => {
@@ -110,10 +120,17 @@
 				{:else if !photo.ok}
 					<p role="alert">Photo not available yet. {photo.message}</p>
 				{:else}
-					<p><a href={photo.url} download={photoFileName(printJob, photo.contentType)}>Download photo</a></p>
-					<!-- Full size: the photo is not made smaller; scroll when it is bigger than the screen -->
-					<div class="photo-box">
-						<img src={photo.url} alt="Customer photo for {printJob.print_number}" />
+					<div class="photo-tools">
+						{#if photoSize}<StatusBadge badge={photoQualityBadge(photoSize.width, photoSize.height)} />{/if}
+						<!-- Fit shows the whole photo; 100% shows the real pixels, to check if it is sharp -->
+						<button aria-pressed={!isFitView} onclick={() => (isFitView = !isFitView)}>
+							{isFitView ? 'Show at 100%' : 'Fit to screen'}
+						</button>
+						<a href={photo.url} download={photoFileName(printJob, photo.contentType)}>Download photo</a>
+					</div>
+					<!-- At 100% the photo is not made smaller; scroll when it is bigger than the screen -->
+					<div class="photo-box" class:fit={isFitView}>
+						<img src={photo.url} alt="Customer photo for {printJob.print_number}" onload={readPhotoSize} />
 					</div>
 				{/if}
 			</section>
@@ -242,6 +259,21 @@
 	.photo-box img {
 		display: block;
 		max-width: none;
+	}
+
+	/* Fit: the whole photo fits in the card, nothing to scroll */
+	.photo-box.fit img {
+		max-width: 100%;
+		max-height: 70vh;
+		margin: 0 auto;
+	}
+
+	.photo-tools {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 12px;
+		margin-bottom: 12px;
 	}
 
 	.check {

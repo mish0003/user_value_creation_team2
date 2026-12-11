@@ -5,6 +5,7 @@ import {
 	releasePhoto,
 	PRINT_CHECKLIST,
 	isChecklistDone,
+	photoQualityBadge,
 	type PrintJobDetail
 } from './printJobDetail';
 
@@ -77,5 +78,19 @@ describe('the checklist before Printed (#280)', () => {
 		expect(isChecklistDone([...PRINT_CHECKLIST])).toBe(true);
 		expect(isChecklistDone(PRINT_CHECKLIST.slice(1))).toBe(false); // one point missing
 		expect(isChecklistDone([])).toBe(false);
+	});
+});
+
+describe('the photo quality badge (#280)', () => {
+	it('says a big enough photo is good for print, with its size', () => {
+		expect(photoQualityBadge(1920, 1080)).toEqual({ label: 'Good for print · 1920 × 1080 px', tone: 'done', icon: 'check' });
+	});
+
+	it('warns when the short side is below 600 px', () => {
+		expect(photoQualityBadge(800, 599)).toEqual({ label: 'Low resolution · 800 × 599 px', tone: 'attention', icon: 'warning' });
+	});
+
+	it('does not warn at exactly 600 px', () => {
+		expect(photoQualityBadge(600, 600).tone).toBe('done');
 	});
 });
