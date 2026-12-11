@@ -12,7 +12,13 @@
 		type MyOrder,
 		type Product
 	} from '#lib/webshop/orders.js';
-	import { exceptionLabels, promisedDate, statusLabel } from '#lib/webshop/status.js';
+	import {
+		TRACKING_REFRESH_MS,
+		exceptionLabels,
+		originalPromisedDate,
+		promisedDate,
+		statusLabel
+	} from '#lib/webshop/status.js';
 	import { loginUrl } from '#lib/webshop/auth.js';
 	import { session } from '#lib/webshop/session.svelte.js';
 	import Personalisation from '#lib/webshop/Personalisation.svelte';
@@ -27,24 +33,33 @@
 
 	const productBySku = $derived(new Map(products.map((p) => [p.sku, p])));
 
-	onMount(async () => {
+	// Loads the order. A refresh that fails keeps the order already shown, so the page does not flicker.
+	async function load(firstTime: boolean) {
+		const outcome = await loadMyOrder(orderNumber, session.token);
+		isLoading = false;
+		if (outcome.ok) {
+			order = outcome.value;
+			errorMessage = '';
+		} else if (outcome.loginRequired) {
+			session.end();
+			await goto(loginUrl(outcome.loginRequired, `/orders/${orderNumber}`));
+		} else if (firstTime) {
+			errorMessage = outcome.message;
+		}
+	}
+
+	onMount(() => {
 		if (!session.customer) {
-			await goto(loginUrl('login', `/orders/${orderNumber}`));
+			void goto(loginUrl('login', `/orders/${orderNumber}`));
 			return;
 		}
 		// Product names come from the warehouse; without them the SKU is shown
 		loadProducts().then((list) => (products = list)).catch(() => undefined);
 
-		const outcome = await loadMyOrder(orderNumber, session.token);
-		isLoading = false;
-		if (outcome.ok) {
-			order = outcome.value;
-		} else if (outcome.loginRequired) {
-			session.end();
-			await goto(loginUrl(outcome.loginRequired, `/orders/${orderNumber}`));
-		} else {
-			errorMessage = outcome.message;
-		}
+		void load(true);
+		// US-CT-23: a changed status or promised date shows up within a minute, without reloading
+		const timer = setInterval(() => void load(false), TRACKING_REFRESH_MS);
+		return () => clearInterval(timer);
 	});
 </script>
 
@@ -61,6 +76,7 @@
 	<p class="error">{errorMessage}</p>
 {:else if order}
 	{@const problems = exceptionLabels(order.tracking)}
+	{@const original = originalPromisedDate(order)}
 	<h1>Order {order.order_number}</h1>
 
 	<p class="status" role="status">
@@ -72,7 +88,12 @@
 
 	<dl class="summary">
 		<dt>Promised delivery date</dt>
-		<dd>{formatDate(promisedDate(order))}</dd>
+		<dd>
+			{formatDate(promisedDate(order))}
+			{#if original}
+				<span class="changed">Changed, was {formatDate(original)}</span>
+			{/if}
+		</dd>
 		<dt>Required delivery date</dt>
 		<dd>{formatDate(order.required_delivery_date)}</dd>
 		<dt>Placed on</dt>
@@ -154,6 +175,11 @@
 
 	.summary dd {
 		margin: 0;
+	}
+
+	.changed {
+		margin-left: 0.5rem;
+		font-size: 0.9rem;
 	}
 
 	.error {
