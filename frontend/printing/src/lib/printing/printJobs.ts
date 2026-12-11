@@ -100,6 +100,20 @@ export async function startPrinting(printJob: PrintJob): Promise<MarkPrintedOutc
 	};
 }
 
+// #280: the queue reloads itself, so new jobs and changes by other operators show up without reloading the page
+export const QUEUE_REFRESH_MS = 15_000;
+
+// No automatic reload while the operator is busy with a button (start, printed, breakdown or repair):
+// the list would change under the mouse, and the button's own reload comes right after anyway
+export function canAutoRefresh(busyPrintJobId: number | null, isReporting: boolean): boolean {
+	return busyPrintJobId === null && !isReporting;
+}
+
+// The time of the last reload, in Dutch time like the rest of the project, e.g. 14:05:12
+export function formatUpdateTime(date: Date): string {
+	return date.toLocaleTimeString('en-GB', { timeZone: 'Europe/Amsterdam' });
+}
+
 // #280: the live numbers in the top bar
 export type QueueCounts = {
 	toPrint: number; // blanks are ready, nobody started yet

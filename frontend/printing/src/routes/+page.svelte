@@ -14,6 +14,9 @@
 		reportBreakdown,
 		reportRepaired,
 		queueCounts,
+		QUEUE_REFRESH_MS,
+		canAutoRefresh,
+		formatUpdateTime,
 		type PrintJob,
 		type MarkPrintedOutcome
 	} from '#lib/printing/printJobs.js';
@@ -35,10 +38,14 @@
 		return new Date(isoText).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' });
 	}
 
+	// #280: when the list was last loaded, shown in the top bar
+	let lastUpdate = $state<Date | null>(null);
+
 	async function refreshPrintJobs() {
 		try {
 			printJobs = await loadPrintJobs();
 			errorMessage = '';
+			lastUpdate = new Date();
 		} catch (error) {
 			// Show a clear message instead of an empty page when the API is not running
 			errorMessage = error instanceof Error ? error.message : 'Could not load the print jobs';
@@ -94,15 +101,35 @@
 		await refreshPrintJobs();
 	}
 
-	// Load the queue when the page opens in the browser
-	onMount(refreshPrintJobs);
+	// #280: true while an automatic reload runs, so two reloads never overlap
+	let isAutoRefreshing = false;
+
+	async function autoRefresh() {
+		if (isAutoRefreshing || !canAutoRefresh(busyPrintJobId, isReporting)) return;
+		isAutoRefreshing = true;
+		try {
+			await refreshPrintJobs();
+		} finally {
+			isAutoRefreshing = false;
+		}
+	}
+
+	// Load the queue when the page opens, then every 15 seconds; the timer stops when the page closes
+	onMount(() => {
+		void refreshPrintJobs();
+		const timer = setInterval(autoRefresh, QUEUE_REFRESH_MS);
+		return () => clearInterval(timer);
+	});
 </script>
 
 <svelte:head>
 	<title>Printing – print queue</title>
 </svelte:head>
 
-<TopBar counts={isLoading || errorMessage ? null : queueCounts(printJobs)} subtitle="Print queue" />
+<TopBar
+	counts={isLoading || errorMessage ? null : queueCounts(printJobs)}
+	subtitle={lastUpdate ? `Print queue · updated ${formatUpdateTime(lastUpdate)}` : 'Print queue'}
+/>
 
 <div class="page">
 	<h1>Print queue</h1>

@@ -2,6 +2,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
 	canStartPrinting,
 	queueCounts,
+	QUEUE_REFRESH_MS,
+	canAutoRefresh,
+	formatUpdateTime,
 	canMarkPrinted,
 	isWaitingForOtherJobs,
 	canBeAffectedByBreakdown,
@@ -196,5 +199,21 @@ describe('the live numbers in the top bar (#280)', () => {
 
 	it('gives zeros for an empty queue', () => {
 		expect(queueCounts([])).toEqual({ toPrint: 0, printing: 0, printedToday: 0, problems: 0 });
+	});
+});
+
+describe('auto-refresh of the queue (#280)', () => {
+	it('reloads every 15 seconds', () => {
+		expect(QUEUE_REFRESH_MS).toBe(15_000);
+	});
+
+	it('reloads only when no button is busy', () => {
+		expect(canAutoRefresh(null, false)).toBe(true);
+		expect(canAutoRefresh(4, false)).toBe(false); // Start or Printed is being processed
+		expect(canAutoRefresh(null, true)).toBe(false); // a breakdown or repair is being reported
+	});
+
+	it('shows the update time in Dutch time', () => {
+		expect(formatUpdateTime(new Date('2026-12-11T13:05:12Z'))).toBe('14:05:12');
 	});
 });
