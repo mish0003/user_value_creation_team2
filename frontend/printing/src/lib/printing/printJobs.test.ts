@@ -3,6 +3,8 @@ import {
 	canStartPrinting,
 	queueCounts,
 	groupByOrder,
+	countInTab,
+	ordersInTab,
 	QUEUE_REFRESH_MS,
 	canAutoRefresh,
 	formatUpdateTime,
@@ -15,7 +17,8 @@ import {
 	reportBreakdown,
 	markPrinted,
 	NOT_REACHABLE_MESSAGE,
-	type PrintJob
+	type PrintJob,
+	type QueueTab
 } from './printJobs';
 
 // A print job as the API returns it; each test changes only what it needs
@@ -259,5 +262,41 @@ describe('one card per order in the queue (#280)', () => {
 		expect(broken.hasReprint).toBe(false);
 		expect(reprint.hasReprint).toBe(true);
 		expect(reprint.hasProblem).toBe(false);
+	});
+});
+
+describe('the tabs above the queue (#280)', () => {
+	const now = new Date('2026-12-11T14:00:00');
+	const jobs = [
+		printJob({ order_number: 'ORD-A', status: 'ready_to_print' }),
+		printJob({ order_number: 'ORD-A', status: 'printed', updated_at: '2026-12-11T09:30:00' }),
+		printJob({ order_number: 'ORD-B', status: 'started' }),
+		printJob({ order_number: 'ORD-C', status: 'waiting_for_blanks' }),
+		printJob({ order_number: 'ORD-D', status: 'printed', updated_at: '2026-12-10T16:00:00' }) // yesterday
+	];
+
+	it('counts the print jobs per tab', () => {
+		expect(countInTab(jobs, 'all', now)).toBe(5);
+		expect(countInTab(jobs, 'to_print', now)).toBe(1);
+		expect(countInTab(jobs, 'printing', now)).toBe(1);
+		expect(countInTab(jobs, 'waiting', now)).toBe(1);
+		expect(countInTab(jobs, 'done_today', now)).toBe(1); // the job from yesterday is not counted
+	});
+
+	it('shows an order when at least one of its jobs fits the tab', () => {
+		const orders = groupByOrder(jobs);
+
+		const names = (tab: QueueTab) => ordersInTab(orders, tab, now).map((order) => order.orderNumber);
+
+		expect(names('all')).toEqual(['ORD-A', 'ORD-B', 'ORD-C', 'ORD-D']);
+		expect(names('to_print')).toEqual(['ORD-A']);
+		expect(names('done_today')).toEqual(['ORD-A']); // ORD-D was printed yesterday
+	});
+
+	it('keeps all jobs on the card, so the printed progress stays right', () => {
+		const [orderA] = ordersInTab(groupByOrder(jobs), 'to_print', now);
+
+		expect(orderA.printJobs).toHaveLength(2);
+		expect(orderA.printedCount).toBe(1);
 	});
 });

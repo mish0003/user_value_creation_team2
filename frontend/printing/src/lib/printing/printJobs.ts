@@ -122,17 +122,59 @@ export type QueueCounts = {
 	problems: number; // stopped by a machine breakdown
 };
 
-// Counts the print jobs for the top bar. "Printed today" uses the last change of a printed job,
+// "Printed today" uses the last change of a printed job,
 // because printing does not store the exact print time yet (that comes with the chart, #281).
+function isPrintedToday(printJob: PrintJob, now: Date): boolean {
+	return printJob.status === 'printed' && new Date(printJob.updated_at).toDateString() === now.toDateString();
+}
+
+// Counts the print jobs for the top bar
 export function queueCounts(printJobs: PrintJob[], now = new Date()): QueueCounts {
 	const count = (status: string) => printJobs.filter((job) => job.status === status).length;
-	const isToday = (isoText: string) => new Date(isoText).toDateString() === now.toDateString();
 	return {
 		toPrint: count('ready_to_print'),
 		printing: count('started'),
-		printedToday: printJobs.filter((job) => job.status === 'printed' && isToday(job.updated_at)).length,
+		printedToday: printJobs.filter((job) => isPrintedToday(job, now)).length,
 		problems: count('machine_breakdown')
 	};
+}
+
+// #280: the tabs above the queue. "All" stays, so the operator can always see everything.
+export type QueueTab = 'all' | 'to_print' | 'printing' | 'waiting' | 'done_today';
+
+export const QUEUE_TABS: { id: QueueTab; label: string }[] = [
+	{ id: 'all', label: 'All' },
+	{ id: 'to_print', label: 'To print' },
+	{ id: 'printing', label: 'Printing' },
+	{ id: 'waiting', label: 'Waiting for blanks' },
+	{ id: 'done_today', label: 'Done today' }
+];
+
+// Does this print job belong in the tab?
+export function isInTab(printJob: PrintJob, tab: QueueTab, now = new Date()): boolean {
+	switch (tab) {
+		case 'to_print':
+			return printJob.status === 'ready_to_print';
+		case 'printing':
+			return printJob.status === 'started';
+		case 'waiting':
+			return printJob.status === 'waiting_for_blanks';
+		case 'done_today':
+			return isPrintedToday(printJob, now);
+		default:
+			return true; // 'all'
+	}
+}
+
+// The number on a tab: how many print jobs are in it (the same way of counting as the top bar)
+export function countInTab(printJobs: PrintJob[], tab: QueueTab, now = new Date()): number {
+	return printJobs.filter((job) => isInTab(job, tab, now)).length;
+}
+
+// The order cards a tab shows: every order with at least one job in that tab.
+// The card still shows all its jobs, so "2 / 3 printed" stays correct.
+export function ordersInTab(orders: OrderGroup[], tab: QueueTab, now = new Date()): OrderGroup[] {
+	return orders.filter((order) => order.printJobs.some((job) => isInTab(job, tab, now)));
 }
 
 // #280: one card in the queue = one order with all its print jobs

@@ -15,6 +15,10 @@
 		reportRepaired,
 		queueCounts,
 		groupByOrder,
+		QUEUE_TABS,
+		countInTab,
+		ordersInTab,
+		type QueueTab,
 		QUEUE_REFRESH_MS,
 		canAutoRefresh,
 		formatUpdateTime,
@@ -38,6 +42,9 @@
 	function formatDate(isoText: string): string {
 		return new Date(isoText).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' });
 	}
+
+	// #280: the chosen tab above the order cards
+	let activeTab = $state<QueueTab>('all');
 
 	// #280: when the list was last loaded, shown in the top bar
 	let lastUpdate = $state<Date | null>(null);
@@ -175,7 +182,17 @@
 		</section>
 
 		<!-- #280: one card per order, so the operator sees at once how far each order is -->
-		{#each groupByOrder(printJobs) as order (order.orderNumber)}
+		<!-- #280: tabs to show only one part of the queue; aria-pressed tells a screen reader which one is on -->
+		<div class="tabs">
+			{#each QUEUE_TABS as tab (tab.id)}
+				<button class="tab" aria-pressed={activeTab === tab.id} onclick={() => (activeTab = tab.id)}>
+					{tab.label}
+					<span class="tab-count">{countInTab(printJobs, tab.id)}</span>
+				</button>
+			{/each}
+		</div>
+
+		{#each ordersInTab(groupByOrder(printJobs), activeTab) as order (order.orderNumber)}
 			<article
 				class="order"
 				class:is-problem={order.hasProblem}
@@ -252,12 +269,47 @@
 					</div>
 				{/each}
 			</article>
+		{:else}
+			<p class="muted">No print jobs in this tab.</p>
 		{/each}
 	{/if}
 </div>
 
 <style>
 	/* #280: colours and sizes come from app.css */
+	/* #280: the tabs; the chosen one is dark, like the main buttons */
+	.tabs {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin-bottom: 14px;
+	}
+
+	.tab {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		border: 1px solid var(--border);
+		background: var(--surface);
+		color: var(--text);
+	}
+
+	.tab[aria-pressed='true'] {
+		background: var(--ink);
+		border-color: var(--ink);
+		color: var(--surface);
+	}
+
+	.tab-count {
+		min-width: 22px;
+		padding: 1px 7px;
+		border-radius: 99px;
+		background: var(--neutral-bg);
+		color: var(--neutral-text);
+		font-size: 13px;
+		font-variant-numeric: tabular-nums;
+	}
+
 	/* #280: one card per order. The left edge only gets a colour when something needs attention (ISA-101) */
 	.order {
 		background: var(--surface);
