@@ -151,6 +151,9 @@ model OutboxMessage {
   lastError   String?   @map("last_error")
   createdAt   DateTime  @default(now()) @map("created_at")
   sentAt      DateTime? @map("sent_at") // null until the message was delivered
+  // While a web shop process sends the message, it holds a claim until this time (US-WS-15), so no other sender
+  // picks it up at the same moment. A claim that runs out (the process stopped) makes the message free again.
+  claimedUntil DateTime? @map("claimed_until")
 
   order Order? @relation(fields: [orderId], references: [id])
 

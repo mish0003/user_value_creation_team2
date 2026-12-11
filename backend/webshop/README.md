@@ -208,7 +208,7 @@ Rules (`src/lib/photos.ts`):
 
 `GET /api/orders` and `GET /api/orders/{order_number}` only return the orders of the logged-in customer. Another customer's order answers `404`, the same as an unknown one.
 
-The status comes from the control tower (`GET /orders/{order_number}`, contracts.md 5.5), asked for every order when the customer opens the page. Each order gets a `tracking` object:
+The status comes from the control tower (`GET /orders/{order_number}`, contracts.md 5.5), asked for every order when the customer opens the page, and again every 30 seconds while the page is open. Each order gets a `tracking` object:
 
 ```json
 { "available": true, "status": "in_transit", "open_exceptions": ["failed_delivery"], "promised_delivery_date": "2026-12-08", "last_update_at": "2026-12-07T09:12:00.000Z" }
@@ -216,11 +216,15 @@ The status comes from the control tower (`GET /orders/{order_number}`, contracts
 
 - `available` is `false` when the control tower could not be reached. The orders are still shown, with "Status not available right now".
 - `status` is `null` when the control tower does not know the order yet.
-- The page shows the control tower's `promised_delivery_date` when it has one, because the control tower can change it (US-CT-23).
+- The page shows the control tower's `promised_delivery_date` when it has one, because the control tower can change it (US-CT-23). A failed delivery moves it to the next delivery attempt; the page then shows the new date with "Changed, was …", within a minute and without reloading.
 
 ### Outbox and automatic retry
 
-Every outgoing message is stored in `outbox_messages` with its full JSON envelope before it is sent. A message that cannot be delivered (partner down, endpoint not built yet) stays there with `sent_at = null` and the reason in `last_error`. Every 10 seconds the web shop sends all such messages again, with the same `meta.message_id`, so the receiver can recognise a repeat (contracts.md, section 2). A `409` answer counts as delivered.
+US-WS-15: an order is never lost when printing or the control tower is down.
+
+- **Saved before sending.** Every outgoing message is stored in `outbox_messages` with its full JSON envelope, in the same transaction as the order, before anything is sent.
+- **Retried until received.** A message that cannot be delivered (partner down, endpoint not built yet) stays there with `sent_at = null` and the reason in `last_error`. The web shop sends all such messages again when it starts and then every 10 seconds, with the same `meta.message_id`, so the receiver can recognise a repeat (contracts.md, section 2). A `409` answer counts as delivered.
+- **Never sent twice.** Before sending, a sender claims the message in one SQL statement: only when it is still unsent and nobody else holds it (`claimed_until`). So the retry timer, a new order and a second web shop process can never send the same message at the same moment, and a message with `sent_at` set is never sent again. If a web shop stops halfway through a send, its claim runs out after 30 seconds and the message is retried; should that message have arrived after all, the receiver ignores the repeated `message_id`.
 
 | Status | Code | When |
 | --- | --- | --- |
@@ -252,7 +256,7 @@ The tables from the web shop ERD (`products/ERD/entity-relationship-diagram-webs
 - `order_items`: one row per order line, `UNIQUE (order_id, line_number)`; personalisation (`photo_path`, `personalisation_text`) is optional
 - `photo_uploads`: every uploaded photo with the customer who uploaded it; the file itself is in `UPLOADS_DIR`
 - `returns`: return requests per order line
-- `outbox_messages`: messages to the control tower and printing, stored with the full JSON envelope so a retry keeps the same `message_id`
+- `outbox_messages`: messages to the control tower and printing, stored with the full JSON envelope so a retry keeps the same `message_id`; `claimed_until` marks a message that a sender is sending right now
 
 The demo orders `ORD-2026-000101` to `ORD-2026-000103` match the print jobs and shipments in the printing and DHL seeds.
 
@@ -287,7 +291,7 @@ src/
 │   ├── AuthService.ts       # Registers, logs in and out, finds the customer behind a token
 │   ├── OrderService.ts      # My orders with their status, reviews and places an order
 │   ├── PhotoService.ts      # Saves and reads customer photos
-│   ├── OutboxService.ts     # Sends stored messages and retries them every 10 seconds
+│   ├── OutboxService.ts     # Claims and sends stored messages, retries them every 10 seconds
 │   ├── partnerClients.ts    # Calls to the warehouse, sending stored messages
 │   └── index.ts
 └── types/
@@ -335,7 +339,8 @@ npm run prisma:studio    # Look at the database in the browser
 - `partnerClients.test.ts`: the calls to the warehouse and the control tower, and sending stored messages
 - `photos.test.ts`: photo type from the file bytes, safe file names, `photo_url`, cleaning the text
 - `uploads.test.ts`: `POST /api/uploads` and `GET /api/uploads/{file_name}` with a real temporary folder: JPEG and PNG, refusing other files, 10 MB limit, login, unknown and unsafe names, and that customers can only use their own photos
-- `OutboxService.test.ts`: marking messages as sent, keeping failed ones, and the automatic retry
+- `OutboxService.test.ts`: claiming a message before sending, marking messages as sent, keeping failed ones, and the automatic retry
+- `outbox.integration.test.ts` (US-WS-15): the real outbox and order service with a real temporary SQLite database and stand-in partners on real ports; an order placed while printing and the control tower are down keeps its messages, which arrive once each when the partners are back; the retry timer, a new order and two web shop processes sending at the same moment never send a message twice; a claim left by a stopped web shop runs out
 
 The endpoint tests replace the database with a fake service, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
