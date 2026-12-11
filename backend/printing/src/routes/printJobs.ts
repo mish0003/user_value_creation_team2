@@ -77,8 +77,9 @@ const repairedSchema = z.object({
   }),
 });
 
-// Turns a database row into the JSON fields from contracts.md (snake_case, ISO dates)
-function toPrintJobSummary(job: {
+// Turns a database row into the JSON fields from contracts.md (snake_case, ISO dates).
+// statusLabels comes from the status table, so the page can show a readable status (#280).
+function toPrintJobSummary(statusLabels: Record<string, string>, job: {
   id: number;
   printNumber: string;
   orderNumber: string;
@@ -98,10 +99,12 @@ function toPrintJobSummary(job: {
     line_number: job.lineNumber,
     sku: job.sku,
     status: job.status,
+    status_label: statusLabels[job.status] ?? job.status, // the code itself if a label is missing
     shipment_id: job.shipmentId,
     expected_repair_at: job.expectedRepairAt ? job.expectedRepairAt.toISOString() : null,
     photo_file_name: job.photoFileName,
     is_reprint: isReprint(job),
+    reprint_number: job.reprintNumber, // 0 = normal job, 2 = the second reprint (#280: "Reprint #2")
     updated_at: job.updatedAt.toISOString(),
   };
 }
@@ -112,10 +115,11 @@ printJobsRouter.get('/', asyncHandler(async (req, res) => {
   const query = printJobQuerySchema.parse(req.query);
 
   const printJobs = await printJobService.getPrintJobs(query.order_number);
+  const statusLabels = await printJobService.getStatusLabels();
 
   res.json({
     meta: createMeta('print_job_list'),
-    data: { print_jobs: printJobs.map(toPrintJobSummary) },
+    data: { print_jobs: printJobs.map((job) => toPrintJobSummary(statusLabels, job)) },
   });
 }));
 
@@ -182,11 +186,12 @@ printJobsRouter.post('/breakdown', asyncHandler(async (req, res) => {
   const printJobIds = [...new Set(data.print_job_ids)];
 
   const result = await printJobService.reportBreakdown(printJobIds, new Date(data.expected_repair_at));
+  const statusLabels = await printJobService.getStatusLabels();
 
   res.json({
     meta: createMeta('print_breakdown_reported'),
     data: {
-      print_jobs: result.printJobs.map(toPrintJobSummary),
+      print_jobs: result.printJobs.map((job) => toPrintJobSummary(statusLabels, job)),
       control_tower_notified: result.controlTowerNotified,
       warning: result.controlTowerNotified
         ? null
@@ -202,11 +207,12 @@ printJobsRouter.post('/repaired', asyncHandler(async (req, res) => {
   const printJobIds = [...new Set(data.print_job_ids)];
 
   const result = await printJobService.reportRepaired(printJobIds);
+  const statusLabels = await printJobService.getStatusLabels();
 
   res.json({
     meta: createMeta('print_repair_reported'),
     data: {
-      print_jobs: result.printJobs.map(toPrintJobSummary),
+      print_jobs: result.printJobs.map((job) => toPrintJobSummary(statusLabels, job)),
       repaired_order_numbers: result.repairedOrderNumbers,
       control_tower_notified: result.controlTowerNotified,
       warning: result.controlTowerNotified
@@ -221,11 +227,12 @@ printJobsRouter.post('/:id/start', asyncHandler(async (req, res) => {
   const { id } = printJobIdSchema.parse(req.params);
 
   const result = await printJobService.startPrinting(id);
+  const statusLabels = await printJobService.getStatusLabels();
 
   res.json({
     meta: createMeta('print_job_started'),
     data: {
-      print_job: toPrintJobSummary(result.printJob),
+      print_job: toPrintJobSummary(statusLabels, result.printJob),
       control_tower_notified: result.controlTowerNotified,
       warning: result.controlTowerNotified
         ? null
@@ -240,6 +247,7 @@ printJobsRouter.post('/:id/printed', asyncHandler(async (req, res) => {
   const { id } = printJobIdSchema.parse(req.params);
 
   const result = await printJobService.markPrinted(id);
+  const statusLabels = await printJobService.getStatusLabels();
 
   // US-PR-09: when other jobs of the order still have to be printed, nothing was booked yet
   const orderBooked = result.jobsStillToPrint === 0;
@@ -247,7 +255,7 @@ printJobsRouter.post('/:id/printed', asyncHandler(async (req, res) => {
   res.json({
     meta: createMeta('print_job_printed'),
     data: {
-      print_job: toPrintJobSummary(result.printJob),
+      print_job: toPrintJobSummary(statusLabels, result.printJob),
       jobs_still_to_print: result.jobsStillToPrint,
       control_tower_notified: result.controlTowerNotified,
       // Only filled when the order was booked but the control tower could not be reached (E3)
@@ -264,12 +272,13 @@ printJobsRouter.get('/:id', asyncHandler(async (req, res) => {
   const { id } = printJobIdSchema.parse(req.params);
 
   const job = await printJobService.getPrintJob(id);
+  const statusLabels = await printJobService.getStatusLabels();
 
   res.json({
     meta: createMeta('print_job_detail'),
     data: {
       print_job: {
-        ...toPrintJobSummary(job),
+        ...toPrintJobSummary(statusLabels, job),
         product_type: job.productType,
         size: job.size,
         quantity: job.quantity,

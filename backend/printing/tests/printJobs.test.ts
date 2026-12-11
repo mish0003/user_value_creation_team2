@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 // Replace the real service with a fake one, so the test does not need the SQLite database.
 // vi.hoisted makes the fake function exist before vi.mock runs.
 const { getPrintJobs } = vi.hoisted(() => ({ getPrintJobs: vi.fn() }));
-vi.mock('../src/services/index.js', () => ({ printJobService: { getPrintJobs } }));
+vi.mock('../src/services/index.js', () => ({ printJobService: { getPrintJobs, getStatusLabels: async () => ({ ready_to_print: 'Ready to print', started: 'Started', machine_breakdown: 'Machine breakdown' }) } }));
 
 import { app } from '../src/app.js';
 
@@ -61,10 +61,12 @@ describe('GET /api/print-jobs', () => {
         line_number: 1,
         sku: 'SKU02LW',
         status: 'ready_to_print',
+        status_label: 'Ready to print', // from the status table (#280)
         shipment_id: null,
         expected_repair_at: null,
         photo_file_name: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg', // US-PR-10
         is_reprint: false,
+        reprint_number: 0,
         updated_at: '2026-11-27T14:05:00.000Z',
       },
     ]);
@@ -76,6 +78,15 @@ describe('GET /api/print-jobs', () => {
     const body = await (await fetch(`${baseUrl}/api/print-jobs`)).json();
 
     expect(body.data.print_jobs[0].is_reprint).toBe(true);
+    expect(body.data.print_jobs[0].reprint_number).toBe(1); // the page shows Reprint #1, #2, ... (#280)
+  });
+
+  it('shows the status code itself when the status table has no label for it (#280)', async () => {
+    getPrintJobs.mockResolvedValue([{ ...fakePrintJob, status: 'printed' }]); // not in the fake labels
+
+    const body = await (await fetch(`${baseUrl}/api/print-jobs`)).json();
+
+    expect(body.data.print_jobs[0].status_label).toBe('printed');
   });
 
   it('passes the order_number filter to the service', async () => {
