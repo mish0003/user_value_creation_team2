@@ -30,6 +30,7 @@ const original = {
   size: 'L',
   quantity: 1,
   photoUrl: 'http://webshop:3001/api/uploads/5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg',
+  photoFileName: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg', // US-PR-10
   text: 'Happy birthday Mia!',
   recipientName: 'Fiona de Vries',
   street: 'Edisonweg',
@@ -70,6 +71,17 @@ describe('createReprint (US-PR-11)', () => {
     // The old shipment is not copied: the reprint gets its own DHL package
     expect(data.shipmentId).toBeUndefined();
     expect(reprint.printNumber).toBe('PRN-000030');
+  });
+
+  it('keeps both the photo URL and the photo file name of the original (review #263)', async () => {
+    findUnique.mockResolvedValue(original);
+    findFirst.mockResolvedValue(original);
+
+    await service.createReprint('ORD-2026-000200', 1);
+
+    const { data } = create.mock.calls[0][0];
+    expect(data.photoUrl).toBe(original.photoUrl);
+    expect(data.photoFileName).toBe('5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg');
   });
 
   it('gives a second reprint of the same line the next reprint number', async () => {

@@ -148,6 +148,7 @@ export class PrintJobService {
             size: original.size,
             quantity: original.quantity,
             photoUrl: original.photoUrl,
+            photoFileName: original.photoFileName, // US-PR-10: the reprint uses the same photo file (review #263)
             text: original.text,
             recipientName: original.recipientName,
             street: original.street,
