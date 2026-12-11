@@ -270,6 +270,22 @@ export function formatTimeLeft(repairAt: Date, now = new Date()): string {
 	return minutesLeft >= 0 ? `in ${text}` : `${text} late`;
 }
 
+// #280: the search box. Turns what was typed or scanned into a print number:
+// " prn-000073 " -> "PRN-000073", and only the number "73" -> "PRN-000073". Null when it is no print number.
+export function toPrintNumber(searchText: string): string | null {
+	const text = searchText.trim().toUpperCase().replace(/^PRN-?/, '');
+	if (!/^\d{1,6}$/.test(text)) {
+		return null;
+	}
+	return `PRN-${text.padStart(6, '0')}`;
+}
+
+// Finds the print job for the search box in the list the queue already has, or null when there is none
+export function findByPrintNumber(printJobs: PrintJob[], searchText: string): PrintJob | null {
+	const printNumber = toPrintNumber(searchText);
+	return printJobs.find((job) => job.print_number === printNumber) ?? null;
+}
+
 // "Start printing" only works when the blanks are ready
 export function canStartPrinting(printJob: PrintJob): boolean {
 	return printJob.status === 'ready_to_print';

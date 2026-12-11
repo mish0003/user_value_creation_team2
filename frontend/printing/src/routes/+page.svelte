@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { GATEWAY_URL } from '#lib/api.js';
 	import {
 		loadPrintJobs,
@@ -22,6 +23,7 @@
 		photoAddress,
 		breakdownSummary,
 		formatTimeLeft,
+		findByPrintNumber,
 		type QueueTab,
 		QUEUE_REFRESH_MS,
 		canAutoRefresh,
@@ -56,6 +58,20 @@
 	function markPhotoBroken(printJobId: number) {
 		if (!brokenPhotoIds.includes(printJobId)) {
 			brokenPhotoIds = [...brokenPhotoIds, printJobId];
+		}
+	}
+
+	// #280: the search box; a hand scanner types the print number from the ticket and presses Enter
+	let searchText = $state('');
+	let searchMessage = $state('');
+
+	function openSearchedJob(event: SubmitEvent) {
+		event.preventDefault(); // stay in the app instead of reloading the page
+		const printJob = findByPrintNumber(printJobs, searchText);
+		if (printJob) {
+			goto(`/print-jobs/${printJob.print_job_id}`);
+		} else {
+			searchMessage = `No print job ${searchText.trim()} in the queue.`;
 		}
 	}
 
@@ -274,14 +290,29 @@
 		</section>
 
 		<!-- #280: tabs to show only one part of the queue; aria-pressed tells a screen reader which one is on -->
-		<div class="tabs">
-			{#each QUEUE_TABS as tab (tab.id)}
-				<button class="tab" aria-pressed={activeTab === tab.id} onclick={() => (activeTab = tab.id)}>
-					{tab.label}
-					<span class="tab-count">{countInTab(printJobs, tab.id)}</span>
-				</button>
-			{/each}
+		<div class="queue-tools">
+			<div class="tabs">
+				{#each QUEUE_TABS as tab (tab.id)}
+					<button class="tab" aria-pressed={activeTab === tab.id} onclick={() => (activeTab = tab.id)}>
+						{tab.label}
+						<span class="tab-count">{countInTab(printJobs, tab.id)}</span>
+					</button>
+				{/each}
+			</div>
+			<!-- #280: type or scan a print number, then Enter opens the job -->
+			<form class="search" role="search" onsubmit={openSearchedJob}>
+				<label for="search-print-number">Print number</label>
+				<input
+					id="search-print-number"
+					placeholder="PRN-000073"
+					autocomplete="off"
+					bind:value={searchText}
+					oninput={() => (searchMessage = '')}
+				/>
+				<button type="submit" disabled={searchText.trim() === ''}>Open</button>
+			</form>
 		</div>
+		{#if searchMessage}<p class="search-message" role="status">{searchMessage}</p>{/if}
 
 		<!-- #280: one card per order, so the operator sees at once how far each order is -->
 		{#each ordersInTab(groupByOrder(printJobs), activeTab) as order (order.orderNumber)}
@@ -446,11 +477,40 @@
 	}
 
 	/* #280: the tabs; the chosen one is dark, like the main buttons */
+	/* the tabs on the left, the search box on the right */
+	.queue-tools {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		align-items: center;
+		gap: 12px;
+		margin-bottom: 14px;
+	}
+
 	.tabs {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 8px;
-		margin-bottom: 14px;
+	}
+
+	.search {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.search label {
+		font-weight: 600;
+	}
+
+	.search input {
+		width: 180px;
+		font-family: var(--mono);
+	}
+
+	.search-message {
+		margin: -6px 0 14px;
+		color: var(--danger-text);
 	}
 
 	.tab {

@@ -9,6 +9,8 @@ import {
 	photoAddress,
 	breakdownSummary,
 	formatTimeLeft,
+	toPrintNumber,
+	findByPrintNumber,
 	QUEUE_REFRESH_MS,
 	canAutoRefresh,
 	formatUpdateTime,
@@ -380,5 +382,27 @@ describe('the breakdown banner (#280)', () => {
 		expect(formatTimeLeft(new Date('2026-12-11T15:11:00.000Z'), now)).toBe('in 1 h 11 min');
 		expect(formatTimeLeft(new Date('2026-12-11T14:05:00.000Z'), now)).toBe('in 5 min');
 		expect(formatTimeLeft(new Date('2026-12-11T13:48:00.000Z'), now)).toBe('12 min late');
+	});
+});
+
+describe('the search box for a print number (#280)', () => {
+	it('accepts the print number as typed or scanned', () => {
+		expect(toPrintNumber('PRN-000073')).toBe('PRN-000073');
+		expect(toPrintNumber(' prn-000073 ')).toBe('PRN-000073'); // small letters and spaces
+		expect(toPrintNumber('PRN000073')).toBe('PRN-000073'); // without the dash
+		expect(toPrintNumber('73')).toBe('PRN-000073'); // only the number
+	});
+
+	it('says when the text is no print number', () => {
+		expect(toPrintNumber('')).toBeNull();
+		expect(toPrintNumber('ORD-2026-000101')).toBeNull(); // an order number
+		expect(toPrintNumber('PRN-1234567')).toBeNull(); // too long
+	});
+
+	it('finds the job in the queue, or nothing when it is not there', () => {
+		const jobs = [printJob({ print_job_id: 73, print_number: 'PRN-000073' })];
+
+		expect(findByPrintNumber(jobs, '73')?.print_job_id).toBe(73);
+		expect(findByPrintNumber(jobs, 'PRN-000099')).toBeNull();
 	});
 });
