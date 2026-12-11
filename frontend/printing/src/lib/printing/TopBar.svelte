@@ -41,19 +41,25 @@
 		color: #fbbf24;
 	}
 	.subtitle {
+		white-space: nowrap;
 		opacity: 0.75;
 		font-size: 13px;
 	}
 	.numbers {
 		display: flex;
-		gap: 28px;
 		margin: 0 0 0 auto;
 	}
-	/* The number on top, the name under it */
+	/* 4 equal tiles in one straight row: the number centred on top, the name under it, a thin line between */
 	.numbers div {
 		display: flex;
 		flex-direction: column-reverse;
-		text-align: right;
+		align-items: center;
+		width: 128px;
+		padding: 0 8px;
+		border-left: 1px solid rgba(255, 255, 255, 0.15);
+	}
+	.numbers div:first-child {
+		border-left: 0;
 	}
 	dt {
 		opacity: 0.75;
