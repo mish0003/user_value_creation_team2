@@ -18,6 +18,7 @@
 		QUEUE_TABS,
 		countInTab,
 		ordersInTab,
+		nextUpJob,
 		type QueueTab,
 		QUEUE_REFRESH_MS,
 		canAutoRefresh,
@@ -42,6 +43,9 @@
 	function formatDate(isoText: string): string {
 		return new Date(isoText).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' });
 	}
+
+	// #280: the job for the "Next up" card; it updates by itself after every reload
+	let nextJob = $derived(nextUpJob(printJobs));
 
 	// #280: the chosen tab above the order cards
 	let activeTab = $state<QueueTab>('all');
@@ -182,6 +186,36 @@
 		</section>
 
 		<!-- #280: one card per order, so the operator sees at once how far each order is -->
+		<!-- #280: "Next up" - one job and one big button, so the operator never has to search what to do next -->
+		<section class="next-up" aria-labelledby="next-up-title">
+			<div>
+				<h2 id="next-up-title" class="eyebrow">Next up</h2>
+				{#if nextJob}
+					<p class="what">
+						<a class="mono" href="/print-jobs/{nextJob.print_job_id}">{nextJob.print_number}</a>
+						{#if nextJob.is_reprint}<StatusBadge badge={reprintBadge(nextJob.reprint_number)} />{/if}
+						<StatusBadge badge={statusBadge(nextJob.status, nextJob.status_label)} />
+					</p>
+					<p class="detail">
+						Order <span class="mono">{nextJob.order_number}</span> · line {nextJob.line_number} ·
+						<span class="mono">{nextJob.sku}</span>
+					</p>
+				{:else}
+					<p class="what">Nothing to print right now</p>
+					<p class="detail">New jobs show up here by themselves when the blanks are ready.</p>
+				{/if}
+			</div>
+			{#if nextJob}
+				<button
+					class="primary big"
+					onclick={() => runAction(nextJob, canStartPrinting(nextJob) ? startPrinting : markPrinted)}
+					disabled={busyPrintJobId === nextJob.print_job_id}
+				>
+					{canStartPrinting(nextJob) ? 'Start printing' : 'Printed / ready to ship'}
+				</button>
+			{/if}
+		</section>
+
 		<!-- #280: tabs to show only one part of the queue; aria-pressed tells a screen reader which one is on -->
 		<div class="tabs">
 			{#each QUEUE_TABS as tab (tab.id)}
@@ -277,6 +311,48 @@
 
 <style>
 	/* #280: colours and sizes come from app.css */
+	/* #280: the Next up card; the amber edge draws the eye to it */
+	.next-up {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 20px;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-left: 6px solid var(--attention);
+		border-radius: var(--radius);
+		padding: 16px 20px;
+		margin-bottom: 16px;
+	}
+
+	.next-up .eyebrow {
+		margin: 0;
+		font-size: 12px;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+
+	.next-up .what {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px;
+		margin: 4px 0;
+		font-size: 20px;
+		font-weight: 800;
+	}
+
+	.next-up .detail {
+		margin: 0;
+		color: var(--muted);
+	}
+
+	button.big {
+		font-size: 17px;
+		padding: 14px 26px;
+	}
+
 	/* #280: the tabs; the chosen one is dark, like the main buttons */
 	.tabs {
 		display: flex;

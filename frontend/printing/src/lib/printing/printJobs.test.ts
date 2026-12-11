@@ -5,6 +5,7 @@ import {
 	groupByOrder,
 	countInTab,
 	ordersInTab,
+	nextUpJob,
 	QUEUE_REFRESH_MS,
 	canAutoRefresh,
 	formatUpdateTime,
@@ -298,5 +299,36 @@ describe('the tabs above the queue (#280)', () => {
 
 		expect(orderA.printJobs).toHaveLength(2);
 		expect(orderA.printedCount).toBe(1);
+	});
+});
+
+describe('the Next up card (#280)', () => {
+	it('picks the first job that can be started, so a reprint on top goes first', () => {
+		const jobs = [
+			printJob({ print_job_id: 1, status: 'started' }),
+			printJob({ print_job_id: 2, status: 'ready_to_print', is_reprint: true, reprint_number: 1 }),
+			printJob({ print_job_id: 3, status: 'ready_to_print' })
+		];
+
+		expect(nextUpJob(jobs)?.print_job_id).toBe(2);
+	});
+
+	it('picks a job that is being printed when nothing can be started', () => {
+		const jobs = [
+			printJob({ print_job_id: 1, status: 'waiting_for_blanks' }),
+			printJob({ print_job_id: 2, status: 'started' })
+		];
+
+		expect(nextUpJob(jobs)?.print_job_id).toBe(2);
+	});
+
+	it('gives nothing when there is nothing to do', () => {
+		const jobs = [
+			printJob({ status: 'waiting_for_blanks' }),
+			printJob({ status: 'machine_breakdown' }),
+			printJob({ status: 'printed' })
+		];
+
+		expect(nextUpJob(jobs)).toBeNull();
 	});
 });

@@ -218,6 +218,17 @@ export function groupByOrder(printJobs: PrintJob[]): OrderGroup[] {
 	return groups;
 }
 
+// #280: the one job the operator should do next, shown in the "Next up" card.
+// The API list already has reprints first and then the oldest job, so we take the first one that fits:
+// first a job that can be started; if there is none, a job that is being printed and can be finished.
+export function nextUpJob(printJobs: PrintJob[]): PrintJob | null {
+	return (
+		printJobs.find((job) => canStartPrinting(job)) ??
+		printJobs.find((job) => job.status === 'started') ??
+		null
+	);
+}
+
 // "Start printing" only works when the blanks are ready
 export function canStartPrinting(printJob: PrintJob): boolean {
 	return printJob.status === 'ready_to_print';
