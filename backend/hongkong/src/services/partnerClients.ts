@@ -11,7 +11,8 @@ export interface DispatchNotice {
   poNumber: string;
   dispatchedAt: Date;
   eta: string; // YYYY-MM-DD
-  lines: { line_number: number; sku: string; quantity: number }[];
+  // ordered_quantity only on a line shipped short (US-HK-11)
+  lines: { line_number: number; sku: string; quantity: number; ordered_quantity?: number }[];
 }
 
 // Event "po_dispatched" to the control tower (contracts.md, section 6): shows in the message feed.

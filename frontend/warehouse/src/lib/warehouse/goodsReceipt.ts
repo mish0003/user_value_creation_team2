@@ -55,10 +55,12 @@ export async function loadOpenPurchaseOrders(): Promise<PurchaseOrder[]> {
 	return body.data.purchase_orders;
 }
 
-// The text in the purchase order dropdown, e.g. "PO-2026-000045 – 200 × SKU02LW, 100 × SKU01SB (in transit)"
+// The text in the purchase order dropdown, e.g. "PO-2026-000045 – 200 × SKU02LW, 100 × SKU01SB (in transit)".
+// "(arrived)" when DHL delivered it at the warehouse and it waits for the goods receipt.
 export function purchaseOrderLabel(order: PurchaseOrder): string {
 	const lines = order.lines.map((line) => `${line.requested_quantity} × ${line.sku}`).join(', ');
-	const status = order.status === 'IN_TRANSIT' ? ' (in transit)' : '';
+	const labels: Record<string, string> = { IN_TRANSIT: ' (in transit)', ARRIVED: ' (arrived)' };
+	const status = labels[order.status] ?? '';
 	return `${order.po_number} – ${lines}${status}`;
 }
 

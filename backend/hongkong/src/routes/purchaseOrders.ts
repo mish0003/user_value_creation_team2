@@ -5,7 +5,7 @@ import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { AppError } from '../lib/errors.js';
 import { findRepeatedLines, isValidPoNumber } from '../lib/purchaseOrders.js';
-import type { PurchaseOrderSummary } from '../types/index.js';
+import type { PurchaseOrderDetail, PurchaseOrderSummary, ShipmentSummary } from '../types/index.js';
 
 export const purchaseOrdersRouter = Router();
 
@@ -69,6 +69,44 @@ export function toPurchaseOrderSummary(row: {
   };
 }
 
+// A shipment row as the service loads it: its lines point to the purchase order line for line_number and sku
+type ShipmentRow = {
+  asnNumber: string;
+  status: string;
+  dispatchedAt: Date;
+  eta: string;
+  poDispatchedSentAt: Date | null;
+  customsLocation: string | null;
+  customsReleaseDate: string | null;
+  lines: { quantity: number; purchaseOrderLine: { lineNumber: number; sku: string } }[];
+};
+
+export function toShipmentSummary(row: ShipmentRow): ShipmentSummary {
+  return {
+    asn_number: row.asnNumber,
+    status: row.status,
+    dispatched_at: row.dispatchedAt.toISOString(),
+    eta: row.eta,
+    dispatch_notice_sent: Boolean(row.poDispatchedSentAt),
+    customs_location: row.customsLocation,
+    // Same name as in the customs_hold message to the control tower (review of #253)
+    expected_release_date: row.customsReleaseDate,
+    // The quantity in this shipment, with the line_number and sku of the purchase order line
+    lines: row.lines.map((line) => ({
+      line_number: line.purchaseOrderLine.lineNumber,
+      sku: line.purchaseOrderLine.sku,
+      quantity: line.quantity,
+    })),
+  };
+}
+
+// The detail view (US-HK-04): everything from the list plus every shipment of the purchase order
+export function toPurchaseOrderDetail(
+  row: Omit<Parameters<typeof toPurchaseOrderSummary>[0], 'shipments'> & { shipments: ShipmentRow[] },
+): PurchaseOrderDetail {
+  return { ...toPurchaseOrderSummary(row), shipments: row.shipments.map(toShipmentSummary) };
+}
+
 // GET /api/purchase-orders – the supplier's purchase order list (HK-03).
 // Our own endpoint for our own page (contracts.md, section 5: services add their own frontend endpoints).
 purchaseOrdersRouter.get('/', asyncHandler(async (_req, res) => {
@@ -103,7 +141,8 @@ purchaseOrdersRouter.post('/', asyncHandler(async (req, res) => {
   });
 }));
 
-// GET /api/purchase-orders/{po_number} – purchase order status (HK-08, contracts.md section 5.4)
+// GET /api/purchase-orders/{po_number} – purchase order status (HK-08, contracts.md section 5.4).
+// Also the detail view of our own page (US-HK-04), so it adds the shipments.
 purchaseOrdersRouter.get('/:po_number', asyncHandler(async (req, res) => {
   const { po_number: poNumber } = poNumberParamsSchema.parse(req.params);
 
@@ -114,7 +153,7 @@ purchaseOrdersRouter.get('/:po_number', asyncHandler(async (req, res) => {
 
   res.json({
     meta: createMeta('purchase_order_status'),
-    data: toPurchaseOrderSummary(purchaseOrder),
+    data: toPurchaseOrderDetail(purchaseOrder),
   });
 }));
 
@@ -125,19 +164,36 @@ function dispatchAnswer(messageType: string, result: Awaited<ReturnType<typeof p
     data: {
       purchase_order: toPurchaseOrderSummary(result.purchaseOrder),
       control_tower_notified: result.controlTowerNotified,
-      // Only filled when the control tower could not be reached; the purchase order stays dispatched
-      warning: result.controlTowerNotified
-        ? null
-        : `Dispatched, but the control tower was not told: ${result.controlTowerError}. Press Resend to try again.`,
+      // After Dispatch: whether DHL booked the transport to the warehouse (null for Resend, which does not book)
+      dhl_booked: result.dhlBooked ?? null,
+      dhl_shipment_id: result.dhlShipmentId ?? null,
+      // Only filled when the control tower or DHL could not be reached; the purchase order stays dispatched
+      warning: [
+        result.controlTowerNotified ? null : `Dispatched, but the control tower was not told: ${result.controlTowerError}. Press Resend to try again.`,
+        result.dhlBooked === false ? `DHL could not book the transport to the warehouse: ${result.dhlError}. Book it in the DHL app.` : null,
+      ].filter((message) => message !== null).join(' ') || null,
     },
   };
 }
+
+// US-HK-11: optional quantities per line for the demo "dispatch fewer units than ordered".
+// The service checks that each line exists and ships 1 to the ordered quantity.
+const dispatchBodySchema = z.object({
+  lines: z.array(z.object({
+    line_number: z.number().int().min(1),
+    quantity: z.number({ invalid_type_error: 'quantity must be a whole number' }).int('quantity must be a whole number').min(1, 'quantity must be at least 1'),
+  })).min(1).optional(),
+});
 
 // POST /api/purchase-orders/{po_number}/dispatch – the Dispatch button (HK-03, T20).
 // Our own endpoint for our own page (contracts.md, section 5: services add their own frontend endpoints).
 purchaseOrdersRouter.post('/:po_number/dispatch', asyncHandler(async (req, res) => {
   const { po_number: poNumber } = poNumberParamsSchema.parse(req.params);
-  const result = await purchaseOrderService.dispatch(poNumber);
+  // US-HK-11: an optional body ships fewer units, e.g. { "lines": [{ "line_number": 2, "quantity": 60 }] }
+  const body = dispatchBodySchema.parse(req.body ?? {});
+  const result = body.lines
+    ? await purchaseOrderService.dispatch(poNumber, new Date(), body.lines.map((line) => ({ lineNumber: line.line_number, quantity: line.quantity })))
+    : await purchaseOrderService.dispatch(poNumber);
   res.json(dispatchAnswer('po_dispatch_result', result));
 }));
 

@@ -79,6 +79,15 @@ describe('failed delivery alerts and activity log', () => {
     expect(formatEventDetails(goodsReceived)).toBe('SKU03MP × 150');
   });
 
+  it('formats low_stock_resolved for the activity log', () => {
+    const resolved = {
+      meta: { message_type: 'low_stock_resolved', source: 'warehouse', sent_at: '2026-12-08T10:00:00Z' },
+      data: { sku: 'SKU03MP', available_quantity: 20, reorder_point: 15 },
+    };
+    expect(getEventReference(resolved)).toBe('SKU03MP');
+    expect(formatEventDetails(resolved)).toBe('back to 20 available, reorder point 15');
+  });
+
   // US-CT-33: every feed message that concerns an order links to that order
   describe('which orders a feed message links to (US-CT-33)', () => {
     const message = (type: string, data: Record<string, unknown>) => ({ meta: { message_type: type, source: 'printing', sent_at: '2026-12-05T10:00:00Z' }, data });

@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 // Replace the real services with fake ones, so the endpoint tests need no SQLite database.
 // The service itself is tested in PurchaseOrderService.test.ts.
 const { purchaseOrderService, stockAlertService } = vi.hoisted(() => ({
-  purchaseOrderService: { getPurchaseOrders: vi.fn(), receiveGoods: vi.fn() },
+  purchaseOrderService: { getPurchaseOrders: vi.fn(), receiveGoods: vi.fn(), markArrived: vi.fn() },
   stockAlertService: { checkLowStock: vi.fn(), getAlerts: vi.fn() },
 }));
 vi.mock('../src/services/index.js', () => ({
@@ -113,7 +113,7 @@ describe('POST /api/purchase-orders/:po_number/receipt', () => {
   it('runs the low-stock check for the received SKUs, so a low-stock alert can be resolved', async () => {
     await post('/api/purchase-orders/PO-2026-000046/receipt', receiptBody([{ line_number: 1, sku: 'SKU03MP', quantity: 150 }]));
 
-    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([4]);
+    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([4], { reportChanges: true });
   });
 
   it('still answers 200 when the low-stock check fails', async () => {
@@ -189,5 +189,42 @@ describe('POST /api/purchase-orders/:po_number/receipt', () => {
     const response = await post('/api/purchase-orders/PO-2026-000046/receipt', receiptBody([]));
 
     expect(response.status).toBe(400);
+  });
+});
+
+describe('POST /api/purchase-orders/:po_number/arrived', () => {
+  it('marks the purchase order as arrived when DHL delivered it', async () => {
+    purchaseOrderService.markArrived.mockResolvedValue({ ...order, status: 'ARRIVED' });
+
+    const response = await post('/api/purchase-orders/PO-2026-000046/arrived', { meta: { message_type: 'shipment_delivered', source: 'dhl' }, data: { shipment_id: 'SHP-000301' } });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(purchaseOrderService.markArrived).toHaveBeenCalledWith('PO-2026-000046');
+    expect(body.meta.message_type).toBe('purchase_order_arrived');
+    expect(body.data.purchase_order).toMatchObject({ po_number: 'PO-2026-000046', status: 'ARRIVED' });
+  });
+
+  it('accepts a call without a body', async () => {
+    purchaseOrderService.markArrived.mockResolvedValue({ ...order, status: 'ARRIVED' });
+
+    const response = await fetch(`${baseUrl}/api/purchase-orders/PO-2026-000046/arrived`, { method: 'POST' });
+
+    expect(response.status).toBe(200);
+  });
+
+  it('passes on 409 when the purchase order was already received', async () => {
+    purchaseOrderService.markArrived.mockRejectedValue(new AppError(409, 'INVALID_STATUS', 'Purchase order PO-2026-000046 was already received'));
+
+    const response = await post('/api/purchase-orders/PO-2026-000046/arrived', {});
+
+    expect(response.status).toBe(409);
+  });
+
+  it('returns 400 VALIDATION_ERROR for a wrong purchase order number', async () => {
+    const response = await post('/api/purchase-orders/PO-46/arrived', {});
+
+    expect(response.status).toBe(400);
+    expect(purchaseOrderService.markArrived).not.toHaveBeenCalled();
   });
 });
