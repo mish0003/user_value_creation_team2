@@ -2,7 +2,13 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { formatDate, formatPrice, loadMyOrders, orderTotalCents, type MyOrder } from '#lib/webshop/orders.js';
-	import { exceptionLabels, promisedDate, statusLabel } from '#lib/webshop/status.js';
+	import {
+		TRACKING_REFRESH_MS,
+		exceptionLabels,
+		originalPromisedDate,
+		promisedDate,
+		statusLabel
+	} from '#lib/webshop/status.js';
 	import { loginUrl } from '#lib/webshop/auth.js';
 	import { session } from '#lib/webshop/session.svelte.js';
 
@@ -11,21 +17,30 @@
 	let isLoading = $state(true);
 	let errorMessage = $state('');
 
-	onMount(async () => {
-		if (!session.customer) {
-			await goto(loginUrl('login', '/orders'));
-			return;
-		}
+	// Loads the orders. A refresh that fails keeps the orders already shown, so the page does not flicker.
+	async function load(firstTime: boolean) {
 		const outcome = await loadMyOrders(session.token);
 		isLoading = false;
 		if (outcome.ok) {
 			orders = outcome.value;
+			errorMessage = '';
 		} else if (outcome.loginRequired) {
 			session.end();
 			await goto(loginUrl(outcome.loginRequired, '/orders'));
-		} else {
+		} else if (firstTime) {
 			errorMessage = outcome.message;
 		}
+	}
+
+	onMount(() => {
+		if (!session.customer) {
+			void goto(loginUrl('login', '/orders'));
+			return;
+		}
+		void load(true);
+		// US-CT-23: a changed status or promised date shows up within a minute, without reloading
+		const timer = setInterval(() => void load(false), TRACKING_REFRESH_MS);
+		return () => clearInterval(timer);
 	});
 </script>
 
@@ -56,12 +71,18 @@
 		<tbody>
 			{#each orders as order (order.order_number)}
 				{@const problems = exceptionLabels(order.tracking)}
+				{@const original = originalPromisedDate(order)}
 				<tr>
 					<td><a href="/orders/{order.order_number}">{order.order_number}</a></td>
 					<td>{formatDate(order.created_at.slice(0, 10))}</td>
 					<td>{order.lines.reduce((total, line) => total + line.quantity, 0)}</td>
 					<td>{formatPrice(orderTotalCents(order))}</td>
-					<td>{formatDate(promisedDate(order))}</td>
+					<td>
+						{formatDate(promisedDate(order))}
+						{#if original}
+							<span class="changed">Changed, was {formatDate(original)}</span>
+						{/if}
+					</td>
 					<td>
 						<span class:muted={!order.tracking.available}>{statusLabel(order.tracking)}</span>
 						{#each problems as problem (problem)}
@@ -91,6 +112,11 @@
 	.problem {
 		display: block;
 		color: #b00020;
+		font-size: 0.9rem;
+	}
+
+	.changed {
+		display: block;
 		font-size: 0.9rem;
 	}
 

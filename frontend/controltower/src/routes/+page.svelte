@@ -1,6 +1,8 @@
 <script lang="ts">
   import { formatTimestamp } from '#lib/controltower/time.ts';
   import { onMount } from 'svelte';
+  // US-CT-25: partner events appear within 5 seconds, without reloading the page
+  import { DASHBOARD_REFRESH_MS } from '#lib/controltower/liveRefresh.ts';
   // US-CT-05: one alert per Hong Kong shipment held in customs
   import { buildCustomsAlerts } from '#lib/controltower/customsHolds.ts';
   import { buildTimingAlerts } from '#lib/controltower/deliveryTiming.ts';
@@ -59,7 +61,7 @@
 
   onMount(() => {
     void refresh();
-    const timer = setInterval(() => { void refresh(); }, 3000);
+    const timer = setInterval(() => { void refresh(); }, DASHBOARD_REFRESH_MS);
     return () => clearInterval(timer);
   });
 
