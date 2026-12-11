@@ -5,6 +5,7 @@
   import ReservationStatus from '#lib/controltower/ReservationStatus.svelte';
   import PrintJobStatus from '#lib/controltower/PrintJobStatus.svelte';
   import {api} from '#lib/api.js';
+  import { DASHBOARD_REFRESH_MS } from '#lib/controltower/liveRefresh.ts';
   let verification = $state('');
   let verifying = $state(false);
   async function verifyDhl(){verifying=true;try{await api(`/controltower/api/orders/${encodeURIComponent(page.params.orderNumber??'')}/refresh-dhl`,{method:'POST'});verification='DHL status retrieved successfully';reload++;}catch(e){verification=e instanceof Error?e.message:'DHL is unavailable';}finally{verifying=false;}}
@@ -31,7 +32,7 @@
       } finally { inFlight = false; if (active) refreshing = false; }
     }
     void refresh();
-    const timer = setInterval(() => void refresh(), 3000);
+    const timer = setInterval(() => void refresh(), DASHBOARD_REFRESH_MS);
     return () => { active = false; clearInterval(timer); };
   });
   function label(value: string) { return value.replaceAll('_', ' '); }

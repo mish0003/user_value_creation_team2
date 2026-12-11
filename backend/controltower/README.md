@@ -28,7 +28,7 @@ The dashboard is part of the team's shared SvelteKit app. It uses the existing `
 - `POST /api/events` receives events from every partner (T21). See *Receiving events* below.
 - `GET /api/events?source=dhl&order_number=ORD-2026-000123` returns the message feed, newest first. Both filters are optional. Each entry is `{ event_id, received_at, meta, data }`, where `meta` and `data` are the envelope exactly as the partner sent it.
 
-The `Order` model uses camelCase Prisma fields mapped to snake_case SQLite columns. The route maps Prisma rows to the contract response. The dashboard loads on entry, refreshes every three seconds and supports manual refresh, empty and unavailable states.
+The `Order` model uses camelCase Prisma fields mapped to snake_case SQLite columns. The route maps Prisma rows to the contract response. The dashboard loads on entry, refreshes every three seconds (`DASHBOARD_REFRESH_MS` in `frontend/controltower/src/lib/controltower/liveRefresh.ts`), so a pushed partner event is visible within 5 seconds without reloading (US-CT-25), and supports manual refresh, empty and unavailable states.
 
 Status updates remain partner-driven: the `orders` table is filled only by `POST /api/events`. The order-detail endpoint (`GET /api/orders/{order_number}`) implements GetOrderStatus(orderId), including completed orders, all open exceptions, the last event by partner timestamp and the latest delivery ETA. Unknown orders return 404 NOT_FOUND; malformed identifiers return 400 VALIDATION_ERROR. Seeded orders without events have last_event: null. Open an order number from the dashboard to view its details. Coordinate future schema changes with event ingestion so both use the same projection.
 
@@ -48,7 +48,7 @@ Every event is stored once in the `events` table, with the full envelope as JSON
 - `order_created` creates the order with status `received_reserved`.
 - `sent_to_print`, `printed`, `in_transit` and `delivered` set the status. The status only moves forward: a late event (e.g. `sent_to_print` after `in_transit`) is kept in the feed but does not move the status back.
 - `responsible_partner` is the partner that has to act next: `received_reserved` → warehouse, `sent_to_print` → printing, `printed_ready` → dhl, `in_transit` → dhl, `delivered` → none.
-- `delivery_failed` opens `failed_delivery`; the next `in_transit` or `delivered` closes it. `print_breakdown` opens `print_breakdown` on every affected order; `print_repaired` closes it.
+- `delivery_failed` opens `failed_delivery`; the next `in_transit` or `delivered` closes it. It also moves `promised_delivery_date` to its `next_attempt_date` when that is later, unless the order is already delivered (US-CT-23); the web shop's My orders shows the new date within a minute. A resent `order_created` never moves the date back. `print_breakdown` opens `print_breakdown` on every affected order; `print_repaired` closes it.
 - `last_update_at` is the `meta.sent_at` of the newest event for the order.
 - `rejected_demand`, `po_dispatched`, `low_stock`, `low_stock_resolved` and `goods_received` only go to the feed. `print_started` and `picked_up` only update `last_update_at`.
 
