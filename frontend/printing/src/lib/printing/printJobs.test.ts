@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
 	canStartPrinting,
 	queueCounts,
+	groupByOrder,
 	QUEUE_REFRESH_MS,
 	canAutoRefresh,
 	formatUpdateTime,
@@ -215,5 +216,48 @@ describe('auto-refresh of the queue (#280)', () => {
 
 	it('shows the update time in Dutch time', () => {
 		expect(formatUpdateTime(new Date('2026-12-11T13:05:12Z'))).toBe('14:05:12');
+	});
+});
+
+describe('one card per order in the queue (#280)', () => {
+	it('puts the jobs of one order together and counts the printed ones', () => {
+		const jobs = [
+			printJob({ print_job_id: 1, order_number: 'ORD-A', status: 'printed' }),
+			printJob({ print_job_id: 2, order_number: 'ORD-B', status: 'ready_to_print' }),
+			printJob({ print_job_id: 3, order_number: 'ORD-A', status: 'started' })
+		];
+
+		const groups = groupByOrder(jobs);
+
+		expect(groups.map((group) => group.orderNumber)).toEqual(['ORD-A', 'ORD-B']); // same order as the API list
+		expect(groups[0].printJobs.map((job) => job.print_job_id)).toEqual([1, 3]);
+		expect(groups[0].printedCount).toBe(1);
+		expect(groups[0].isAllPrinted).toBe(false);
+	});
+
+	it('marks a fully printed order as done and keeps its DHL shipment', () => {
+		const jobs = [
+			printJob({ status: 'printed', shipment_id: 'SHP-1' }),
+			printJob({ status: 'printed', shipment_id: 'SHP-1' })
+		];
+
+		const [group] = groupByOrder(jobs);
+
+		expect(group.isAllPrinted).toBe(true);
+		expect(group.shipmentId).toBe('SHP-1');
+	});
+
+	it('flags an order with a breakdown or a reprint', () => {
+		const jobs = [
+			printJob({ order_number: 'ORD-A', status: 'machine_breakdown' }),
+			printJob({ order_number: 'ORD-B', is_reprint: true, reprint_number: 1 })
+		];
+
+		const [broken, reprint] = groupByOrder(jobs);
+
+		expect(broken.hasProblem).toBe(true);
+		expect(broken.hasReprint).toBe(false);
+		expect(reprint.hasReprint).toBe(true);
+		expect(reprint.hasProblem).toBe(false);
 	});
 });

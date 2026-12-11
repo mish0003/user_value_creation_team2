@@ -135,6 +135,47 @@ export function queueCounts(printJobs: PrintJob[], now = new Date()): QueueCount
 	};
 }
 
+// #280: one card in the queue = one order with all its print jobs
+export type OrderGroup = {
+	orderNumber: string;
+	printJobs: PrintJob[];
+	printedCount: number; // shown as "1 / 3 printed"
+	isAllPrinted: boolean; // calm green check, the order is done
+	hasProblem: boolean; // red edge: a job is stopped by a machine breakdown
+	hasReprint: boolean; // amber edge: a reprint for a return
+	shipmentId: string | null; // DHL books one package per order (US-PR-09)
+};
+
+// Groups the print jobs per order. The orders keep the order of the API list,
+// so an order with a reprint stays on top and the rest stays oldest first.
+export function groupByOrder(printJobs: PrintJob[]): OrderGroup[] {
+	const groups: OrderGroup[] = [];
+	for (const printJob of printJobs) {
+		let group = groups.find((existing) => existing.orderNumber === printJob.order_number);
+		if (!group) {
+			group = {
+				orderNumber: printJob.order_number,
+				printJobs: [],
+				printedCount: 0,
+				isAllPrinted: false,
+				hasProblem: false,
+				hasReprint: false,
+				shipmentId: null
+			};
+			groups.push(group);
+		}
+		group.printJobs.push(printJob);
+		if (printJob.status === 'printed') group.printedCount += 1;
+		if (printJob.status === 'machine_breakdown') group.hasProblem = true;
+		if (printJob.is_reprint) group.hasReprint = true;
+		if (printJob.shipment_id) group.shipmentId = printJob.shipment_id;
+	}
+	for (const group of groups) {
+		group.isAllPrinted = group.printedCount === group.printJobs.length;
+	}
+	return groups;
+}
+
 // "Start printing" only works when the blanks are ready
 export function canStartPrinting(printJob: PrintJob): boolean {
 	return printJob.status === 'ready_to_print';

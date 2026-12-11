@@ -14,6 +14,7 @@
 		reportBreakdown,
 		reportRepaired,
 		queueCounts,
+		groupByOrder,
 		QUEUE_REFRESH_MS,
 		canAutoRefresh,
 		formatUpdateTime,
@@ -28,7 +29,7 @@
 	let isLoading = $state(true);
 	let errorMessage = $state('');
 
-	// The result of the last button click, shown above the table
+	// The result of the last button click, shown above the queue
 	let outcome = $state<MarkPrintedOutcome | null>(null);
 	// The job whose button is being processed, so it cannot be clicked twice
 	let busyPrintJobId = $state<number | null>(null);
@@ -152,7 +153,7 @@
 		<section class="breakdown">
 			<h2>Machine breakdown</h2>
 			<p>
-				Tick print jobs in the "Select" column. Jobs that are not printed yet can get a breakdown; jobs with a
+				Tick print jobs with the box in front of them. Jobs that are not printed yet can get a breakdown; jobs with a
 				breakdown can be reported as repaired.
 			</p>
 			<label>
@@ -173,24 +174,38 @@
 			</button>
 		</section>
 
-		<table>
-			<thead>
-				<tr>
-					<th>Select</th>
-					<th>Print number</th>
-					<th>Order number</th>
-					<th>Line</th>
-					<th>SKU</th>
-					<th>Status</th>
-					<th>DHL shipment</th>
-					<th>Last update</th>
-					<th></th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each printJobs as printJob (printJob.print_job_id)}
-					<tr>
-						<td>
+		<!-- #280: one card per order, so the operator sees at once how far each order is -->
+		{#each groupByOrder(printJobs) as order (order.orderNumber)}
+			<article
+				class="order"
+				class:is-problem={order.hasProblem}
+				class:is-reprint={order.hasReprint && !order.hasProblem}
+				class:is-done={order.isAllPrinted}
+			>
+				<header>
+					<div>
+						<span class="mono order-number">{order.orderNumber}</span>
+						{#if order.shipmentId}<span class="shipment">DHL shipment {order.shipmentId}</span>{/if}
+					</div>
+					<div class="progress">
+						{#if order.isAllPrinted}
+							<span class="all-printed">
+								<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+								All printed
+							</span>
+						{:else}
+							<span>{order.printedCount} / {order.printJobs.length} printed</span>
+						{/if}
+						<!-- the bar is only decoration: the text above already says the same -->
+						<span class="bar" aria-hidden="true">
+							<span style="width: {(order.printedCount / order.printJobs.length) * 100}%"></span>
+						</span>
+					</div>
+				</header>
+
+				{#each order.printJobs as printJob (printJob.print_job_id)}
+					<div class="job">
+						<span>
 							{#if canBeAffectedByBreakdown(printJob) || canBeRepaired(printJob)}
 								<input
 									type="checkbox"
@@ -199,26 +214,22 @@
 									onchange={() => toggleSelected(printJob.print_job_id)}
 								/>
 							{/if}
-						</td>
+						</span>
 						<!-- US-PR-04: open the print job to see the photo and text -->
-						<td>
-							<a href="/print-jobs/{printJob.print_job_id}">{printJob.print_number}</a>
+						<a class="mono print-number" href="/print-jobs/{printJob.print_job_id}">{printJob.print_number}</a>
+						<span class="muted">Line {printJob.line_number}</span>
+						<span class="mono">{printJob.sku}</span>
+						<span class="status">
 							<!-- US-PR-11: a reprint for a return; the list already puts these on top -->
 							{#if printJob.is_reprint}<StatusBadge badge={reprintBadge(printJob.reprint_number)} />{/if}
-						</td>
-						<td>{printJob.order_number}</td>
-						<td>{printJob.line_number}</td>
-						<td>{printJob.sku}</td>
-						<td>
 							<!-- #280: icon + readable label from the status table -->
 							<StatusBadge badge={statusBadge(printJob.status, printJob.status_label)} />
 							{#if printJob.status === 'machine_breakdown' && printJob.expected_repair_at}
-								<br /><small>repair expected {formatDate(printJob.expected_repair_at)}</small>
+								<small>repair expected {formatDate(printJob.expected_repair_at)}</small>
 							{/if}
-						</td>
-						<td>{printJob.shipment_id ?? '-'}</td>
-						<td>{formatDate(printJob.updated_at)}</td>
-						<td>
+						</span>
+						<span class="muted">{formatDate(printJob.updated_at)}</span>
+						<span class="action">
 							{#if canStartPrinting(printJob)}
 								<button
 									onclick={() => runAction(printJob, startPrinting)}
@@ -235,40 +246,125 @@
 								</button>
 							{:else if isWaitingForOtherJobs(printJob, printJobs)}
 								<!-- US-PR-09: DHL is booked once, when the last job of this order is printed -->
-								<span>Waiting for other jobs of this order</span>
+								<span class="muted">Waiting for other jobs of this order</span>
 							{/if}
-						</td>
-					</tr>
+						</span>
+					</div>
 				{/each}
-			</tbody>
-		</table>
+			</article>
+		{/each}
 	{/if}
 </div>
 
 <style>
 	/* #280: colours and sizes come from app.css */
-	table {
-		width: 100%;
-		border-collapse: collapse;
+	/* #280: one card per order. The left edge only gets a colour when something needs attention (ISA-101) */
+	.order {
 		background: var(--surface);
 		border: 1px solid var(--border);
+		border-left: 6px solid var(--neutral-line);
 		border-radius: var(--radius);
+		margin-bottom: 14px;
 		overflow: hidden;
 	}
 
-	th,
-	td {
-		text-align: left;
-		padding: 10px 14px;
-		border-bottom: 1px solid var(--border);
-		vertical-align: middle;
+	.order.is-problem {
+		border-left-color: var(--danger);
 	}
 
-	th {
-		font-size: 12px;
-		font-weight: 600;
+	.order.is-reprint {
+		border-left-color: var(--attention);
+	}
+
+	.order > header {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: 12px 18px;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.order-number {
+		font-weight: 700;
+		font-size: 16px;
+	}
+
+	.shipment,
+	.muted {
 		color: var(--muted);
-		background: var(--neutral-bg);
+	}
+
+	.shipment {
+		margin-left: 12px;
+	}
+
+	.progress {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		color: var(--muted);
+		font-size: 13px;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.bar {
+		width: 120px;
+		height: 8px;
+		border-radius: 99px;
+		background: var(--neutral-line);
+		overflow: hidden;
+	}
+
+	.bar span {
+		display: block;
+		height: 100%;
+		background: var(--ink);
+	}
+
+	.all-printed {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		color: var(--done);
+		font-weight: 700;
+	}
+
+	.all-printed svg {
+		width: 16px;
+		height: 16px;
+	}
+
+	/* The same columns in every card, so the jobs line up from card to card */
+	.job {
+		display: grid;
+		grid-template-columns: 24px 120px 60px 110px 1fr 140px 230px;
+		align-items: center;
+		gap: 12px;
+		padding: 10px 18px;
+		border-top: 1px solid var(--neutral-bg);
+	}
+
+	.job:first-of-type {
+		border-top: 0;
+	}
+
+	.print-number {
+		font-weight: 700;
+	}
+
+	.status {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.status small {
+		color: var(--muted);
+	}
+
+	.action {
+		text-align: right;
 	}
 
 	.outcome {
