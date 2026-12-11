@@ -116,6 +116,7 @@ select {
 	background: var(--surface);
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
+	padding: 16px 20px;
 }
 
 /* The content area of every page, below the top bar */

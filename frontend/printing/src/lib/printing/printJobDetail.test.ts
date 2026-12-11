@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { loadPhoto, photoFileName, releasePhoto, type PrintJobDetail } from './printJobDetail';
+import {
+	loadPhoto,
+	photoFileName,
+	releasePhoto,
+	PRINT_CHECKLIST,
+	isChecklistDone,
+	type PrintJobDetail
+} from './printJobDetail';
 
 // US-PR-04: open a print job and view the photo and text
 const printJob = { print_number: 'PRN-000001' } as PrintJobDetail;
@@ -62,5 +69,13 @@ describe('releasePhoto', () => {
 		releasePhoto({ ok: false, message: 'not available' });
 
 		expect(revokeObjectURL).not.toHaveBeenCalled();
+	});
+});
+
+describe('the checklist before Printed (#280)', () => {
+	it('is done only when every point is ticked', () => {
+		expect(isChecklistDone([...PRINT_CHECKLIST])).toBe(true);
+		expect(isChecklistDone(PRINT_CHECKLIST.slice(1))).toBe(false); // one point missing
+		expect(isChecklistDone([])).toBe(false);
 	});
 });

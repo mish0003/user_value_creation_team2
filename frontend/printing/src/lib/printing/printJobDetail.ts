@@ -7,8 +7,20 @@ export type PrintJobDetail = PrintJob & {
 	size: string | null;
 	quantity: number;
 	text: string | null; // exactly as the customer entered it; null when there is no text
-	has_photo: boolean;
 };
+
+// #280: what the operator checks before "Printed / ready to ship", so a wrong print is not shipped
+export const PRINT_CHECKLIST = [
+	'Right product and size',
+	'Text is exactly as ordered',
+	'Photo is sharp and in the right place',
+	'No smudges or stains'
+];
+
+// The Printed button only works when every point of the checklist is ticked
+export function isChecklistDone(tickedPoints: string[]): boolean {
+	return PRINT_CHECKLIST.every((point) => tickedPoints.includes(point));
+}
 
 // The photo as a local link that works for <img> and for the Download button, or a message why it is missing
 export type PhotoResult = { ok: true; url: string; contentType: string } | { ok: false; message: string };
