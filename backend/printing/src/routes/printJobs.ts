@@ -88,6 +88,7 @@ function toPrintJobSummary(statusLabels: Record<string, string>, job: {
   status: string;
   shipmentId: string | null;
   expectedRepairAt: Date | null;
+  photoUrl: string | null;
   photoFileName: string | null;
   reprintNumber: number;
   updatedAt: Date;
@@ -103,6 +104,7 @@ function toPrintJobSummary(statusLabels: Record<string, string>, job: {
     shipment_id: job.shipmentId,
     expected_repair_at: job.expectedRepairAt ? job.expectedRepairAt.toISOString() : null,
     photo_file_name: job.photoFileName,
+    has_photo: job.photoUrl !== null, // #280: the queue only loads a small photo when there is one
     is_reprint: isReprint(job),
     reprint_number: job.reprintNumber, // 0 = normal job, 2 = the second reprint (#280: "Reprint #2")
     updated_at: job.updatedAt.toISOString(),

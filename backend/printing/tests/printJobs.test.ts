@@ -19,6 +19,7 @@ const fakePrintJob = {
   status: 'ready_to_print',
   shipmentId: null,
   expectedRepairAt: null,
+  photoUrl: null,
   photoFileName: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg',
   reprintNumber: 0,
   updatedAt: new Date('2026-11-27T14:05:00Z'),
@@ -65,6 +66,7 @@ describe('GET /api/print-jobs', () => {
         shipment_id: null,
         expected_repair_at: null,
         photo_file_name: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg', // US-PR-10
+        has_photo: false,
         is_reprint: false,
         reprint_number: 0,
         updated_at: '2026-11-27T14:05:00.000Z',
@@ -79,6 +81,16 @@ describe('GET /api/print-jobs', () => {
 
     expect(body.data.print_jobs[0].is_reprint).toBe(true);
     expect(body.data.print_jobs[0].reprint_number).toBe(1); // the page shows Reprint #1, #2, ... (#280)
+  });
+
+  it('says if the customer added a photo, so the queue can show it small (#280)', async () => {
+    const withPhoto = { ...fakePrintJob, photoUrl: 'http://webshop:3001/api/uploads/5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg' };
+    getPrintJobs.mockResolvedValue([withPhoto, fakePrintJob]);
+
+    const body = await (await fetch(`${baseUrl}/api/print-jobs`)).json();
+
+    expect(body.data.print_jobs[0].has_photo).toBe(true);
+    expect(body.data.print_jobs[1].has_photo).toBe(false); // only text: the queue shows an Aa tile
   });
 
   it('shows the status code itself when the status table has no label for it (#280)', async () => {

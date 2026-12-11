@@ -19,6 +19,7 @@
 		countInTab,
 		ordersInTab,
 		nextUpJob,
+		photoAddress,
 		type QueueTab,
 		QUEUE_REFRESH_MS,
 		canAutoRefresh,
@@ -46,6 +47,15 @@
 
 	// #280: the job for the "Next up" card; it updates by itself after every reload
 	let nextJob = $derived(nextUpJob(printJobs));
+
+	// #280: photos that could not be loaded (e.g. the web shop is down); they get a grey tile instead
+	let brokenPhotoIds = $state<number[]>([]);
+
+	function markPhotoBroken(printJobId: number) {
+		if (!brokenPhotoIds.includes(printJobId)) {
+			brokenPhotoIds = [...brokenPhotoIds, printJobId];
+		}
+	}
 
 	// #280: the chosen tab above the order cards
 	let activeTab = $state<QueueTab>('all');
@@ -134,6 +144,23 @@
 	});
 </script>
 
+<!-- #280: a small photo, an "Aa" tile when the customer sent only text, or "No photo" when it cannot load -->
+{#snippet photoTile(printJob: PrintJob, size: 'small' | 'big')}
+	{#if !printJob.has_photo}
+		<span class="thumb text-only {size}" title="Only text, no photo">Aa</span>
+	{:else if brokenPhotoIds.includes(printJob.print_job_id)}
+		<span class="thumb text-only {size}" title="The photo could not be loaded">No photo</span>
+	{:else}
+		<img
+			class="thumb {size}"
+			src={photoAddress(printJob.print_job_id)}
+			alt="Customer photo for {printJob.print_number}"
+			loading="lazy"
+			onerror={() => markPhotoBroken(printJob.print_job_id)}
+		/>
+	{/if}
+{/snippet}
+
 <svelte:head>
 	<title>Printing – print queue</title>
 </svelte:head>
@@ -188,7 +215,8 @@
 		<!-- #280: one card per order, so the operator sees at once how far each order is -->
 		<!-- #280: "Next up" - one job and one big button, so the operator never has to search what to do next -->
 		<section class="next-up" aria-labelledby="next-up-title">
-			<div>
+			{#if nextJob}{@render photoTile(nextJob, 'big')}{/if}
+			<div class="next-up-text">
 				<h2 id="next-up-title" class="eyebrow">Next up</h2>
 				{#if nextJob}
 					<p class="what">
@@ -266,6 +294,7 @@
 								/>
 							{/if}
 						</span>
+						{@render photoTile(printJob, 'small')}
 						<!-- US-PR-04: open the print job to see the photo and text -->
 						<a class="mono print-number" href="/print-jobs/{printJob.print_job_id}">{printJob.print_number}</a>
 						<span class="muted">Line {printJob.line_number}</span>
@@ -311,6 +340,35 @@
 
 <style>
 	/* #280: colours and sizes come from app.css */
+	/* #280: the photo tiles; object-fit crops the photo instead of stretching it */
+	.thumb {
+		display: block;
+		border: 1px solid var(--border);
+		border-radius: 6px;
+		object-fit: cover;
+	}
+
+	.thumb.small {
+		width: 64px;
+		height: 48px;
+	}
+
+	.thumb.big {
+		width: 112px;
+		height: 84px;
+		border-radius: var(--radius-small);
+	}
+
+	.thumb.text-only {
+		display: grid;
+		place-items: center;
+		background: var(--neutral-bg);
+		color: var(--muted);
+		font-size: 12px;
+		font-weight: 700;
+		text-align: center;
+	}
+
 	/* #280: the Next up card; the amber edge draws the eye to it */
 	.next-up {
 		display: flex;
@@ -323,6 +381,10 @@
 		border-radius: var(--radius);
 		padding: 16px 20px;
 		margin-bottom: 16px;
+	}
+
+	.next-up-text {
+		flex: 1;
 	}
 
 	.next-up .eyebrow {
@@ -465,7 +527,7 @@
 	/* The same columns in every card, so the jobs line up from card to card */
 	.job {
 		display: grid;
-		grid-template-columns: 24px 120px 60px 110px 1fr 140px 230px;
+		grid-template-columns: 24px 64px 120px 60px 110px 1fr 140px 230px;
 		align-items: center;
 		gap: 12px;
 		padding: 10px 18px;

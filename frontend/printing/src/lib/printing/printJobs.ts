@@ -11,10 +11,17 @@ export type PrintJob = {
 	status_label: string; // readable name from the status table, e.g. Ready to print (#280)
 	shipment_id: string | null;
 	expected_repair_at: string | null; // only during a machine breakdown (US-PR-07)
+	has_photo: boolean; // the customer added a photo; otherwise only text (#280)
 	is_reprint: boolean; // a reprint for a return; printing lists these first (US-PR-11)
 	reprint_number: number; // 0 = normal job; 2 = shown as "Reprint #2" (#280)
 	updated_at: string;
 };
+
+// #280: the address of the customer photo, used for the small photo in the queue.
+// The browser keeps it in its cache, so the auto-refresh does not download it again.
+export function photoAddress(printJobId: number): string {
+	return `${GATEWAY_URL}/printing/api/print-jobs/${printJobId}/photo`;
+}
 
 // What the page shows after the "Printed / ready to ship" button
 export type MarkPrintedOutcome = {

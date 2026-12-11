@@ -6,6 +6,7 @@ import {
 	countInTab,
 	ordersInTab,
 	nextUpJob,
+	photoAddress,
 	QUEUE_REFRESH_MS,
 	canAutoRefresh,
 	formatUpdateTime,
@@ -34,6 +35,7 @@ function printJob(changes: Partial<PrintJob>): PrintJob {
 		status_label: 'Waiting for blanks',
 		shipment_id: null,
 		expected_repair_at: null,
+		has_photo: false,
 		is_reprint: false,
 		reprint_number: 0,
 		updated_at: '2026-12-03T08:00:00.000Z',
@@ -330,5 +332,11 @@ describe('the Next up card (#280)', () => {
 		];
 
 		expect(nextUpJob(jobs)).toBeNull();
+	});
+});
+
+describe('the small photo per job (#280)', () => {
+	it('loads the photo through the gateway, like the job page does', () => {
+		expect(photoAddress(12)).toContain('/printing/api/print-jobs/12/photo');
 	});
 });
