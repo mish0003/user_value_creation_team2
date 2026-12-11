@@ -12,6 +12,8 @@
 		type PrintJobDetail,
 		type PhotoResult
 	} from '#lib/printing/printJobDetail.js';
+	import StatusBadge from '#lib/printing/StatusBadge.svelte';
+	import { statusBadge, reprintBadge } from '#lib/printing/statusBadge.js';
 
 	let printJob = $state<PrintJobDetail | null>(null);
 	let photo = $state<PhotoResult | null>(null);
@@ -59,7 +61,11 @@
 		<dt>Order</dt><dd>{printJob.order_number}, line {printJob.line_number}</dd>
 		<dt>Product</dt><dd>{printJob.product_type} ({printJob.sku}), size {printJob.size ?? 'one size'}</dd>
 		<dt>Quantity</dt><dd>{printJob.quantity}</dd>
-		<dt>Status</dt><dd>{printJob.status.replaceAll('_', ' ')}</dd>
+		<dt>Status</dt>
+		<dd>
+			<StatusBadge badge={statusBadge(printJob.status, printJob.status_label)} />
+			{#if printJob.is_reprint}<StatusBadge badge={reprintBadge(printJob.reprint_number)} />{/if}
+		</dd>
 	</dl>
 
 	<h2>Text</h2>

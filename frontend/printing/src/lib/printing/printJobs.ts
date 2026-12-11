@@ -8,9 +8,11 @@ export type PrintJob = {
 	line_number: number;
 	sku: string;
 	status: string;
+	status_label: string; // readable name from the status table, e.g. Ready to print (#280)
 	shipment_id: string | null;
 	expected_repair_at: string | null; // only during a machine breakdown (US-PR-07)
 	is_reprint: boolean; // a reprint for a return; printing lists these first (US-PR-11)
+	reprint_number: number; // 0 = normal job; 2 = shown as "Reprint #2" (#280)
 	updated_at: string;
 };
 

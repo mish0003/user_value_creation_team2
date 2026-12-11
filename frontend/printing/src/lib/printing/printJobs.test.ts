@@ -22,9 +22,11 @@ function printJob(changes: Partial<PrintJob>): PrintJob {
 		line_number: 1,
 		sku: 'SKU02LW',
 		status: 'waiting_for_blanks',
+		status_label: 'Waiting for blanks',
 		shipment_id: null,
 		expected_repair_at: null,
 		is_reprint: false,
+		reprint_number: 0,
 		updated_at: '2026-12-03T08:00:00.000Z',
 		...changes
 	};

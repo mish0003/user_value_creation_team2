@@ -16,6 +16,8 @@
 		type PrintJob,
 		type MarkPrintedOutcome
 	} from '#lib/printing/printJobs.js';
+	import StatusBadge from '#lib/printing/StatusBadge.svelte';
+	import { statusBadge, reprintBadge } from '#lib/printing/statusBadge.js';
 
 	let printJobs = $state<PrintJob[]>([]);
 	let isLoading = $state(true);
@@ -171,13 +173,14 @@
 						<td>
 							<a href="/print-jobs/{printJob.print_job_id}">{printJob.print_number}</a>
 							<!-- US-PR-11: a reprint for a return; the list already puts these on top -->
-							{#if printJob.is_reprint}<span class="reprint-label">Reprint</span>{/if}
+							{#if printJob.is_reprint}<StatusBadge badge={reprintBadge(printJob.reprint_number)} />{/if}
 						</td>
 						<td>{printJob.order_number}</td>
 						<td>{printJob.line_number}</td>
 						<td>{printJob.sku}</td>
 						<td>
-							{printJob.status}
+							<!-- #280: icon + readable label from the status table -->
+							<StatusBadge badge={statusBadge(printJob.status, printJob.status_label)} />
 							{#if printJob.status === 'machine_breakdown' && printJob.expected_repair_at}
 								<br /><small>repair expected {formatDate(printJob.expected_repair_at)}</small>
 							{/if}
@@ -229,16 +232,6 @@
 		text-align: left;
 		padding: 0.5rem;
 		border-bottom: 1px solid #ddd;
-	}
-
-	.reprint-label {
-		margin-left: 0.5rem;
-		padding: 0.1rem 0.4rem;
-		border-radius: 0.25rem;
-		background: #fde68a;
-		color: #78350f;
-		font-size: 0.8rem;
-		font-weight: bold;
 	}
 
 	.outcome {
