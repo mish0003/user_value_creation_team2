@@ -236,6 +236,35 @@ export function nextUpJob(printJobs: PrintJob[]): PrintJob | null {
 	);
 }
 
+// #280: what the red breakdown banner shows
+export type BreakdownSummary = {
+	stoppedCount: number; // print jobs with a machine breakdown
+	repairAt: Date | null; // the latest expected repair time: then every stopped job can go on
+};
+
+// Null when no job has a breakdown, so the banner only shows when there is a problem (ISA-101: colour only for problems)
+export function breakdownSummary(printJobs: PrintJob[]): BreakdownSummary | null {
+	const stoppedJobs = printJobs.filter((job) => job.status === 'machine_breakdown');
+	if (stoppedJobs.length === 0) {
+		return null;
+	}
+	const repairTimes = stoppedJobs
+		.filter((job) => job.expected_repair_at !== null)
+		.map((job) => new Date(job.expected_repair_at as string).getTime());
+	return {
+		stoppedCount: stoppedJobs.length,
+		repairAt: repairTimes.length > 0 ? new Date(Math.max(...repairTimes)) : null
+	};
+}
+
+// The countdown in the banner, e.g. "in 1 h 11 min", "in 5 min" or "12 min late"
+export function formatTimeLeft(repairAt: Date, now = new Date()): string {
+	const minutesLeft = Math.round((repairAt.getTime() - now.getTime()) / 60_000);
+	const minutes = Math.abs(minutesLeft);
+	const text = minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+	return minutesLeft >= 0 ? `in ${text}` : `${text} late`;
+}
+
 // "Start printing" only works when the blanks are ready
 export function canStartPrinting(printJob: PrintJob): boolean {
 	return printJob.status === 'ready_to_print';

@@ -20,6 +20,8 @@
 		ordersInTab,
 		nextUpJob,
 		photoAddress,
+		breakdownSummary,
+		formatTimeLeft,
 		type QueueTab,
 		QUEUE_REFRESH_MS,
 		canAutoRefresh,
@@ -59,6 +61,15 @@
 
 	// #280: the chosen tab above the order cards
 	let activeTab = $state<QueueTab>('all');
+
+	// #280: the breakdown banner, and a clock so its countdown moves on between reloads
+	let breakdown = $derived(breakdownSummary(printJobs));
+	let now = $state(new Date());
+
+	// Only the time, e.g. 19:43, for the repair time in the banner
+	function formatClock(date: Date): string {
+		return date.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+	}
 
 	// #280: when the list was last loaded, shown in the top bar
 	let lastUpdate = $state<Date | null>(null);
@@ -140,7 +151,11 @@
 	onMount(() => {
 		void refreshPrintJobs();
 		const timer = setInterval(autoRefresh, QUEUE_REFRESH_MS);
-		return () => clearInterval(timer);
+		const clock = setInterval(() => (now = new Date()), 30_000);
+		return () => {
+			clearInterval(timer);
+			clearInterval(clock);
+		};
 	});
 </script>
 
@@ -171,6 +186,24 @@
 />
 
 <div class="page">
+	<!-- #280: red banner, only during a breakdown, so a problem cannot be missed -->
+	{#if breakdown}
+		<section class="banner" aria-labelledby="banner-title">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L2 20h20L12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /><path d="M12 10v4M12 17v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+			<div>
+				<h2 id="banner-title">Machine breakdown: {breakdown.stoppedCount} print job(s) stopped</h2>
+				<p>
+					{#if breakdown.repairAt}
+						Repair expected at {formatClock(breakdown.repairAt)} ({formatTimeLeft(breakdown.repairAt, now)}).
+					{:else}
+						No repair time known yet.
+					{/if}
+					Tick the jobs below and press "Machine repaired" when the machine works again.
+				</p>
+			</div>
+		</section>
+	{/if}
+
 	<h1>Print queue</h1>
 	<p>
 		All print jobs, oldest first. Start printing when the blanks are ready, and mark a job as printed when the
@@ -188,31 +221,6 @@
 	{:else if printJobs.length === 0}
 		<p>There are no print jobs yet.</p>
 	{:else}
-		<section class="breakdown">
-			<h2>Machine breakdown</h2>
-			<p>
-				Tick print jobs with the box in front of them. Jobs that are not printed yet can get a breakdown; jobs with a
-				breakdown can be reported as repaired.
-			</p>
-			<label>
-				Expected repair time
-				<input type="datetime-local" bind:value={repairTime} />
-			</label>
-			<button
-				onclick={() => runMachineAction(() => reportBreakdown(breakdownIds, repairTime))}
-				disabled={isReporting || breakdownIds.length === 0}
-			>
-				Report machine breakdown ({breakdownIds.length})
-			</button>
-			<button
-				onclick={() => runMachineAction(() => reportRepaired(repairIds))}
-				disabled={isReporting || repairIds.length === 0}
-			>
-				Machine repaired ({repairIds.length})
-			</button>
-		</section>
-
-		<!-- #280: one card per order, so the operator sees at once how far each order is -->
 		<!-- #280: "Next up" - one job and one big button, so the operator never has to search what to do next -->
 		<section class="next-up" aria-labelledby="next-up-title">
 			{#if nextJob}{@render photoTile(nextJob, 'big')}{/if}
@@ -244,6 +252,27 @@
 			{/if}
 		</section>
 
+		<!-- US-PR-07 / US-PR-08: report a breakdown or a repair for the ticked jobs (#280: a slim bar instead of a big panel) -->
+		<section class="machine-bar" aria-label="Machine breakdown">
+			<span class="muted">Tick jobs in the cards, then:</span>
+			<label>
+				Expected repair time
+				<input type="datetime-local" bind:value={repairTime} />
+			</label>
+			<button
+				onclick={() => runMachineAction(() => reportBreakdown(breakdownIds, repairTime))}
+				disabled={isReporting || breakdownIds.length === 0}
+			>
+				Report machine breakdown ({breakdownIds.length})
+			</button>
+			<button
+				onclick={() => runMachineAction(() => reportRepaired(repairIds))}
+				disabled={isReporting || repairIds.length === 0}
+			>
+				Machine repaired ({repairIds.length})
+			</button>
+		</section>
+
 		<!-- #280: tabs to show only one part of the queue; aria-pressed tells a screen reader which one is on -->
 		<div class="tabs">
 			{#each QUEUE_TABS as tab (tab.id)}
@@ -254,6 +283,7 @@
 			{/each}
 		</div>
 
+		<!-- #280: one card per order, so the operator sees at once how far each order is -->
 		{#each ordersInTab(groupByOrder(printJobs), activeTab) as order (order.orderNumber)}
 			<article
 				class="order"
@@ -583,20 +613,51 @@
 		border-color: var(--danger-line);
 	}
 
-	/* Stays until the breakdown banner replaces it (later in #280) */
-	.breakdown {
-		margin: 16px 0;
-		padding: 12px 16px;
-		border: 1px solid var(--attention-line);
-		border-radius: var(--radius-small);
-		background: var(--attention-bg);
+	/* #280: the red banner during a breakdown */
+	.banner {
+		display: flex;
+		gap: 14px;
+		align-items: flex-start;
+		margin-bottom: 16px;
+		padding: 14px 18px;
+		border: 1px solid var(--danger-line);
+		border-left: 6px solid var(--danger);
+		border-radius: var(--radius);
+		background: var(--danger-bg);
+		color: var(--danger-text);
 	}
 
-	.breakdown h2 {
-		margin: 0 0 4px;
+	.banner svg {
+		width: 26px;
+		height: 26px;
+		flex-shrink: 0;
 	}
 
-	.breakdown label {
-		margin-right: 16px;
+	.banner h2 {
+		margin: 0 0 2px;
+		font-size: 17px;
+	}
+
+	.banner p {
+		margin: 0;
+	}
+
+	/* #280: the slim grey bar for reporting a breakdown or a repair */
+	.machine-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 12px;
+		margin: 0 0 16px;
+		padding: 10px 16px;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--neutral-bg);
+	}
+
+	.machine-bar label {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
 	}
 </style>

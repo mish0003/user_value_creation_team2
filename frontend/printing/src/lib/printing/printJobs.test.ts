@@ -7,6 +7,8 @@ import {
 	ordersInTab,
 	nextUpJob,
 	photoAddress,
+	breakdownSummary,
+	formatTimeLeft,
 	QUEUE_REFRESH_MS,
 	canAutoRefresh,
 	formatUpdateTime,
@@ -338,5 +340,32 @@ describe('the Next up card (#280)', () => {
 describe('the small photo per job (#280)', () => {
 	it('loads the photo through the gateway, like the job page does', () => {
 		expect(photoAddress(12)).toContain('/printing/api/print-jobs/12/photo');
+	});
+});
+
+describe('the breakdown banner (#280)', () => {
+	it('shows no banner when no job has a breakdown', () => {
+		expect(breakdownSummary([printJob({ status: 'started' })])).toBeNull();
+	});
+
+	it('counts the stopped jobs and takes the latest repair time', () => {
+		const jobs = [
+			printJob({ status: 'machine_breakdown', expected_repair_at: '2026-12-11T15:00:00.000Z' }),
+			printJob({ status: 'machine_breakdown', expected_repair_at: '2026-12-11T16:30:00.000Z' }),
+			printJob({ status: 'started' })
+		];
+
+		expect(breakdownSummary(jobs)).toEqual({
+			stoppedCount: 2,
+			repairAt: new Date('2026-12-11T16:30:00.000Z')
+		});
+	});
+
+	it('writes the time left until the repair, or how late it is', () => {
+		const now = new Date('2026-12-11T14:00:00.000Z');
+
+		expect(formatTimeLeft(new Date('2026-12-11T15:11:00.000Z'), now)).toBe('in 1 h 11 min');
+		expect(formatTimeLeft(new Date('2026-12-11T14:05:00.000Z'), now)).toBe('in 5 min');
+		expect(formatTimeLeft(new Date('2026-12-11T13:48:00.000Z'), now)).toBe('12 min late');
 	});
 });
