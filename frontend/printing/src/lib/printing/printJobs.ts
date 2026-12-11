@@ -100,6 +100,27 @@ export async function startPrinting(printJob: PrintJob): Promise<MarkPrintedOutc
 	};
 }
 
+// #280: the live numbers in the top bar
+export type QueueCounts = {
+	toPrint: number; // blanks are ready, nobody started yet
+	printing: number; // being printed now
+	printedToday: number; // printed today
+	problems: number; // stopped by a machine breakdown
+};
+
+// Counts the print jobs for the top bar. "Printed today" uses the last change of a printed job,
+// because printing does not store the exact print time yet (that comes with the chart, #281).
+export function queueCounts(printJobs: PrintJob[], now = new Date()): QueueCounts {
+	const count = (status: string) => printJobs.filter((job) => job.status === status).length;
+	const isToday = (isoText: string) => new Date(isoText).toDateString() === now.toDateString();
+	return {
+		toPrint: count('ready_to_print'),
+		printing: count('started'),
+		printedToday: printJobs.filter((job) => job.status === 'printed' && isToday(job.updated_at)).length,
+		problems: count('machine_breakdown')
+	};
+}
+
 // "Start printing" only works when the blanks are ready
 export function canStartPrinting(printJob: PrintJob): boolean {
 	return printJob.status === 'ready_to_print';

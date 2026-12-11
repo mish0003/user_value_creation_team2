@@ -12,6 +12,7 @@
 		type PrintJobDetail,
 		type PhotoResult
 	} from '#lib/printing/printJobDetail.js';
+	import TopBar from '#lib/printing/TopBar.svelte';
 	import StatusBadge from '#lib/printing/StatusBadge.svelte';
 	import { statusBadge, reprintBadge } from '#lib/printing/statusBadge.js';
 
@@ -48,6 +49,9 @@
 	});
 </script>
 
+<TopBar subtitle="Print job" />
+
+<div class="page">
 <p><a href="/">← Back to the print queue</a></p>
 
 {#if errorMessage}
@@ -91,6 +95,7 @@
 		</div>
 	{/if}
 {/if}
+</div>
 
 <style>
 	dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }

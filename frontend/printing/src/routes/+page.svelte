@@ -13,9 +13,11 @@
 		defaultRepairTime,
 		reportBreakdown,
 		reportRepaired,
+		queueCounts,
 		type PrintJob,
 		type MarkPrintedOutcome
 	} from '#lib/printing/printJobs.js';
+	import TopBar from '#lib/printing/TopBar.svelte';
 	import StatusBadge from '#lib/printing/StatusBadge.svelte';
 	import { statusBadge, reprintBadge } from '#lib/printing/statusBadge.js';
 
@@ -100,8 +102,10 @@
 	<title>Printing – print queue</title>
 </svelte:head>
 
-<main>
-	<h1>Printing (PRINTZ) – print queue</h1>
+<TopBar counts={isLoading || errorMessage ? null : queueCounts(printJobs)} subtitle="Print queue" />
+
+<div class="page">
+	<h1>Print queue</h1>
 	<p>
 		All print jobs, oldest first. Start printing when the blanks are ready, and mark a job as printed when the
 		product is checked.
@@ -212,65 +216,74 @@
 			</tbody>
 		</table>
 	{/if}
-</main>
+</div>
 
 <style>
-	main {
-		font-family: system-ui, sans-serif;
-		max-width: 1100px;
-		margin: 2rem auto;
-		padding: 0 1rem;
-	}
-
+	/* #280: colours and sizes come from app.css */
 	table {
 		width: 100%;
 		border-collapse: collapse;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		overflow: hidden;
 	}
 
 	th,
 	td {
 		text-align: left;
-		padding: 0.5rem;
-		border-bottom: 1px solid #ddd;
+		padding: 10px 14px;
+		border-bottom: 1px solid var(--border);
+		vertical-align: middle;
+	}
+
+	th {
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--muted);
+		background: var(--neutral-bg);
 	}
 
 	.outcome {
-		padding: 0.75rem 1rem;
-		border-radius: 4px;
+		padding: 12px 16px;
+		border-radius: var(--radius-small);
+		border: 1px solid transparent;
 	}
 
 	.success {
-		background: #e6f4ea;
-		color: #1e6b34;
+		background: var(--done-bg);
+		color: var(--done);
 	}
 
 	.warning {
-		background: #fff4e5;
-		color: #8a5300;
+		background: var(--attention-bg);
+		color: var(--attention-text);
+		border-color: var(--attention-line);
 	}
 
 	.error {
-		color: #b00020;
+		color: var(--danger-text);
 	}
 
 	.outcome.error {
-		background: #fdecea;
+		background: var(--danger-bg);
+		border-color: var(--danger-line);
 	}
 
+	/* Stays until the breakdown banner replaces it (later in #280) */
 	.breakdown {
-		margin: 1rem 0;
-		padding: 0.75rem 1rem;
-		border: 1px solid #f0c36d;
-		border-radius: 4px;
-		background: #fffaf0;
+		margin: 16px 0;
+		padding: 12px 16px;
+		border: 1px solid var(--attention-line);
+		border-radius: var(--radius-small);
+		background: var(--attention-bg);
 	}
 
 	.breakdown h2 {
-		margin: 0 0 0.25rem;
-		font-size: 1.05rem;
+		margin: 0 0 4px;
 	}
 
 	.breakdown label {
-		margin-right: 1rem;
+		margin-right: 16px;
 	}
 </style>

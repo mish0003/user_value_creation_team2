@@ -1,0 +1,126 @@
+/* #280: the design base of the printing app ("Production Floor").
+   All colours and sizes live here as variables, so every page and component looks the same.
+   Research rule (ISA-101): normal work is calm grey and white; colour is only for problems. */
+:root {
+	/* Surfaces and text */
+	--bg: #eceef2;
+	--surface: #ffffff;
+	--border: #d9dde4;
+	--text: #111827;
+	--muted: #4b5563; /* 7.5:1 on white */
+	--ink: #0b1220; /* top bar and main buttons */
+
+	/* Normal statuses: calm grey */
+	--neutral-bg: #f1f3f6;
+	--neutral-text: #374151;
+	--neutral-line: #c9ced8;
+
+	/* Problems: red (breakdown, failed DHL booking) */
+	--danger: #c81e1e;
+	--danger-bg: #fdeceb;
+	--danger-text: #9b1c1c;
+	--danger-line: #f5b5b0;
+
+	/* Needs to go first: amber (reprints) */
+	--attention: #d97706;
+	--attention-bg: #fff3dc;
+	--attention-text: #7c3d00;
+	--attention-line: #f6cf8c;
+
+	/* Done: only used for small checks, never for big areas */
+	--done: #15803d;
+	--done-bg: #e8f5ec;
+
+	/* Shapes and text */
+	--radius: 12px;
+	--radius-small: 8px;
+	--space: 16px;
+	--font: 'Segoe UI', 'Inter', system-ui, sans-serif;
+	--mono: 'Cascadia Mono', Consolas, ui-monospace, monospace; /* for PRN and order numbers */
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font: 15px/1.45 var(--font);
+}
+
+h1 {
+	font-size: 24px;
+	margin: 0 0 4px;
+}
+
+h2 {
+	font-size: 17px;
+	margin: 0 0 8px;
+}
+
+a {
+	color: var(--ink);
+	text-underline-offset: 3px;
+}
+
+/* Numbers that people read out or type (PRN-000029, ORD-2026-000106) */
+.mono {
+	font-family: var(--mono);
+}
+
+.muted {
+	color: var(--muted);
+}
+
+/* Buttons: white with a dark border, or dark ("primary") for the main action */
+button {
+	font: inherit;
+	font-weight: 700;
+	padding: 9px 16px;
+	border-radius: 10px;
+	border: 2px solid var(--ink);
+	background: var(--surface);
+	color: var(--ink);
+	cursor: pointer;
+}
+
+button.primary {
+	background: var(--ink);
+	color: #fff;
+}
+
+button:disabled {
+	opacity: 0.55;
+	cursor: wait;
+}
+
+/* Keyboard users always see where they are */
+:focus-visible {
+	outline: 3px solid var(--attention);
+	outline-offset: 2px;
+}
+
+input,
+select {
+	font: inherit;
+	padding: 8px 12px;
+	border: 2px solid var(--border);
+	border-radius: 10px;
+	background: var(--surface);
+}
+
+/* A white box with a soft border, used for panels and cards */
+.card {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+}
+
+/* The content area of every page, below the top bar */
+.page {
+	max-width: 1200px;
+	margin: 0 auto;
+	padding: 24px 32px 48px;
+}

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
 	canStartPrinting,
+	queueCounts,
 	canMarkPrinted,
 	isWaitingForOtherJobs,
 	canBeAffectedByBreakdown,
@@ -174,5 +175,26 @@ describe('a reprint for a return (US-PR-11)', () => {
 
 		expect(canMarkPrinted(reprint, [reprint, original])).toBe(true);
 		expect(canMarkPrinted(original, [reprint, original])).toBe(false);
+	});
+});
+
+describe('the live numbers in the top bar (#280)', () => {
+	it('counts what is left, what is running, what was printed today and the problems', () => {
+		const now = new Date('2026-12-11T14:00:00');
+		const jobs = [
+			printJob({ status: 'ready_to_print' }),
+			printJob({ status: 'ready_to_print' }),
+			printJob({ status: 'started' }),
+			printJob({ status: 'printed', updated_at: '2026-12-11T09:30:00' }),
+			printJob({ status: 'printed', updated_at: '2026-12-10T16:00:00' }), // yesterday: not counted
+			printJob({ status: 'machine_breakdown' }),
+			printJob({ status: 'waiting_for_blanks' })
+		];
+
+		expect(queueCounts(jobs, now)).toEqual({ toPrint: 2, printing: 1, printedToday: 1, problems: 1 });
+	});
+
+	it('gives zeros for an empty queue', () => {
+		expect(queueCounts([])).toEqual({ toPrint: 0, printing: 0, printedToday: 0, problems: 0 });
 	});
 });
