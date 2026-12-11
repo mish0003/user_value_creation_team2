@@ -298,11 +298,24 @@ describe('the tabs above the queue (#280)', () => {
 		expect(names('done_today')).toEqual(['ORD-A']); // ORD-D was printed yesterday
 	});
 
-	it('keeps all jobs on the card, so the printed progress stays right', () => {
+	it('shows on a card only the jobs that fit the tab, but counts the whole order', () => {
 		const [orderA] = ordersInTab(groupByOrder(jobs), 'to_print', now);
 
+		expect(orderA.printJobs.map((job) => job.status)).toEqual(['ready_to_print']); // the printed job is not shown here
+		expect(orderA.totalCount).toBe(2);
+		expect(orderA.printedCount).toBe(1); // still 1 / 2 printed
+	});
+
+	it('shows only the printed jobs under Done today', () => {
+		const [orderA] = ordersInTab(groupByOrder(jobs), 'done_today', now);
+
+		expect(orderA.printJobs.map((job) => job.status)).toEqual(['printed']);
+	});
+
+	it('shows every job under All', () => {
+		const [orderA] = ordersInTab(groupByOrder(jobs), 'all', now);
+
 		expect(orderA.printJobs).toHaveLength(2);
-		expect(orderA.printedCount).toBe(1);
 	});
 });
 

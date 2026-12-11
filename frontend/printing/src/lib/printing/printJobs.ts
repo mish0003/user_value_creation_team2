@@ -178,16 +178,19 @@ export function countInTab(printJobs: PrintJob[], tab: QueueTab, now = new Date(
 	return printJobs.filter((job) => isInTab(job, tab, now)).length;
 }
 
-// The order cards a tab shows: every order with at least one job in that tab.
-// The card still shows all its jobs, so "2 / 3 printed" stays correct.
+// The order cards a tab shows: every order with at least one job in that tab, and on each card
+// only the jobs that fit the tab. The counts stay those of the whole order, so "2 / 3 printed" stays correct.
 export function ordersInTab(orders: OrderGroup[], tab: QueueTab, now = new Date()): OrderGroup[] {
-	return orders.filter((order) => order.printJobs.some((job) => isInTab(job, tab, now)));
+	return orders
+		.map((order) => ({ ...order, printJobs: order.printJobs.filter((job) => isInTab(job, tab, now)) }))
+		.filter((order) => order.printJobs.length > 0);
 }
 
 // #280: one card in the queue = one order with all its print jobs
 export type OrderGroup = {
 	orderNumber: string;
 	printJobs: PrintJob[];
+	totalCount: number; // all jobs of the order, also when a tab shows only some of them
 	printedCount: number; // shown as "1 / 3 printed"
 	isAllPrinted: boolean; // calm green check, the order is done
 	hasProblem: boolean; // red edge: a job is stopped by a machine breakdown
@@ -205,6 +208,7 @@ export function groupByOrder(printJobs: PrintJob[]): OrderGroup[] {
 			group = {
 				orderNumber: printJob.order_number,
 				printJobs: [],
+				totalCount: 0,
 				printedCount: 0,
 				isAllPrinted: false,
 				hasProblem: false,
@@ -214,13 +218,14 @@ export function groupByOrder(printJobs: PrintJob[]): OrderGroup[] {
 			groups.push(group);
 		}
 		group.printJobs.push(printJob);
+		group.totalCount += 1;
 		if (printJob.status === 'printed') group.printedCount += 1;
 		if (printJob.status === 'machine_breakdown') group.hasProblem = true;
 		if (printJob.is_reprint) group.hasReprint = true;
 		if (printJob.shipment_id) group.shipmentId = printJob.shipment_id;
 	}
 	for (const group of groups) {
-		group.isAllPrinted = group.printedCount === group.printJobs.length;
+		group.isAllPrinted = group.printedCount === group.totalCount;
 	}
 	return groups;
 }

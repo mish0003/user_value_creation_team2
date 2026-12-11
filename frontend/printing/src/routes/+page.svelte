@@ -303,11 +303,11 @@
 								All printed
 							</span>
 						{:else}
-							<span>{order.printedCount} / {order.printJobs.length} printed</span>
+							<span>{order.printedCount} / {order.totalCount} printed</span>
 						{/if}
 						<!-- the bar is only decoration: the text above already says the same -->
 						<span class="bar" aria-hidden="true">
-							<span style="width: {(order.printedCount / order.printJobs.length) * 100}%"></span>
+							<span style="width: {(order.printedCount / order.totalCount) * 100}%"></span>
 						</span>
 					</div>
 				</header>
