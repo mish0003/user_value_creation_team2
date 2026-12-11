@@ -53,9 +53,21 @@ describe('createPrintJob', () => {
     const job = await service.createPrintJob(newJob);
 
     expect(create).toHaveBeenCalledWith({
-      data: { ...newJob, status: 'waiting_for_blanks', printNumber: expect.stringMatching(/^PENDING-/) },
+      data: { ...newJob, photoFileName: null, status: 'waiting_for_blanks', printNumber: expect.stringMatching(/^PENDING-/) },
     });
     expect(job.status).toBe('waiting_for_blanks');
+  });
+
+  it('stores which photo file was used, so a mix-up can be traced back (US-PR-10)', async () => {
+    const jobWithPhoto = { ...newJob, photoUrl: 'http://webshop:3001/api/uploads/5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg' };
+    create.mockImplementation(async ({ data }) => ({ id: 7, ...data }));
+    update.mockImplementation(async ({ data }) => ({ id: 7, ...jobWithPhoto, ...data }));
+
+    await service.createPrintJob(jobWithPhoto);
+
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ photoFileName: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg' }),
+    });
   });
 
   it('gives the new print job its print number, made from the id', async () => {

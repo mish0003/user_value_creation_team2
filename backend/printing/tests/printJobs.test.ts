@@ -19,6 +19,7 @@ const fakePrintJob = {
   status: 'ready_to_print',
   shipmentId: null,
   expectedRepairAt: null,
+  photoFileName: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg',
   updatedAt: new Date('2026-11-27T14:05:00Z'),
 };
 
@@ -61,6 +62,7 @@ describe('GET /api/print-jobs', () => {
         status: 'ready_to_print',
         shipment_id: null,
         expected_repair_at: null,
+        photo_file_name: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg', // US-PR-10
         updated_at: '2026-11-27T14:05:00.000Z',
       },
     ]);
