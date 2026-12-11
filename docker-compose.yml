@@ -17,14 +17,14 @@ services:
   warehouse:
     <<: *partner
     build: ./backend/warehouse
-    environment: { <<: *partner-env, PORT: 3002, PRINTING_URL: http://printing:3004/api, CONTROLTOWER_URL: http://controltower:3006/api }
+    environment: { <<: *partner-env, PORT: 3002, CONTROLTOWER_URL: http://controltower:3006/api, DHL_URL: http://dhl:3005/api }
     volumes: [warehouse-data:/data]
     ports: ["3002:3002"]
 
   hongkong:
     <<: *partner
     build: ./backend/hongkong
-    environment: { <<: *partner-env, PORT: 3003, CONTROLTOWER_URL: http://controltower:3006/api, TRANSIT_DAYS: 15 }
+    environment: { <<: *partner-env, PORT: 3003, CONTROLTOWER_URL: http://controltower:3006/api, DHL_URL: http://dhl:3005, TRANSIT_DAYS: 15 }
     volumes: [hongkong-data:/data]
     ports: ["3003:3003"]
 
@@ -38,7 +38,7 @@ services:
   dhl:
     <<: *partner
     build: ./backend/dhl
-    environment: { <<: *partner-env, PORT: 3005, CONTROLTOWER_URL: http://controltower:3006 }
+    environment: { <<: *partner-env, PORT: 3005, CONTROLTOWER_URL: http://controltower:3006, PRINTING_URL: http://printing:3004 }
     volumes: [dhl-data:/data]
     ports: ["3005:3005"]
 

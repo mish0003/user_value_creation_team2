@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadOrders } from './orders';
+import { loadOrders, loadOrderHistory } from './orders';
 
 const order = {
   order_number: 'ORD-2026-000123', customer_type: 'B2C', status: 'received_reserved',
@@ -31,4 +31,15 @@ describe('Control Tower order loader', () => {
     const requester = vi.fn().mockRejectedValue(new Error('502 Bad Gateway'));
     expect(await loadOrders(requester)).toEqual({ orders: [], unavailable: true });
   });
+});
+
+describe('Completed order loader',()=>{
+ it('requests bounded history and preserves pagination metadata',async()=>{
+  const request=vi.fn().mockResolvedValue({data:{orders:[{...order,status:'delivered'}],has_more:true}});
+  expect((await loadOrderHistory(' 000123 ',50,request)).hasMore).toBe(true);
+  expect(request.mock.calls[0][0]).toBe('/controltower/api/orders/history?query=000123&offset=50&limit=50');
+ });
+ it('does not present malformed history as an empty result',async()=>{
+  await expect(loadOrderHistory('',0,vi.fn().mockResolvedValue({data:{orders:[]}}))).rejects.toThrow();
+ });
 });

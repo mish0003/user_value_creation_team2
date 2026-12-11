@@ -7,6 +7,13 @@ export class OrderService {
       orderBy: [{ lastUpdateAt: 'desc' }, { orderNumber: 'asc' }],
     });
   }
+  async getCompletedOrders(query: string, offset: number, limit: number) {
+    return prisma.order.findMany({
+      where: { status: 'delivered', ...(query ? { orderNumber: { contains: query } } : {}) },
+      orderBy: [{ lastUpdateAt: 'desc' }, { orderNumber: 'asc' }],
+      skip: offset, take: limit + 1,
+    });
+  }
   // GetOrderStatus(orderId): use the same persisted projection as the overview.
   async getOrderStatus(orderNumber: string) {
     const order = await prisma.order.findUnique({ where: { orderNumber } });

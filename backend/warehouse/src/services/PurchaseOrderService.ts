@@ -44,6 +44,24 @@ export class PurchaseOrderService {
     });
   }
 
+  // DHL delivered the purchase order's shipment at the warehouse (leg hk_to_warehouse): the goods are here and
+  // waiting for the goods receipt. Sets the status to ARRIVED. Calling it twice changes nothing (DHL may retry).
+  // A purchase order that was already received cannot arrive again (409 INVALID_STATUS).
+  async markArrived(poNumber: string) {
+    return prisma.$transaction(async (tx) => {
+      const order = await tx.replenishmentOrder.findUnique({ where: { poNumber }, include: withLines });
+      if (!order) {
+        throw new AppError(404, 'NOT_FOUND', `Purchase order ${poNumber} does not exist`);
+      }
+      if (order.status === 'RECEIVED') {
+        throw new AppError(409, 'INVALID_STATUS', `Purchase order ${poNumber} was already received`);
+      }
+      if (order.status === 'ARRIVED') return order;
+      await tx.replenishmentOrder.update({ where: { id: order.id }, data: { status: 'ARRIVED' } });
+      return { ...order, status: 'ARRIVED' };
+    });
+  }
+
   // Goods receipt from Hong Kong (WH-08, US-WH-09):
   // 1. In one transaction, per line: quantity_on_hand goes up by the received quantity, the same amount comes off
   //    in transit (then Hong Kong), a RECEIPT movement is written and received_quantity is filled.

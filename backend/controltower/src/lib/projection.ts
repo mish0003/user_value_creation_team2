@@ -38,8 +38,9 @@ const CLOSES: Partial<Record<EventType, string>> = {
 };
 
 // Events that only go to the feed and never touch an order.
-// low_stock and goods_received are about a SKU, not an order: the dashboard turns them into the low-stock alert (US-CT-03).
-const FEED_ONLY: EventType[] = ['rejected_demand', 'po_dispatched', 'low_stock', 'goods_received'];
+// low_stock, low_stock_resolved and goods_received are about a SKU, not an order:
+// the dashboard turns them into the low-stock alert (US-CT-03).
+const FEED_ONLY: EventType[] = ['rejected_demand', 'po_dispatched', 'low_stock', 'low_stock_resolved', 'goods_received'];
 
 // The order fields the projection keeps, as in the Prisma Order model
 export interface OrderState {
@@ -61,6 +62,12 @@ function statusRank(status: string): number {
 export function applyEvent(current: OrderState | null, event: ValidEvent, orderNumber: string): OrderState | null {
   const type = event.meta.message_type;
   if (FEED_ONLY.includes(type)) return null;
+
+  // Non-customer DHL legs (hk_to_warehouse, warehouse_to_printing) stay in the event feed
+  // so they do not mark the customer order as delivered before printing finishes.
+  if (event.meta.source === 'dhl' && event.data.leg && event.data.leg !== 'print_to_customer') {
+    return null;
+  }
 
   const sentAt = new Date(event.meta.sent_at);
 

@@ -196,11 +196,37 @@ describe('POST /api/stock/corrections', () => {
     expect(body.data).toMatchObject({ previous_quantity_on_hand: 40, quantity_change: -20 });
   });
 
+  it('reports that the control tower alert was closed when the correction brings the stock back', async () => {
+    stockAlertService.checkLowStock.mockResolvedValue([{ stockId: 3, sku: 'SKU02LW', action: 'resolve_alert', controlTowerNotified: true }]);
+
+    const body = await (await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 40 }))).json();
+
+    expect(body.data).toMatchObject({ low_stock_message_sent: false, low_stock_resolved_sent: true, warning: null });
+  });
+
+  it('warns when the control tower was not told that the stock is back', async () => {
+    stockAlertService.checkLowStock.mockResolvedValue([
+      { stockId: 3, sku: 'SKU02LW', action: 'resolve_alert', controlTowerNotified: false, controlTowerError: 'fetch failed' },
+    ]);
+
+    const body = await (await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 40 }))).json();
+
+    expect(body.data.warning).toBe('Stock corrected, but the control tower was not told that the stock is back (fetch failed)');
+  });
+
+  it('reports the updated numbers as a sent low-stock message while the SKU stays below', async () => {
+    stockAlertService.checkLowStock.mockResolvedValue([{ stockId: 3, sku: 'SKU02LW', action: 'update_alert', controlTowerNotified: true }]);
+
+    const body = await (await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 10 }))).json();
+
+    expect(body.data.low_stock_message_sent).toBe(true);
+  });
+
   it('runs the low-stock check for the corrected SKU and reports that the message was sent', async () => {
     const body = await (await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 20 }))).json();
 
-    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([3]);
-    expect(body.data).toMatchObject({ low_stock_message_sent: true, warning: null });
+    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([3], { reportChanges: true });
+    expect(body.data).toMatchObject({ low_stock_message_sent: true, low_stock_resolved_sent: false, warning: null });
     expect(stockCorrectionService.correctStock).toHaveBeenCalledWith('SKU02LW', 20, null);
   });
 
@@ -300,7 +326,7 @@ describe('PUT /api/stock/:sku/reorder-settings', () => {
 
     const body = await (await change({ reorder_point: 50, reorder_quantity: 250, role: 'supervisor' })).json();
 
-    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([3]);
+    expect(stockAlertService.checkLowStock).toHaveBeenCalledWith([3], { reportChanges: true });
     expect(body.data.low_stock_message_sent).toBe(true);
   });
 
@@ -505,10 +531,11 @@ describe('DELETE /api/reservations/:reservation_ref', () => {
 });
 
 describe('POST /api/orders/:order_number/sent-to-print', () => {
-  it('returns the picked lines and no warning when both partners were told', async () => {
+  it('returns the picked lines, the DHL shipment and no warning when both partners were told', async () => {
     reservationService.sendOrderToPrint.mockResolvedValue({
       reservations: [{ ...reservation, status: 'picked' }],
-      printingNotified: true,
+      dhlBooked: true,
+      dhlShipmentId: 'SHP-000312',
       controlTowerNotified: true,
     });
 
@@ -518,22 +545,22 @@ describe('POST /api/orders/:order_number/sent-to-print', () => {
     expect(response.status).toBe(200);
     expect(reservationService.sendOrderToPrint).toHaveBeenCalledWith('ORD-2026-000101', 'Jan de Vries');
     expect(body.data.reservations[0].status).toBe('picked');
-    expect(body.data).toMatchObject({ printing_notified: true, control_tower_notified: true, warning: null });
+    expect(body.data).toMatchObject({ dhl_booked: true, dhl_shipment_id: 'SHP-000312', control_tower_notified: true, warning: null });
   });
 
   it('returns a warning when a partner could not be reached', async () => {
     reservationService.sendOrderToPrint.mockResolvedValue({
       reservations: [],
-      printingNotified: false,
-      printingError: '404 Not Found',
+      dhlBooked: false,
+      dhlError: 'fetch failed',
       controlTowerNotified: true,
     });
 
     const body = await (await post('/api/orders/ORD-2026-000101/sent-to-print')).json();
 
     expect(reservationService.sendOrderToPrint).toHaveBeenCalledWith('ORD-2026-000101', null);
-    expect(body.data.printing_notified).toBe(false);
-    expect(body.data.warning).toBe('Blanks picked, but printing was not told (404 Not Found)');
+    expect(body.data).toMatchObject({ dhl_booked: false, dhl_shipment_id: null });
+    expect(body.data.warning).toBe('Blanks picked, but DHL was not booked to bring them to printing (fetch failed)');
   });
 
   it('returns 400 VALIDATION_ERROR for a wrong order number', async () => {

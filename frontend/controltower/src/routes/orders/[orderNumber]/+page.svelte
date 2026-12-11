@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { formatTimestamp } from '#lib/controltower/time.ts';
   import { page } from '$app/state';
   import { loadOrderDetail, type OrderDetail } from '#lib/controltower/orderDetail.ts';
   import ReservationStatus from '#lib/controltower/ReservationStatus.svelte';
+  import PrintJobStatus from '#lib/controltower/PrintJobStatus.svelte';
   import {api} from '#lib/api.js';
   let verification = $state('');
   let verifying = $state(false);
@@ -49,14 +51,15 @@
       <dt>Promised delivery date</dt><dd>{order.promised_delivery_date}</dd>
       <dt>Customer type</dt><dd>{order.customer_type}</dd>
       <dt>Next update from</dt><dd>{order.responsible_partner ?? 'None — delivery complete'}</dd>
-      <dt>Last update</dt><dd><time datetime={order.last_update_at}>{order.last_update_at}</time></dd>
-      <dt>Delivery ETA</dt><dd>{order.eta ?? 'Not supplied'}</dd>
+      <dt>Last update</dt><dd><time datetime={order.last_update_at}>{formatTimestamp(order.last_update_at)}</time></dd>
+      <dt>Delivery ETA</dt><dd>{formatTimestamp(order.eta)}</dd>
     </dl>
     <h2>Open exceptions</h2>
     {#if order.open_exceptions.length}<ul>{#each order.open_exceptions as exception}<li>{label(exception)}</li>{/each}</ul>{:else}<p>No open exceptions.</p>{/if}
     <h2>Last partner event</h2>
-    {#if order.last_event}<p>{label(order.last_event.message_type)} from {order.last_event.source} at <time datetime={order.last_event.sent_at}>{order.last_event.sent_at}</time></p>{:else}<p>No partner event recorded for this order.</p>{/if}
+    {#if order.last_event}<p>{label(order.last_event.message_type)} from {order.last_event.source} at <time datetime={order.last_event.sent_at}>{formatTimestamp(order.last_event.sent_at)}</time></p>{:else}<p>No partner event recorded for this order.</p>{/if}
     <ReservationStatus orderNumber={page.params.orderNumber ?? ''} />
+    <PrintJobStatus orderNumber={page.params.orderNumber ?? ''} />
   {/if}
 </section>
 <style>

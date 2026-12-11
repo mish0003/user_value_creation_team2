@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { oneAtATimePerOrder } from '../lib/orderLock.js';
 import { toPrintNumber } from '../lib/printNumber.js';
+import { toPhotoFileName } from '../lib/photoFileName.js';
 import { isReprint } from '../lib/reprint.js';
 import { STATUSES_A_BREAKDOWN_CAN_AFFECT } from '../types/index.js';
 import {
@@ -83,7 +84,12 @@ export class PrintJobService {
       return await prisma.$transaction(async (tx) => {
         // A temporary unique value, replaced in the next step
         const created = await tx.printJob.create({
-          data: { ...input, status: 'waiting_for_blanks', printNumber: `PENDING-${randomUUID()}` },
+          data: {
+            ...input,
+            photoFileName: toPhotoFileName(input.photoUrl), // US-PR-10: which photo file was used
+            status: 'waiting_for_blanks',
+            printNumber: `PENDING-${randomUUID()}`,
+          },
         });
         return tx.printJob.update({
           where: { id: created.id },

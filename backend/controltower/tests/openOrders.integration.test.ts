@@ -48,6 +48,19 @@ async function send(body: unknown) {
 }
 
 describe('US-CT-17 operational open-order overview', () => {
+  it('paginates completed orders with a stable tie breaker', async () => {
+    for (const number of ['ORD-2026-000001','ORD-2026-000002']) {
+      for (const type of ['order_created','delivered']) {
+        const body = example(type); body.data.order_number = number;
+        expect((await send(body)).status).toBe(202);
+      }
+    }
+    const first = await (await fetch(`${baseUrl}/api/orders/history?limit=1`)).json();
+    const second = await (await fetch(`${baseUrl}/api/orders/history?limit=1&offset=1`)).json();
+    expect(first.data.has_more).toBe(true);
+    expect(second.data.has_more).toBe(false);
+    expect(first.data.orders[0].order_number).not.toBe(second.data.orders[0].order_number);
+  });
   it('lists every open lifecycle stage and the partner expected to send the next update', async () => {
     const paths = [[], ['sent_to_print'], ['printed'], ['picked_up'], ['in_transit']];
     const partners = ['warehouse', 'printing', 'dhl', 'dhl', 'dhl'];
@@ -72,6 +85,13 @@ describe('US-CT-17 operational open-order overview', () => {
     const result = await (await fetch(`${baseUrl}/api/orders`)).json();
     expect(result.data.orders).toEqual([]);
     expect(await storage.client.order.count()).toBe(1);
+    const history = await (await fetch(`${baseUrl}/api/orders/history?query=000123&limit=1`)).json();
+    expect(history.data.orders).toHaveLength(1);
+    expect(history.data.orders[0].status).toBe('delivered');
+    expect(history.data.has_more).toBe(false);
+    expect((await (await fetch(`${baseUrl}/api/orders/history?query=unknown`)).json()).data.orders).toEqual([]);
+    expect((await fetch(`${baseUrl}/api/orders/history?limit=999`)).status).toBe(400);
+    expect((await fetch(`${baseUrl}/api/orders/history?offset=-1`)).status).toBe(400);
     expect((await storage.client.order.findFirstOrThrow()).responsiblePartner).toBeNull();
   });
 });
