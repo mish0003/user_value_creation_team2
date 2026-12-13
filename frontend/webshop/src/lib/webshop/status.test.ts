@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TRACKING_REFRESH_MS, exceptionLabels, originalPromisedDate, promisedDate, statusLabel } from './status';
+import { STATUS_STEPS, TRACKING_REFRESH_MS, exceptionLabels, originalPromisedDate, promisedDate, statusLabel, statusStep } from './status';
 import type { OrderTracking } from './orders';
 
 function tracking(extra: Partial<OrderTracking>): OrderTracking {
@@ -58,5 +58,19 @@ describe('a changed promised date (US-CT-23)', () => {
 	it('shows nothing extra when the promise is unchanged or the control tower is not reachable', () => {
 		expect(originalPromisedDate({ promised_delivery_date: '2026-12-04', tracking: tracking({ promised_delivery_date: '2026-12-04' }) })).toBeNull();
 		expect(originalPromisedDate({ promised_delivery_date: '2026-12-04', tracking: { ...tracking({}), available: false } })).toBeNull();
+	});
+});
+
+describe('statusStep', () => {
+	it('counts from "Order received" to "Delivered"', () => {
+		expect(statusStep(tracking({ status: null }))).toBe(0);
+		expect(statusStep(tracking({ status: 'received_reserved' }))).toBe(0);
+		expect(statusStep(tracking({ status: 'in_transit' }))).toBe(4);
+		expect(statusStep(tracking({ status: 'delivered' }))).toBe(STATUS_STEPS.length - 1);
+	});
+
+	it('is -1 when the status is unknown or not available', () => {
+		expect(statusStep(tracking({ available: false }))).toBe(-1);
+		expect(statusStep(tracking({ status: 'returned_to_sender' }))).toBe(-1);
 	});
 });

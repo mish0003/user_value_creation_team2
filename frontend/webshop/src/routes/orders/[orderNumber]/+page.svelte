@@ -13,15 +13,21 @@
 		type Product
 	} from '#lib/webshop/orders.js';
 	import {
+		STATUS_STEPS,
 		TRACKING_REFRESH_MS,
 		exceptionLabels,
 		originalPromisedDate,
 		promisedDate,
-		statusLabel
+		statusLabel,
+		statusStep,
+		stepLabel
 	} from '#lib/webshop/status.js';
 	import { loginUrl } from '#lib/webshop/auth.js';
 	import { session } from '#lib/webshop/session.svelte.js';
 	import Personalisation from '#lib/webshop/Personalisation.svelte';
+	import ProductImage from '#lib/webshop/ProductImage.svelte';
+	import { productImage } from '#lib/webshop/catalogue.js';
+	import StatusPill from '#lib/webshop/StatusPill.svelte';
 
 	// US-WS-10: one of the customer's own orders, with its lines, the promised delivery date and its status
 	const orderNumber = $derived(page.params.orderNumber ?? '');
@@ -64,125 +70,105 @@
 </script>
 
 <svelte:head>
-	<title>Web shop – order {orderNumber}</title>
+	<title>GIFTS-4-U – order {orderNumber}</title>
 </svelte:head>
 
-<p><a href="/orders">← My orders</a></p>
+<a href="/orders" class="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft no-underline hover:text-ink">
+	<span aria-hidden="true">←</span> My orders
+</a>
 
 {#if isLoading}
-	<p>Loading the order…</p>
+	<p class="hint" aria-busy="true">Loading the order…</p>
 {:else if errorMessage}
 	<h1>Order {orderNumber}</h1>
-	<p class="error">{errorMessage}</p>
+	<p class="notice-error mt-6">{errorMessage}</p>
 {:else if order}
 	{@const problems = exceptionLabels(order.tracking)}
 	{@const original = originalPromisedDate(order)}
-	<h1>Order {order.order_number}</h1>
+	{@const current = statusStep(order.tracking)}
+	<div class="mb-8 flex flex-wrap items-start justify-between gap-4">
+		<div>
+			<h1>Order {order.order_number}</h1>
+			<p class="hint mt-1">Placed on {formatDate(order.created_at.slice(0, 10))}</p>
+		</div>
+		<StatusPill tracking={order.tracking} />
+	</div>
 
-	<p class="status" role="status">
-		<strong>{statusLabel(order.tracking)}</strong>
-		{#each problems as problem (problem)}
-			<span class="problem">{problem}</span>
-		{/each}
-	</p>
-
-	<dl class="summary">
-		<dt>Promised delivery date</dt>
-		<dd>
-			{formatDate(promisedDate(order))}
-			{#if original}
-				<span class="changed">Changed, was {formatDate(original)}</span>
-			{/if}
-		</dd>
-		<dt>Required delivery date</dt>
-		<dd>{formatDate(order.required_delivery_date)}</dd>
-		<dt>Placed on</dt>
-		<dd>{formatDate(order.created_at.slice(0, 10))}</dd>
-		{#if order.delivery_address}
-			<dt>Deliver to</dt>
-			<dd>
-				{order.delivery_address.recipient_name}, {order.delivery_address.street}
-				{order.delivery_address.house_number}, {order.delivery_address.postal_code}
-				{order.delivery_address.city} ({order.delivery_address.country})
-			</dd>
+	<!-- US-WS-10: where the order is, from the control tower -->
+	<section class="mb-10 border-y border-line py-6" aria-label="Order status">
+		<p class="sr-only" role="status">{statusLabel(order.tracking)}{problems.length ? `: ${problems.join(', ')}` : ''}</p>
+		{#if current === -1}
+			<p class="text-sm text-ink-soft">{statusLabel(order.tracking)}{order.tracking.available ? '' : '. The progress shows again when it is available.'}</p>
+		{:else}
+			<ol class="grid gap-3 sm:grid-cols-6 sm:gap-2">
+				{#each STATUS_STEPS as stepName, index (stepName)}
+					<li class="flex items-center gap-3 sm:flex-col sm:items-start sm:gap-2">
+						<span
+							class={[
+								'h-1.5 w-8 shrink-0 rounded-full sm:w-full',
+								index <= current ? 'bg-brand' : 'bg-ink/10',
+								index === current && problems.length > 0 && 'bg-danger'
+							]}
+							aria-hidden="true"
+						></span>
+						<span class={['text-xs', index === current ? 'font-semibold text-ink' : index < current ? 'text-ink' : 'text-ink-soft']}>
+							{stepLabel(stepName)}
+						</span>
+					</li>
+				{/each}
+			</ol>
 		{/if}
-	</dl>
+	</section>
 
-	<table>
-		<thead>
-			<tr><th>#</th><th>Product</th><th>Quantity</th><th>Price</th><th>Line total</th></tr>
-		</thead>
-		<tbody>
-			{#each order.lines as line (line.line_number)}
-				{@const product = productBySku.get(line.sku)}
-				<tr>
-					<td>{line.line_number}</td>
-					<td>
-						{product ? productLabel(product) : line.sku}<br />
-						<Personalisation photoFile={line.photo_file} text={line.text} />
-					</td>
-					<td>{line.quantity}</td>
-					<td>{formatPrice(line.unit_price_cents)}</td>
-					<td>{formatPrice(line.quantity * line.unit_price_cents)}</td>
-				</tr>
-			{/each}
-		</tbody>
-		<tfoot>
-			<tr><td colspan="4">Total</td><td><strong>{formatPrice(orderTotalCents(order))}</strong></td></tr>
-		</tfoot>
-	</table>
+	<div class="grid items-start gap-8 lg:grid-cols-[1fr_22rem]">
+		<section aria-label="Products">
+			<ul class="divide-y divide-line">
+				{#each order.lines as line (line.line_number)}
+					{@const product = productBySku.get(line.sku)}
+					{@const name = product ? productLabel(product) : line.sku}
+					<li class="flex gap-4 py-5 first:pt-0">
+						<ProductImage src={productImage(product)} alt={name} size="thumb" />
+						<div class="min-w-0 flex-1">
+							<div class="flex flex-wrap items-baseline justify-between gap-x-4">
+								<p class="font-semibold">{name}</p>
+								<p class="font-semibold">{formatPrice(line.quantity * line.unit_price_cents)}</p>
+							</div>
+							<p class="hint">{line.quantity} × {formatPrice(line.unit_price_cents)}</p>
+							<Personalisation photoFile={line.photo_file} text={line.text} />
+						</div>
+					</li>
+				{/each}
+			</ul>
+		</section>
+
+		<aside class="grid gap-4 rounded-card bg-surface p-6">
+			<dl class="grid gap-4 text-sm">
+				<div>
+					<dt class="meta">Promised delivery date</dt>
+					<dd class="mt-1 font-medium">
+						{formatDate(promisedDate(order))}
+						{#if original}<span class="block text-xs text-warning">Changed, was {formatDate(original)}</span>{/if}
+					</dd>
+				</div>
+				<div>
+					<dt class="meta">Required delivery date</dt>
+					<dd class="mt-1">{formatDate(order.required_delivery_date)}</dd>
+				</div>
+				{#if order.delivery_address}
+					<div>
+						<dt class="meta">Deliver to</dt>
+						<dd class="mt-1 leading-relaxed">
+							{order.delivery_address.recipient_name}<br />
+							{order.delivery_address.street} {order.delivery_address.house_number}<br />
+							{order.delivery_address.postal_code} {order.delivery_address.city} ({order.delivery_address.country})
+						</dd>
+					</div>
+				{/if}
+			</dl>
+			<p class="flex items-baseline justify-between border-t border-ink/15 pt-4">
+				<span class="font-semibold">Total</span>
+				<span class="text-2xl font-bold">{formatPrice(orderTotalCents(order))}</span>
+			</p>
+		</aside>
+	</div>
 {/if}
-
-<style>
-	table {
-		width: 100%;
-		border-collapse: collapse;
-		margin-top: 1rem;
-	}
-
-	th,
-	td {
-		text-align: left;
-		padding: 0.5rem;
-		border-bottom: 1px solid #ddd;
-		vertical-align: top;
-	}
-
-	tfoot td {
-		border-bottom: none;
-	}
-
-	.status {
-		padding: 0.5rem 0.75rem;
-		border-radius: 4px;
-		background: #f1f3f4;
-	}
-
-	.problem {
-		display: block;
-		color: #b00020;
-	}
-
-	.summary {
-		display: grid;
-		grid-template-columns: max-content 1fr;
-		gap: 0.25rem 1rem;
-	}
-
-	.summary dt {
-		font-weight: 600;
-	}
-
-	.summary dd {
-		margin: 0;
-	}
-
-	.changed {
-		margin-left: 0.5rem;
-		font-size: 0.9rem;
-	}
-
-	.error {
-		color: #b00020;
-	}
-</style>

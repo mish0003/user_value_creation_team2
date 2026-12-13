@@ -1,0 +1,110 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/hanken-grotesk';
+
+/* Web shop design tokens: white pages, near-black text and one cobalt brand colour.
+   Only the web shop uses these; the other partner frontends keep their own look. */
+@theme {
+	--font-sans: 'Hanken Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+
+	--color-ink: #16181d;
+	--color-ink-soft: #5c6170;
+	--color-line: #e3e4e8;
+	--color-surface: #f4f4f2;
+
+	--color-brand: #1f3fb4;
+	--color-brand-dark: #172f88;
+	--color-brand-soft: #eaeefb;
+
+	--color-danger: #b3261e;
+	--color-danger-soft: #fbeceb;
+	--color-warning: #7a4f00;
+	--color-warning-soft: #fcf3dc;
+	--color-success: #1d6a3a;
+	--color-success-soft: #e5f2e9;
+
+	--radius-card: 0.5rem;
+}
+
+@layer base {
+	html {
+		@apply bg-white font-sans text-ink antialiased;
+	}
+
+	a {
+		@apply text-brand underline-offset-4 hover:underline;
+	}
+
+	h1 {
+		@apply text-3xl font-bold tracking-tight sm:text-4xl;
+	}
+
+	h2 {
+		@apply text-xl font-semibold tracking-tight;
+	}
+
+	:focus-visible {
+		@apply outline-2 outline-offset-2 outline-brand;
+	}
+}
+
+/* Shared building blocks, usable with variants like sm:btn-primary */
+@utility btn {
+	@apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-md px-5 py-2.5 text-sm font-semibold no-underline transition-colors hover:no-underline disabled:cursor-not-allowed disabled:opacity-45;
+}
+
+@utility btn-primary {
+	@apply btn bg-brand text-white hover:bg-brand-dark;
+}
+
+@utility btn-secondary {
+	@apply btn border border-ink/25 bg-white text-ink hover:border-ink;
+}
+
+@utility btn-link {
+	@apply cursor-pointer text-sm font-medium text-brand underline underline-offset-4 hover:text-brand-dark;
+}
+
+@utility field {
+	@apply grid gap-1.5 text-sm font-medium;
+}
+
+@utility input {
+	@apply w-full rounded-md border border-ink/20 bg-white px-3 py-2.5 text-base font-normal text-ink placeholder:text-ink-soft/70 hover:border-ink/40 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none disabled:bg-surface disabled:text-ink-soft aria-invalid:border-danger;
+}
+
+@utility hint {
+	@apply text-sm font-normal text-ink-soft;
+}
+
+@utility field-error {
+	@apply text-sm font-medium text-danger;
+}
+
+@utility card {
+	@apply rounded-card border border-line bg-white;
+}
+
+@utility notice {
+	@apply rounded-md px-4 py-3 text-sm;
+}
+
+@utility notice-success {
+	@apply notice bg-success-soft text-success;
+}
+
+@utility notice-warning {
+	@apply notice bg-warning-soft text-warning;
+}
+
+@utility notice-error {
+	@apply notice bg-danger-soft text-danger;
+}
+
+@utility notice-info {
+	@apply notice bg-surface text-ink;
+}
+
+/* A small grey label above a value, in normal case */
+@utility meta {
+	@apply text-sm font-normal text-ink-soft;
+}
