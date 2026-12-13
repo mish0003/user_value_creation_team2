@@ -15,6 +15,22 @@ const STATUS_LABELS: Record<string, string> = {
 	delivered: 'Delivered'
 };
 
+// The steps an order goes through, in order, for the progress bar on the order page
+export const STATUS_STEPS = Object.keys(STATUS_LABELS);
+
+// How far an order is: 0 for "Order received" up to the last step for "Delivered".
+// -1 when the control tower cannot be reached or sends a status we do not know.
+export function statusStep(tracking: OrderTracking): number {
+	if (!tracking.available) return -1;
+	if (tracking.status === null) return 0;
+	return STATUS_STEPS.indexOf(tracking.status);
+}
+
+// The step names as the customer sees them
+export function stepLabel(step: string): string {
+	return STATUS_LABELS[step] ?? step;
+}
+
 // Open problems on an order (contracts.md, section 3, exceptions), told to the customer
 const EXCEPTION_LABELS: Record<string, string> = {
 	print_breakdown: 'Printing is delayed',
