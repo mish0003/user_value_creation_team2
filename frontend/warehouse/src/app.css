@@ -1,0 +1,159 @@
+@import 'tailwindcss';
+
+/* Warehouse design tokens: a calm, dense work tool for warehouse staff.
+   Neutral slate greys and white panels; one teal accent for primary buttons, links and focus rings.
+   Colour is reserved for status: red = error, amber = below reorder point / warning, green = success.
+   Only the warehouse uses these; the other partner frontends keep their own look. */
+@theme {
+	--font-sans: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+	--color-ink: #0f172a;
+	--color-ink-soft: #475569;
+	--color-line: #e2e8f0;
+	--color-line-strong: #cbd5e1;
+	--color-page: #f1f5f9;
+	--color-surface: #f8fafc;
+
+	--color-accent: #0f766e;
+	--color-accent-dark: #115e59;
+	--color-accent-soft: #ccfbf1;
+
+	--color-danger: #b91c1c;
+	--color-danger-soft: #fef2f2;
+	--color-warning: #92400e;
+	--color-warning-soft: #fef3c7;
+	--color-warning-edge: #d97706;
+	--color-success: #166534;
+	--color-success-soft: #dcfce7;
+
+	--color-flash: #fef9c3;
+
+	--radius-card: 0.5rem;
+
+	--animate-flash: flash 1.2s ease-out;
+
+	@keyframes flash {
+		0%,
+		40% {
+			background-color: var(--color-flash);
+		}
+		100% {
+			background-color: transparent;
+		}
+	}
+}
+
+@layer base {
+	html {
+		@apply bg-page font-sans text-[14px] text-ink antialiased;
+	}
+
+	a {
+		@apply font-medium text-accent underline-offset-4 hover:text-accent-dark hover:underline;
+	}
+
+	h1 {
+		@apply text-base font-semibold tracking-tight;
+	}
+
+	h2 {
+		@apply text-lg font-semibold tracking-tight;
+	}
+
+	h3 {
+		@apply text-sm font-semibold;
+	}
+
+	:focus-visible {
+		@apply outline-2 outline-offset-2 outline-accent;
+	}
+
+	/* Anchor links land below the sticky header and section bar */
+	section[id] {
+		@apply scroll-mt-28;
+	}
+}
+
+/* Shared building blocks */
+@utility btn {
+	@apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-sm font-semibold whitespace-nowrap no-underline transition-colors hover:no-underline disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@utility btn-primary {
+	@apply btn bg-accent text-white hover:bg-accent-dark;
+}
+
+@utility btn-secondary {
+	@apply btn border border-line-strong bg-white text-ink hover:border-ink-soft hover:bg-surface;
+}
+
+/* A quiet button for actions next to data, e.g. Release on one order line */
+@utility btn-quiet {
+	@apply btn px-2.5 py-1 text-xs font-medium text-ink-soft hover:bg-page hover:text-ink;
+}
+
+@utility field {
+	@apply grid gap-1 text-xs font-semibold text-ink-soft;
+}
+
+@utility input {
+	@apply rounded-md border border-line-strong bg-white px-2.5 py-1.5 text-sm font-normal text-ink placeholder:text-ink-soft hover:border-ink-soft focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none disabled:bg-surface disabled:text-ink-soft;
+}
+
+@utility card {
+	@apply rounded-card border border-line bg-white;
+}
+
+@utility hint {
+	@apply text-xs font-normal text-ink-soft;
+}
+
+/* Every number lines up in columns */
+@utility num {
+	@apply text-right tabular-nums;
+}
+
+@utility badge {
+	@apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold whitespace-nowrap;
+}
+
+@utility badge-warning {
+	@apply badge border-warning-edge/40 bg-warning-soft text-warning;
+}
+
+@utility badge-success {
+	@apply badge border-success/25 bg-success-soft text-success;
+}
+
+@utility badge-neutral {
+	@apply badge border-line-strong bg-surface text-ink-soft;
+}
+
+@utility badge-accent {
+	@apply badge border-accent/30 bg-accent-soft text-accent-dark;
+}
+
+@utility notice {
+	@apply rounded-md border px-3.5 py-2.5 text-sm;
+}
+
+@utility notice-success {
+	@apply notice border-success/25 bg-success-soft text-success;
+}
+
+@utility notice-warning {
+	@apply notice border-warning-edge/40 bg-warning-soft text-warning;
+}
+
+@utility notice-error {
+	@apply notice border-danger/25 bg-danger-soft text-danger;
+}
+
+@utility notice-info {
+	@apply notice border-line bg-surface text-ink;
+}
+
+/* A number that just changed lights up for about a second (not when reduced motion is asked for) */
+@utility flash {
+	@apply motion-safe:animate-flash;
+}
