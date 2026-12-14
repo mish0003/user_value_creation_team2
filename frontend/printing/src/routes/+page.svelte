@@ -61,7 +61,7 @@
 		}
 	}
 
-	// #280: the search box; a hand scanner types the print number from the ticket and presses Enter
+	// #280: the search box; type a print number and press Enter to open the job
 	let searchText = $state('');
 	let searchMessage = $state('');
 
@@ -299,7 +299,7 @@
 					</button>
 				{/each}
 			</div>
-			<!-- #280: type or scan a print number, then Enter opens the job -->
+			<!-- #280: type a print number, then Enter opens the job -->
 			<form class="search" role="search" onsubmit={openSearchedJob}>
 				<label for="search-print-number">Print number</label>
 				<input

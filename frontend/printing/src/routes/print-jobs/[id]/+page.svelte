@@ -103,8 +103,6 @@
 			<h1 class="mono">{printJob.print_number}</h1>
 			{#if printJob.is_reprint}<StatusBadge badge={reprintBadge(printJob.reprint_number)} />{/if}
 			<StatusBadge badge={statusBadge(printJob.status, printJob.status_label)} />
-			<!-- #280: the A6 ticket that goes with the product to the packing table -->
-			<a class="ticket-link" href="/print-jobs/{printJobId}/ticket">Print ticket</a>
 		</header>
 
 		{#if outcome}
@@ -206,12 +204,6 @@
 
 	.title h1 {
 		margin: 0;
-	}
-
-	/* pushed to the right end of the title row */
-	.ticket-link {
-		margin-left: auto;
-		font-weight: 600;
 	}
 
 	/* Photo wide on the left, the info cards on the right */

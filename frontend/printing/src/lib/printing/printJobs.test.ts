@@ -386,7 +386,7 @@ describe('the breakdown banner (#280)', () => {
 });
 
 describe('the search box for a print number (#280)', () => {
-	it('accepts the print number as typed or scanned', () => {
+	it('accepts the print number in different ways', () => {
 		expect(toPrintNumber('PRN-000073')).toBe('PRN-000073');
 		expect(toPrintNumber(' prn-000073 ')).toBe('PRN-000073'); // small letters and spaces
 		expect(toPrintNumber('PRN000073')).toBe('PRN-000073'); // without the dash
