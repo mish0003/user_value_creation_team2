@@ -48,6 +48,7 @@
 
 	let shipments = $state<Shipment[]>([]);
 	let selectedLeg = $state('all');
+	let selectedStatus = $state('all');
 	let shortages = $state<ActiveShortage[]>([]);
 	let reportingShortage = $state(false);
 	let shortageDate = $state(new Date().toISOString().slice(0, 10));
@@ -66,7 +67,11 @@
 
 	let openShipments = $derived(shipments.filter((s) => s.status !== 'delivered'));
 	let visibleShipments = $derived(
-		selectedLeg === 'all' ? shipments : shipments.filter((s) => s.leg === selectedLeg),
+		shipments.filter((s) => {
+			const matchesLeg = selectedLeg === 'all' || s.leg === selectedLeg;
+			const matchesStatus = selectedStatus === 'all' || s.status === selectedStatus;
+			return matchesLeg && matchesStatus;
+		}),
 	);
 
 	function toggleShortageShipment(shipmentId: string) {
@@ -350,20 +355,37 @@
 
 	<div class="page-layout">
 		<div class="shipments-column">
-			<div class="leg-filter">
-				<label for="leg-filter">Leg:</label>
-				<select id="leg-filter" bind:value={selectedLeg}>
-					<option value="all">All legs</option>
-					<option value="hk_to_warehouse">HK -> Warehouse</option>
-					<option value="warehouse_to_printing">Warehouse -> Printing</option>
-					<option value="print_to_customer">Printing -> Customer</option>
-				</select>
+			<div class="filters">
+				<div class="filter-group">
+					<label for="leg-filter">Leg:</label>
+					<select id="leg-filter" bind:value={selectedLeg}>
+						<option value="all">All legs</option>
+						<option value="hk_to_warehouse">HK -> Warehouse</option>
+						<option value="warehouse_to_printing">Warehouse -> Printing</option>
+						<option value="print_to_customer">Printing -> Customer</option>
+					</select>
+				</div>
+
+				<div class="filter-group">
+					<label for="status-filter">Status:</label>
+					<select id="status-filter" bind:value={selectedStatus}>
+						<option value="all">All statuses</option>
+						<option value="booked">Booked</option>
+						<option value="picked_up">Picked up</option>
+						<option value="in_transit">In transit</option>
+						<option value="delivered">Delivered</option>
+						<option value="failed_delivery">Failed delivery</option>
+						<option value="unknown">Unknown</option>
+					</select>
+				</div>
 			</div>
 
 			{#if isLoading}
 				<p>Loading shipments...</p>
-			{:else if visibleShipments.length === 0}
+			{:else if shipments.length === 0}
 				<p>No shipments yet.</p>
+			{:else if visibleShipments.length === 0}
+				<p>No shipments match the selected filters.</p>
 			{:else}
 				<table>
 			<thead>
@@ -755,15 +777,22 @@
 		margin-bottom: 1.5rem;
 	}
 
-	.leg-filter {
+	.filters {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 1rem;
 		margin-bottom: 0.75rem;
 		font-size: 0.9rem;
 	}
 
-	.leg-filter select {
+	.filter-group {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.filter-group select {
 		padding: 0.3rem 0.5rem;
 		border: 1px solid #d1d5db;
 		border-radius: 4px;

@@ -84,13 +84,25 @@ describe('GET /api/shipments', () => {
     ]);
   });
 
-  it('passes order_number and leg filters to the service', async () => {
+  it('passes order_number, leg, and status filters to the service', async () => {
     getShipments.mockResolvedValue([]);
 
-    const res = await fetch(`${baseUrl}/api/shipments?order_number=PO-2026-000045&leg=hk_to_warehouse`);
+    const res = await fetch(
+      `${baseUrl}/api/shipments?order_number=PO-2026-000045&leg=hk_to_warehouse&status=in_transit`,
+    );
 
     expect(res.status).toBe(200);
-    expect(getShipments).toHaveBeenCalledWith('PO-2026-000045', 'hk_to_warehouse');
+    expect(getShipments).toHaveBeenCalledWith('PO-2026-000045', 'hk_to_warehouse', 'in_transit');
+  });
+
+  it('returns 400 VALIDATION_ERROR for an invalid status filter', async () => {
+    const res = await fetch(`${baseUrl}/api/shipments?status=invalid_status`);
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+    expect(body.error.details[0].field).toBe('status');
+    expect(getShipments).not.toHaveBeenCalled();
   });
 
   it('returns 400 VALIDATION_ERROR for an invalid order_number', async () => {

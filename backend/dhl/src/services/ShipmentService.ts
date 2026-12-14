@@ -22,10 +22,11 @@ export interface UpdateStatusInput {
 }
 
 export class ShipmentService {
-  async getShipments(orderNumber?: string, leg?: ShipmentLeg) {
-    const where: { orderNumber?: string; leg?: string } = {};
+  async getShipments(orderNumber?: string, leg?: ShipmentLeg, status?: ShipmentStatus) {
+    const where: { orderNumber?: string; leg?: string; status?: string } = {};
     if (orderNumber) where.orderNumber = orderNumber;
     if (leg) where.leg = leg;
+    if (status) where.status = status;
 
     return prisma.shipment.findMany({
       where: Object.keys(where).length > 0 ? where : undefined,

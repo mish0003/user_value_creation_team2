@@ -9,6 +9,7 @@ import { notifyPrintingBlanksReady } from '../lib/printing.js';
 import {
   FAILED_DELIVERY_REASONS,
   SHIPMENT_LEGS,
+  SHIPMENT_STATUSES,
   type Address,
   type ShipmentDetail,
   type ShipmentSummary,
@@ -22,6 +23,7 @@ const shipmentQuerySchema = z.object({
     .refine(isValidReferenceNumber, 'order_number must match ORD-YYYY-NNNNNN or PO-YYYY-NNNNNN')
     .optional(),
   leg: z.enum(SHIPMENT_LEGS).optional(),
+  status: z.enum(SHIPMENT_STATUSES).optional(),
 });
 
 const updateStatusSchema = z
@@ -106,10 +108,14 @@ function defaultNextAttemptDate(): string {
   return tomorrow.toISOString().slice(0, 10);
 }
 
-// GET /api/shipments?order_number=ORD-2026-000123&leg=print_to_customer
+// GET /api/shipments?order_number=ORD-2026-000123&leg=print_to_customer&status=in_transit
 shipmentsRouter.get('/', asyncHandler(async (req, res) => {
   const query = shipmentQuerySchema.parse(req.query);
-  const shipments = await shipmentService.getShipments(query.order_number, query.leg);
+  const shipments = await shipmentService.getShipments(
+    query.order_number,
+    query.leg,
+    query.status,
+  );
 
   res.json({
     meta: createMeta('shipment_list'),
