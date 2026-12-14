@@ -11,6 +11,7 @@
 		canSendToPrint,
 		canRelease,
 		pickConfirmationText,
+		formatPrice,
 		stockStatusLabel,
 		lowStockAlertText,
 		orderStatusLabel,
@@ -113,9 +114,18 @@
 	// to bring them to printing, tells the control tower and reloads both tables, so the lower stock shows right away
 	async function handleSendToPrint(order: OrderReservations) {
 		busyOrderNumber = order.order_number;
+		await focusOrder(order.order_number);
 		outcome = await sendToPrint(order.order_number, operatorName);
 		busyOrderNumber = null;
 		await refresh();
+		await focusOrder(order.order_number);
+	}
+
+	// After Sent to print or Release the button is busy and then disappears, so the keyboard focus goes to the
+	// order card instead (it moves in the list once it is picked), or to the Orders heading when the order is gone
+	async function focusOrder(orderNumber: string) {
+		await tick();
+		(document.getElementById(`order-card-${orderNumber}`) ?? document.getElementById('orders-heading'))?.focus();
 	}
 
 	// The question asked on the Release button before a line is released (it cannot be undone)
@@ -127,9 +137,11 @@
 	// both tables, so the higher available stock shows right away
 	async function handleRelease(line: Reservation) {
 		busyReservationRef = line.reservation_ref;
+		await focusOrder(line.order_number);
 		outcome = await releaseReservation(line);
 		busyReservationRef = null;
 		await refresh();
+		await focusOrder(line.order_number);
 	}
 
 	// "Save correction" (US-WH-15): sets the stock on hand of one SKU. The corrected row from the answer replaces
@@ -300,39 +312,41 @@
 			</label>
 		</div>
 
-		<form class="card flex flex-wrap items-end gap-3 p-3" onsubmit={handleCorrection} aria-labelledby="correction-heading">
-			<h3 id="correction-heading" class="w-full">Stock correction</h3>
-			<label class="field">
-				SKU
-				<select class="input min-w-56" bind:value={correctionSku}>
-					<option value="" disabled>Choose a SKU</option>
-					{#each correctableStock as row (row.sku)}
-						<option value={row.sku}>{row.sku} – {row.name}</option>
-					{/each}
-				</select>
-			</label>
-			<label class="field">
-				Corrected quantity in Middelburg
-				<input
-					class="input num w-40"
-					type="number"
-					min="0"
-					step="1"
-					bind:value={correctionQuantity}
-					bind:this={correctionQuantityInput}
-					placeholder="e.g. 5"
-				/>
-			</label>
-			<button type="submit" class="btn-primary" disabled={isCorrecting}>{isCorrecting ? 'Saving…' : 'Save correction'}</button>
-			{#if correctionRow}
-				<p class="hint w-full">
-					Now <span class="tabular-nums">{correctionRow.quantity_on_hand}</span> in Middelburg,
-					<span class="tabular-nums">{correctionRow.quantity_reserved}</span> reserved, re-order point
-					<span class="tabular-nums">{correctionRow.reorder_point}</span>. The quantity cannot be lower than the reserved
-					stock.
-				</p>
-			{/if}
-		</form>
+		{#if !isLoading && !errorMessage}
+			<form class="card flex flex-wrap items-end gap-3 p-3" onsubmit={handleCorrection} aria-labelledby="correction-heading">
+				<h3 id="correction-heading" class="w-full">Stock correction</h3>
+				<label class="field">
+					SKU
+					<select class="input min-w-56" bind:value={correctionSku}>
+						<option value="" disabled>Choose a SKU</option>
+						{#each correctableStock as row (row.sku)}
+							<option value={row.sku}>{row.sku} – {row.name}</option>
+						{/each}
+					</select>
+				</label>
+				<label class="field">
+					Corrected quantity in Middelburg
+					<input
+						class="input num w-40"
+						type="number"
+						min="0"
+						step="1"
+						bind:value={correctionQuantity}
+						bind:this={correctionQuantityInput}
+						placeholder="e.g. 5"
+					/>
+				</label>
+				<button type="submit" class="btn-primary" disabled={isCorrecting}>{isCorrecting ? 'Saving…' : 'Save correction'}</button>
+				{#if correctionRow}
+					<p class="hint w-full">
+						Now <span class="tabular-nums">{correctionRow.quantity_on_hand}</span> in Middelburg,
+						<span class="tabular-nums">{correctionRow.quantity_reserved}</span> reserved, re-order point
+						<span class="tabular-nums">{correctionRow.reorder_point}</span>. The quantity cannot be lower than the reserved
+						stock.
+					</p>
+				{/if}
+			</form>
+		{/if}
 
 		{#if isLoading}
 			<div class="card overflow-hidden" aria-busy="true" aria-label="Loading stock">
@@ -360,6 +374,7 @@
 						<tr class="border-b border-line">
 							<th scope="col" class="px-3 py-2 text-left font-semibold">SKU</th>
 							<th scope="col" class="px-3 py-2 text-left font-semibold">Name</th>
+							<th scope="col" class="num px-3 py-2 font-semibold">Price</th>
 							<th scope="col" class="num px-3 py-2 font-semibold">Hong Kong</th>
 							<th scope="col" class="num px-3 py-2 font-semibold">In transit</th>
 							<th scope="col" class="num px-3 py-2 font-semibold">Middelburg</th>
@@ -368,6 +383,7 @@
 							<th scope="col" class="num px-3 py-2 font-semibold">Available</th>
 							<th scope="col" class="num px-3 py-2 font-semibold">Reorder point</th>
 							<th scope="col" class="px-3 py-2 text-left font-semibold">Status</th>
+							<th scope="col" class="px-3 py-2 text-left font-semibold">On product list</th>
 							<th scope="col" class="px-3 py-2"><span class="sr-only">Correct</span></th>
 						</tr>
 					</thead>
@@ -382,10 +398,11 @@
 								>
 									{row.sku}
 								</th>
-								<td class="px-3 py-2">
+								<td class="px-3 py-2 whitespace-nowrap">
 									{row.name}
 									<span class="hint ml-1">{[row.size, row.colour].filter(Boolean).join(' · ')}</span>
 								</td>
+								<td class="num px-3 py-2">{formatPrice(row.unit_price_cents)}</td>
 								{#each [['quantity_hong_kong', row.quantity_hong_kong], ['quantity_in_transit', row.quantity_in_transit], ['quantity_on_hand', row.quantity_on_hand]] as [field, value] (field)}
 									<td class="num px-3 py-2" class:flash={flashing[`${row.sku}:${field}`]}>{value}</td>
 								{/each}
@@ -409,11 +426,9 @@
 										{#if row.low_stock_alert_open}
 											<span class="hint">{lowStockAlertText(row)}</span>
 										{/if}
-										{#if !row.on_product_list}
-											<span class="badge-neutral">Not sold in the web shop</span>
-										{/if}
 									</div>
 								</td>
+								<td class="px-3 py-2">{row.on_product_list ? 'Yes' : 'No – not sold in the web shop'}</td>
 								<td class="px-3 py-2 text-right">
 									{#if row.on_product_list}
 										<button
@@ -429,7 +444,7 @@
 							</tr>
 						{:else}
 							<tr>
-								<td colspan="11" class="px-3 py-4 text-ink-soft">No SKU is below its reorder point.</td>
+								<td colspan="13" class="px-3 py-4 text-ink-soft">No SKU is below its reorder point.</td>
 							</tr>
 						{/each}
 					</tbody>
@@ -441,7 +456,7 @@
 	<!-- 2. Orders to pick (US-WH-13, US-WH-10, US-WH-06) -->
 	<section id="orders" aria-labelledby="orders-heading" class="grid gap-3">
 		<div>
-			<h2 id="orders-heading">Orders to pick</h2>
+			<h2 id="orders-heading" tabindex="-1">Orders to pick</h2>
 			<p class="hint">Orders still to pick come first, oldest first; orders already sent to print are below them.</p>
 		</div>
 
@@ -451,7 +466,12 @@
 			{:else}
 				<ul class="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
 					{#each orders as order (order.order_number)}
-						<li class="card grid content-start gap-3 p-3" aria-labelledby="order-{order.order_number}">
+						<li
+							id="order-card-{order.order_number}"
+							class="card grid content-start gap-3 p-3"
+							aria-labelledby="order-{order.order_number}"
+							tabindex="-1"
+						>
 							<div class="flex items-center justify-between gap-2">
 								<h3 id="order-{order.order_number}" class="font-mono text-sm tabular-nums">{order.order_number}</h3>
 								{#if orderStatus(order) === 'picked'}
@@ -464,6 +484,7 @@
 								{#each order.lines as line (line.reservation_ref)}
 									<li class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-md bg-surface px-2.5 py-1.5">
 										<span>
+											<span class="text-xs text-ink-soft tabular-nums">{line.line_number}.</span>
 											<span class="font-mono text-xs font-semibold">{line.sku}</span>
 											<span class="tabular-nums">× {line.quantity}</span>
 											<span class="hint">{line.reservation_ref} · {line.status}</span>
@@ -502,131 +523,135 @@
 	<!-- 3. Goods receipt (US-WH-09) -->
 	<section id="goods-receipt" aria-labelledby="receipt-heading" class="grid gap-3">
 		<h2 id="receipt-heading">Goods receipt</h2>
-		<form class="card grid gap-3 p-3" onsubmit={handleReceipt}>
-			{#if purchaseOrders.length === 0}
-				<p class="hint">There are no open purchase orders.</p>
-			{:else}
-				<label class="field max-w-xl">
-					Purchase order from Hong Kong
-					<select class="input" bind:value={receiptPoNumber} onchange={choosePurchaseOrder}>
-						<option value="" disabled>Choose a purchase order</option>
-						{#each purchaseOrders as order (order.po_number)}
-							<option value={order.po_number}>{purchaseOrderLabel(order)}</option>
-						{/each}
-					</select>
-				</label>
-				{#if receiptLines.length > 0}
-					<table class="w-full max-w-xl border-collapse text-sm">
-						<caption class="sr-only">Ordered and received quantity per SKU</caption>
+		{#if !isLoading && !errorMessage}
+			<form class="card grid gap-3 p-3" onsubmit={handleReceipt}>
+				{#if purchaseOrders.length === 0}
+					<p class="hint">There are no open purchase orders.</p>
+				{:else}
+					<label class="field max-w-xl">
+						Purchase order from Hong Kong
+						<select class="input" bind:value={receiptPoNumber} onchange={choosePurchaseOrder}>
+							<option value="" disabled>Choose a purchase order</option>
+							{#each purchaseOrders as order (order.po_number)}
+								<option value={order.po_number}>{purchaseOrderLabel(order)}</option>
+							{/each}
+						</select>
+					</label>
+					{#if receiptLines.length > 0}
+						<table class="w-full max-w-xl border-collapse text-sm">
+							<caption class="sr-only">Ordered and received quantity per SKU</caption>
+							<thead class="text-xs text-ink-soft">
+								<tr class="border-b border-line">
+									<th scope="col" class="py-1.5 pr-3 text-left font-semibold">Line</th>
+									<th scope="col" class="py-1.5 pr-3 text-left font-semibold">SKU</th>
+									<th scope="col" class="num py-1.5 pr-3 font-semibold">Ordered</th>
+									<th scope="col" class="num py-1.5 font-semibold">Received</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each receiptLines as line (line.line_number)}
+									<tr class="border-b border-line last:border-b-0">
+										<td class="py-1.5 pr-3 tabular-nums">{line.line_number}</td>
+										<td class="py-1.5 pr-3 font-mono text-xs font-semibold">{line.sku}</td>
+										<td class="num py-1.5 pr-3">{line.requested_quantity}</td>
+										<td class="num py-1.5">
+											<input
+												class="input num w-24"
+												type="number"
+												min="0"
+												step="1"
+												bind:value={line.quantity}
+												aria-label="Received quantity of {line.sku}"
+											/>
+										</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+						<p class="hint">
+							Change a quantity when more or less arrived than was ordered; the warehouse then saves a quantity mismatch
+							alert.
+						</p>
+					{/if}
+					<div>
+						<button type="submit" class="btn-primary" disabled={isReceiving || receiptLines.length === 0}>
+							{isReceiving ? 'Registering…' : 'Register receipt'}
+						</button>
+					</div>
+				{/if}
+			</form>
+		{/if}
+	</section>
+
+	<!-- Returns (US-WH-11) -->
+	{#if !isLoading && !errorMessage}
+		<details class="card group p-3">
+			<summary class="cursor-pointer text-sm font-semibold text-ink-soft">Returns</summary>
+			<div class="mt-3 grid gap-3">
+				<form class="flex flex-wrap items-end gap-3" onsubmit={handleFindReturnOrder}>
+					<label class="field">
+						Order number of the returned products
+						<input class="input w-56" bind:value={returnOrderNumber} placeholder="e.g. ORD-2026-000102" autocomplete="off" />
+					</label>
+					<button type="submit" class="btn-secondary">Show lines</button>
+				</form>
+				{#if returnOrderShown && returnLines.length > 0}
+					<table class="w-full max-w-3xl border-collapse text-sm">
+						<caption class="sr-only">Returned products of {returnOrderShown}</caption>
 						<thead class="text-xs text-ink-soft">
 							<tr class="border-b border-line">
 								<th scope="col" class="py-1.5 pr-3 text-left font-semibold">Line</th>
 								<th scope="col" class="py-1.5 pr-3 text-left font-semibold">SKU</th>
-								<th scope="col" class="num py-1.5 pr-3 font-semibold">Ordered</th>
-								<th scope="col" class="num py-1.5 font-semibold">Received</th>
+								<th scope="col" class="num py-1.5 pr-3 font-semibold">Shipped</th>
+								<th scope="col" class="num py-1.5 pr-3 font-semibold">Already returned</th>
+								<th scope="col" class="num py-1.5 pr-3 font-semibold">Returned now</th>
+								<th scope="col" class="py-1.5 text-left font-semibold">Condition</th>
 							</tr>
 						</thead>
 						<tbody>
-							{#each receiptLines as line (line.line_number)}
+							{#each returnLines as line (line.line_number)}
 								<tr class="border-b border-line last:border-b-0">
 									<td class="py-1.5 pr-3 tabular-nums">{line.line_number}</td>
 									<td class="py-1.5 pr-3 font-mono text-xs font-semibold">{line.sku}</td>
-									<td class="num py-1.5 pr-3">{line.requested_quantity}</td>
-									<td class="num py-1.5">
-										<input
-											class="input num w-24"
-											type="number"
-											min="0"
-											step="1"
-											bind:value={line.quantity}
-											aria-label="Received quantity of {line.sku}"
-										/>
-									</td>
+									<td class="num py-1.5 pr-3">{line.quantity_shipped}</td>
+									<td class="num py-1.5 pr-3">{line.quantity_returned}</td>
+									{#if notReturnableReason(line)}
+										<td colspan="2" class="hint py-1.5">{notReturnableReason(line)}</td>
+									{:else}
+										<td class="num py-1.5 pr-3">
+											<input
+												class="input num w-20"
+												type="number"
+												min="0"
+												max={line.returnable_quantity}
+												step="1"
+												bind:value={line.quantity}
+												aria-label="Returned quantity of {line.sku}, line {line.line_number}"
+											/>
+										</td>
+										<td class="py-1.5">
+											<select class="input" bind:value={line.condition} aria-label="Condition of {line.sku}, line {line.line_number}">
+												{#each Object.entries(RETURN_CONDITION_LABELS) as [value, label] (value)}
+													<option {value}>{label}</option>
+												{/each}
+											</select>
+										</td>
+									{/if}
 								</tr>
 							{/each}
 						</tbody>
 					</table>
 					<p class="hint">
-						Change a quantity when more or less arrived than was ordered; the warehouse then saves a quantity mismatch
-						alert.
+						Sellable products go back on the shelf and into the available stock. Written-off products are only recorded. To
+						return some of a line as sellable and some as written off, register them one after the other.
 					</p>
+					<div>
+						<button type="button" class="btn-primary" onclick={handleRegisterReturn} disabled={isReturning}>
+							{isReturning ? 'Registering…' : 'Register return'}
+						</button>
+					</div>
 				{/if}
-				<div>
-					<button type="submit" class="btn-primary" disabled={isReceiving || receiptLines.length === 0}>
-						{isReceiving ? 'Registering…' : 'Register receipt'}
-					</button>
-				</div>
-			{/if}
-		</form>
-	</section>
-
-	<!-- Returns (US-WH-11) -->
-	<details class="card group p-3">
-		<summary class="cursor-pointer text-sm font-semibold text-ink-soft">Returns</summary>
-		<div class="mt-3 grid gap-3">
-			<form class="flex flex-wrap items-end gap-3" onsubmit={handleFindReturnOrder}>
-				<label class="field">
-					Order number of the returned products
-					<input class="input w-56" bind:value={returnOrderNumber} placeholder="e.g. ORD-2026-000102" autocomplete="off" />
-				</label>
-				<button type="submit" class="btn-secondary">Show lines</button>
-			</form>
-			{#if returnOrderShown && returnLines.length > 0}
-				<table class="w-full max-w-3xl border-collapse text-sm">
-					<caption class="sr-only">Returned products of {returnOrderShown}</caption>
-					<thead class="text-xs text-ink-soft">
-						<tr class="border-b border-line">
-							<th scope="col" class="py-1.5 pr-3 text-left font-semibold">Line</th>
-							<th scope="col" class="py-1.5 pr-3 text-left font-semibold">SKU</th>
-							<th scope="col" class="num py-1.5 pr-3 font-semibold">Shipped</th>
-							<th scope="col" class="num py-1.5 pr-3 font-semibold">Already returned</th>
-							<th scope="col" class="num py-1.5 pr-3 font-semibold">Returned now</th>
-							<th scope="col" class="py-1.5 text-left font-semibold">Condition</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each returnLines as line (line.line_number)}
-							<tr class="border-b border-line last:border-b-0">
-								<td class="py-1.5 pr-3 tabular-nums">{line.line_number}</td>
-								<td class="py-1.5 pr-3 font-mono text-xs font-semibold">{line.sku}</td>
-								<td class="num py-1.5 pr-3">{line.quantity_shipped}</td>
-								<td class="num py-1.5 pr-3">{line.quantity_returned}</td>
-								{#if notReturnableReason(line)}
-									<td colspan="2" class="hint py-1.5">{notReturnableReason(line)}</td>
-								{:else}
-									<td class="num py-1.5 pr-3">
-										<input
-											class="input num w-20"
-											type="number"
-											min="0"
-											max={line.returnable_quantity}
-											step="1"
-											bind:value={line.quantity}
-											aria-label="Returned quantity of {line.sku}, line {line.line_number}"
-										/>
-									</td>
-									<td class="py-1.5">
-										<select class="input" bind:value={line.condition} aria-label="Condition of {line.sku}, line {line.line_number}">
-											{#each Object.entries(RETURN_CONDITION_LABELS) as [value, label] (value)}
-												<option {value}>{label}</option>
-											{/each}
-										</select>
-									</td>
-								{/if}
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-				<p class="hint">
-					Sellable products go back on the shelf and into the available stock. Written-off products are only recorded. To
-					return some of a line as sellable and some as written off, register them one after the other.
-				</p>
-				<div>
-					<button type="button" class="btn-primary" onclick={handleRegisterReturn} disabled={isReturning}>
-						{isReturning ? 'Registering…' : 'Register return'}
-					</button>
-				</div>
-			{/if}
-		</div>
-	</details>
+			</div>
+		</details>
+	{/if}
 </main>

@@ -4,6 +4,7 @@
 	// A button that asks to confirm on the button itself instead of a browser dialog:
 	// the first click shows the confirmation text with "Confirm …" and "Cancel", the second click runs the action.
 	// Works with the keyboard: Enter/Space on each button, Escape cancels, and focus moves to the confirm button.
+// After a confirm the button is busy and then usually disappears, so the page decides where the focus goes next.
 	let {
 		label,
 		confirmLabel,
@@ -40,9 +41,6 @@
 
 	async function confirm() {
 		asking = false;
-		// Keep the keyboard focus on the (now busy) button while the action runs
-		await tick();
-		startButton?.focus();
 		await onconfirm();
 	}
 
