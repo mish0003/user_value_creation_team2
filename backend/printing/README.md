@@ -64,6 +64,20 @@ Errors use `meta` + `error` instead of `data`:
 | 400 | `VALIDATION_ERROR` | `order_number` does not look like `ORD-2026-000123`; `details` lists the field |
 | 500 | `INTERNAL_ERROR` | Anything unexpected |
 
+## Outbox: messages to the control tower
+
+Printing tells the control tower about every step with 4 events: `print_started`, `printed`, `print_breakdown` and `print_repaired` (`contracts.md`, section 6). They go through an **outbox**, the same pattern as the web shop, so no event is lost when the control tower is down:
+
+1. The event is **saved first** in the table `outbox_messages`, with its `meta.message_id`.
+2. Printing **sends it right away**. When it works, `sent_at` is filled in.
+3. When it fails, the event stays unsent with the reason in `last_error`. The page shows: *"The control tower is not reachable now; it will be told automatically."*
+4. Every **10 seconds** (and once when printing starts) all unsent events are **sent again**, oldest first, with the same `message_id`. A `409` answer counts as delivered.
+5. Before sending, a message is **claimed** for a short time (`claimed_until`), so the timer and a button click never send the same message twice.
+
+The code is in `src/services/OutboxService.ts` (save, send, retry) and `src/services/controlTowerEvents.ts` (the 4 events). The DHL booking does not use the outbox: printing needs DHL's answer (the `shipment_id`) right away, and the page has a "Retry DHL booking" button for that.
+
+**Try it:** stop the control tower container, start a print job, and watch `docker compose logs -f printing`: every 10 seconds it says "will retry". Start the control tower again, and the lines stop because the event was delivered.
+
 ## Database
 
 One table, `print_jobs`, as in the printing ERD (`products/ERD/entity-relationship-diagram-printing.md`):
