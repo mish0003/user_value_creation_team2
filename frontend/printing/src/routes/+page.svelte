@@ -193,7 +193,7 @@
 {/snippet}
 
 <svelte:head>
-	<title>Printing – print queue</title>
+	<title>Printing: print queue</title>
 </svelte:head>
 
 <TopBar
