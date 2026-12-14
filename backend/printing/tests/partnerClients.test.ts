@@ -5,6 +5,7 @@ import {
   sendPrintRepairedEvent,
   sendPrintedEvent,
   sendPrintStartedEvent,
+  postEnvelope,
   NO_SIZE,
 } from '../src/services/partnerClients.js';
 
@@ -150,5 +151,36 @@ describe('sendPrintedEvent', () => {
     const body = sentBody(fetchMock);
     expect(body.meta.message_type).toBe('printed');
     expect(body.data).toEqual({ order_number: 'ORD-2026-000102', print_job_ids: [3, 4] });
+  });
+});
+
+describe('postEnvelope (#288, the outbox sender)', () => {
+  const message = '{"meta":{"message_id":"a"},"data":{}}';
+
+  it('sends the saved message exactly as it is, and gives null when it was delivered', async () => {
+    const fetchMock = fakeFetch(202, {});
+
+    const error = await postEnvelope('http://controltower:3006/api/events', message);
+
+    expect(error).toBeNull();
+    expect(fetchMock.mock.calls[0][1].body).toBe(message);
+  });
+
+  it('counts 409 as delivered: the control tower already has this message', async () => {
+    fakeFetch(409, { error: { message: 'duplicate' } });
+
+    expect(await postEnvelope('http://controltower:3006/api/events', message)).toBeNull();
+  });
+
+  it('gives the reason when the control tower answers with an error', async () => {
+    fakeFetch(500, { error: { message: 'database locked' } });
+
+    expect(await postEnvelope('http://controltower:3006/api/events', message)).toBe('HTTP 500: database locked');
+  });
+
+  it('gives the reason instead of crashing when the control tower cannot be reached', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
+
+    expect(await postEnvelope('http://controltower:3006/api/events', message)).toBe('fetch failed');
   });
 });

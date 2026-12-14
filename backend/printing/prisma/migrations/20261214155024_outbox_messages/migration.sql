@@ -9,5 +9,6 @@ CREATE TABLE "outbox_messages" (
     "attempts" INTEGER NOT NULL DEFAULT 0,
     "last_error" TEXT,
     "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "sent_at" DATETIME
+    "sent_at" DATETIME,
+    "claimed_until" DATETIME
 );

@@ -3,7 +3,7 @@ import { getControlTowerUrl, getDhlUrl, PRINT_SHOP_ADDRESS } from '../lib/partne
 import { totalWeightKg } from '../lib/weights.js';
 
 // Wait at most 5 seconds for a partner, so the print operator never waits forever
-const PARTNER_TIMEOUT_MS = 5000;
+export const PARTNER_TIMEOUT_MS = 5000;
 
 // DHL requires a size, so a product without a size is booked as "one size"
 export const NO_SIZE = 'one size';
@@ -126,4 +126,23 @@ export async function sendPrintedEvent(jobs: PrintJobForShipping[]): Promise<voi
     order_number: jobs[0].orderNumber,
     print_job_ids: jobs.map((job) => job.id),
   });
+}
+
+// #288: sends one saved outbox message (the full JSON message) to a partner.
+// Returns null when it was delivered, or the reason why not. It never throws, so the outbox can save the reason.
+// A 409 counts as delivered: the partner already has this message (contracts.md, section 2). Same as the web shop.
+export async function postEnvelope(url: string, payload: string): Promise<string | null> {
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      signal: AbortSignal.timeout(PARTNER_TIMEOUT_MS),
+    });
+    if (response.ok || response.status === 409) return null;
+    const body = (await response.json().catch(() => null)) as PartnerAnswer | null;
+    return `HTTP ${response.status}${body?.error?.message ? `: ${body.error.message}` : ''}`;
+  } catch (error) {
+    return error instanceof Error ? error.message : 'unknown error';
+  }
 }

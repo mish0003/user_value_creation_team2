@@ -76,6 +76,9 @@ model OutboxMessage {
   lastError   String?   @map("last_error") // why the last try failed; null when it worked
   createdAt   DateTime  @default(now()) @map("created_at")
   sentAt      DateTime? @map("sent_at") // null until the control tower has the message
+  // While the message is being sent, it is "claimed" until this time, so it is never sent twice at the same moment.
+  // When the claim runs out (the service stopped while sending), the message is free to be sent again. Same as the web shop.
+  claimedUntil DateTime? @map("claimed_until")
 
   @@map("outbox_messages")
 }
