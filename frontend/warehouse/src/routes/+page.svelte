@@ -118,14 +118,16 @@
 		outcome = await sendToPrint(order.order_number, operatorName);
 		busyOrderNumber = null;
 		await refresh();
-		await focusOrder(order.order_number);
+		// The picked order moves down the list, so the focus goes to the next order to pick instead of following it
+		await focusOrder(orders.find(canSendToPrint)?.order_number);
 	}
 
-	// After Sent to print or Release the button is busy and then disappears, so the keyboard focus goes to the
-	// order card instead (it moves in the list once it is picked), or to the Orders heading when the order is gone
-	async function focusOrder(orderNumber: string) {
+	// After Sent to print or Release the button is busy and then disappears, so the keyboard focus goes to an
+	// order card instead, or to the Orders heading when there is no such order
+	async function focusOrder(orderNumber: string | undefined) {
 		await tick();
-		(document.getElementById(`order-card-${orderNumber}`) ?? document.getElementById('orders-heading'))?.focus();
+		const card = orderNumber ? document.getElementById(`order-card-${orderNumber}`) : null;
+		(card ?? document.getElementById('orders-heading'))?.focus();
 	}
 
 	// The question asked on the Release button before a line is released (it cannot be undone)
