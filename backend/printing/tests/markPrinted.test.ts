@@ -11,7 +11,9 @@ const { findUnique, findMany, update, updateMany, bookShipment, sendPrintedEvent
   sendPrintedEvent: vi.fn(),
 }));
 vi.mock('../src/lib/prisma.js', () => ({ prisma: { printJob: { findUnique, findMany, update, updateMany } } }));
-vi.mock('../src/services/partnerClients.js', () => ({ bookShipment, sendPrintedEvent }));
+vi.mock('../src/services/partnerClients.js', () => ({ bookShipment }));
+// #288: the events go through the outbox; true = the control tower has the event now
+vi.mock('../src/services/controlTowerEvents.js', () => ({ sendPrintedEvent }));
 
 import { PrintJobService } from '../src/services/PrintJobService.js';
 import { AppError } from '../src/lib/errors.js';
@@ -34,6 +36,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   // update() returns the job with the new values, like Prisma does
   update.mockImplementation(async ({ data }) => ({ ...startedJob, ...data }));
+  sendPrintedEvent.mockResolvedValue(true); // the control tower answers, unless a test says otherwise
 });
 
 describe('markPrinted – order with one print job', () => {
@@ -98,13 +101,12 @@ describe('markPrinted – order with one print job', () => {
     findUnique.mockResolvedValue(startedJob);
     findMany.mockResolvedValue([{ ...startedJob, status: 'printed' }]);
     bookShipment.mockResolvedValue('SHP-000312');
-    sendPrintedEvent.mockRejectedValue(new Error('fetch failed'));
+    sendPrintedEvent.mockResolvedValue(false); // the outbox sends it again later
 
     const result = await service.markPrinted(3);
 
     expect(result.printJob.shipmentId).toBe('SHP-000312');
     expect(result.controlTowerNotified).toBe(false);
-    expect(result.controlTowerError).toBe('fetch failed');
   });
 });
 

@@ -42,6 +42,15 @@ describe('POST /api/print-jobs/breakdown', () => {
     expect(reportBreakdown).toHaveBeenCalledWith([2, 3], new Date('2026-12-03T14:00:00Z'));
   });
 
+  it('tells the operator the control tower will be told automatically when it is down (#288)', async () => {
+    reportBreakdown.mockResolvedValue({ printJobs: [], controlTowerNotified: false });
+
+    const body = await (await reportBreakdownRequest({ print_job_ids: [2], expected_repair_at: '2026-12-03T14:00:00Z' })).json();
+
+    expect(body.data.control_tower_notified).toBe(false);
+    expect(body.data.warning).toBe('Breakdown saved. The control tower is not reachable now; it will be told automatically.');
+  });
+
   it('answers 400 when no print job is chosen', async () => {
     const response = await reportBreakdownRequest({ print_job_ids: [], expected_repair_at: '2026-12-03T14:00:00Z' });
 

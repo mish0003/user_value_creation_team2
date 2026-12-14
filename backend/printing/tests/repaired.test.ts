@@ -13,12 +13,13 @@ vi.mock('../src/lib/prisma.js', () => ({
     $transaction: (updates: Promise<unknown>[]) => Promise.all(updates),
   },
 }));
-vi.mock('../src/services/partnerClients.js', () => ({
+vi.mock('../src/services/partnerClients.js', () => ({ bookShipment: vi.fn() }));
+// #288: the events go through the outbox; true = the control tower has the event now
+vi.mock('../src/services/controlTowerEvents.js', () => ({
   sendPrintRepairedEvent,
   sendPrintBreakdownEvent: vi.fn(),
   sendPrintStartedEvent: vi.fn(),
   sendPrintedEvent: vi.fn(),
-  bookShipment: vi.fn(),
 }));
 
 import { PrintJobService } from '../src/services/PrintJobService.js';
@@ -36,6 +37,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   // update() returns the job with the new values, like Prisma does
   update.mockImplementation(async ({ where, data }) => ({ ...brokenJobs.find((job) => job.id === where.id), ...data }));
+  sendPrintRepairedEvent.mockResolvedValue(true); // the control tower answers, unless a test says otherwise
 });
 
 describe('reportRepaired', () => {
@@ -87,7 +89,7 @@ describe('reportRepaired', () => {
 
   it('keeps the repair and reports a warning when the control tower cannot be reached', async () => {
     findMany.mockResolvedValueOnce([brokenJobs[0]]).mockResolvedValueOnce([]);
-    sendPrintRepairedEvent.mockRejectedValue(new Error('fetch failed'));
+    sendPrintRepairedEvent.mockResolvedValue(false); // the outbox sends it again later
 
     const result = await service.reportRepaired([1]);
 

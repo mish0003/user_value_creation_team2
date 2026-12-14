@@ -1,10 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   bookShipment,
-  sendPrintBreakdownEvent,
-  sendPrintRepairedEvent,
-  sendPrintedEvent,
-  sendPrintStartedEvent,
   postEnvelope,
   NO_SIZE,
 } from '../src/services/partnerClients.js';
@@ -90,67 +86,6 @@ describe('bookShipment', () => {
     fakeFetch(400, { error: { code: 'VALIDATION_ERROR', message: 'size is missing' } });
 
     await expect(bookShipment([job])).rejects.toThrow('400 size is missing');
-  });
-});
-
-describe('sendPrintBreakdownEvent', () => {
-  it('sends print_breakdown with each affected order once, the print job ids and the repair time', async () => {
-    const fetchMock = fakeFetch(202, { data: { event_id: 1 } });
-
-    await sendPrintBreakdownEvent(
-      [
-        { id: 2, orderNumber: 'ORD-2026-000102' },
-        { id: 3, orderNumber: 'ORD-2026-000102' },
-        { id: 4, orderNumber: 'ORD-2026-000104' },
-      ],
-      new Date('2026-12-03T14:00:00Z'),
-    );
-
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3006/api/events');
-    const body = sentBody(fetchMock);
-    expect(body.meta.message_type).toBe('print_breakdown');
-    expect(body.data).toEqual({
-      affected_order_numbers: ['ORD-2026-000102', 'ORD-2026-000104'],
-      affected_print_job_ids: [2, 3, 4],
-      expected_repair_at: '2026-12-03T14:00:00.000Z',
-    });
-  });
-});
-
-describe('sendPrintRepairedEvent', () => {
-  it('sends print_repaired with the repaired orders and the print job ids', async () => {
-    const fetchMock = fakeFetch(202, { data: { event_id: 2 } });
-
-    await sendPrintRepairedEvent(['ORD-2026-000102'], [2, 3]);
-
-    const body = sentBody(fetchMock);
-    expect(body.meta.message_type).toBe('print_repaired');
-    expect(body.data).toEqual({ affected_order_numbers: ['ORD-2026-000102'], affected_print_job_ids: [2, 3] });
-  });
-});
-
-describe('sendPrintStartedEvent', () => {
-  it('sends print_started with the order number and the print job id', async () => {
-    const fetchMock = fakeFetch(202, { data: { event_id: 1 } });
-
-    await sendPrintStartedEvent(job);
-
-    const body = sentBody(fetchMock);
-    expect(body.meta.message_type).toBe('print_started');
-    expect(body.data).toEqual({ order_number: 'ORD-2026-000102', print_job_id: 3 });
-  });
-});
-
-describe('sendPrintedEvent', () => {
-  it('sends one printed event for the order with all its print job ids', async () => {
-    const fetchMock = fakeFetch(202, { data: { event_id: 1 } });
-
-    await sendPrintedEvent([job, { ...job, id: 4 }]);
-
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3006/api/events');
-    const body = sentBody(fetchMock);
-    expect(body.meta.message_type).toBe('printed');
-    expect(body.data).toEqual({ order_number: 'ORD-2026-000102', print_job_ids: [3, 4] });
   });
 });
 

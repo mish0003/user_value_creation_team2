@@ -14,10 +14,13 @@ vi.mock('../src/lib/prisma.js', () => {
   // $transaction runs the callback with the same fake printJob, like a real transaction would
   return { prisma: { printJob, $transaction: async (callback: (tx: unknown) => unknown) => callback({ printJob }) } };
 });
-vi.mock('../src/services/partnerClients.js', () => ({
+vi.mock('../src/services/partnerClients.js', () => ({ bookShipment: vi.fn() }));
+// #288: the events go through the outbox; true = the control tower has the event now
+vi.mock('../src/services/controlTowerEvents.js', () => ({
   sendPrintStartedEvent,
-  bookShipment: vi.fn(),
   sendPrintedEvent: vi.fn(),
+  sendPrintBreakdownEvent: vi.fn(),
+  sendPrintRepairedEvent: vi.fn(),
 }));
 
 import { PrintJobService, type NewPrintJob } from '../src/services/PrintJobService.js';
@@ -116,7 +119,7 @@ describe('startPrinting', () => {
   it('starts a ready job and tells the control tower', async () => {
     findUnique.mockResolvedValue(readyJob);
     update.mockResolvedValue({ ...readyJob, status: 'started' });
-    sendPrintStartedEvent.mockResolvedValue(undefined);
+    sendPrintStartedEvent.mockResolvedValue(true);
 
     const result = await service.startPrinting(7);
 
@@ -135,7 +138,7 @@ describe('startPrinting', () => {
   it('keeps the job started and reports a warning when the control tower cannot be reached', async () => {
     findUnique.mockResolvedValue(readyJob);
     update.mockResolvedValue({ ...readyJob, status: 'started' });
-    sendPrintStartedEvent.mockRejectedValue(new Error('fetch failed'));
+    sendPrintStartedEvent.mockResolvedValue(false); // the outbox sends it again later
 
     const result = await service.startPrinting(7);
 
