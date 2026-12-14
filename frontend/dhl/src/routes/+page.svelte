@@ -327,10 +327,24 @@
 		}
 	}
 
+	const LEG_FILTER_KEY = 'dhl-leg-filter';
+	const STATUS_FILTER_KEY = 'dhl-status-filter';
+	const REFRESH_INTERVAL_MS = 5000;
+
 	onMount(() => {
+		selectedLeg = localStorage.getItem(LEG_FILTER_KEY) || 'all';
+		selectedStatus = localStorage.getItem(STATUS_FILTER_KEY) || 'all';
 		endShortageEta = toLocalDateTimeInput(new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString());
+
 		loadShipments();
 		loadShortages();
+
+		const refreshTimer = setInterval(() => {
+			loadShipments();
+			loadShortages();
+		}, REFRESH_INTERVAL_MS);
+
+		return () => clearInterval(refreshTimer);
 	});
 </script>
 
@@ -358,7 +372,11 @@
 			<div class="filters">
 				<div class="filter-group">
 					<label for="leg-filter">Leg:</label>
-					<select id="leg-filter" bind:value={selectedLeg}>
+					<select
+						id="leg-filter"
+						bind:value={selectedLeg}
+						onchange={() => localStorage.setItem(LEG_FILTER_KEY, selectedLeg)}
+					>
 						<option value="all">All legs</option>
 						<option value="hk_to_warehouse">HK -> Warehouse</option>
 						<option value="warehouse_to_printing">Warehouse -> Printing</option>
@@ -368,7 +386,11 @@
 
 				<div class="filter-group">
 					<label for="status-filter">Status:</label>
-					<select id="status-filter" bind:value={selectedStatus}>
+					<select
+						id="status-filter"
+						bind:value={selectedStatus}
+						onchange={() => localStorage.setItem(STATUS_FILTER_KEY, selectedStatus)}
+					>
 						<option value="all">All statuses</option>
 						<option value="booked">Booked</option>
 						<option value="picked_up">Picked up</option>
