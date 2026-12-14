@@ -63,3 +63,19 @@ model PrintJobStatus {
 
   @@map("print_job_statuses")
 }
+
+// #288: messages to the control tower, saved first and sent afterwards (the outbox, like in the web shop).
+// When the control tower is down, the message stays here and is sent again later with the same meta.message_id,
+// so no event is lost and the control tower does not get out of sync (client feedback, 14 Dec).
+model OutboxMessage {
+  id          Int       @id @default(autoincrement())
+  target      String // controltower (the only target for now)
+  messageType String    @map("message_type") // print_started | printed | print_breakdown | print_repaired
+  payload     String // the full JSON message, including meta.message_id
+  attempts    Int       @default(0) // how many times we tried to send it
+  lastError   String?   @map("last_error") // why the last try failed; null when it worked
+  createdAt   DateTime  @default(now()) @map("created_at")
+  sentAt      DateTime? @map("sent_at") // null until the control tower has the message
+
+  @@map("outbox_messages")
+}
