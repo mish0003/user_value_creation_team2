@@ -1,9 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { shipmentService } from '../services/index.js';
+import { shipmentService, outboxService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
-import { sendControlTowerEvent } from '../lib/controlTower.js';
 
 export const capacityRouter = Router();
 
@@ -33,7 +32,7 @@ capacityRouter.post('/shortage', asyncHandler(async (req, res) => {
   const body = reportShortageSchema.parse(req.body);
   const reason = body.reason ?? 'Vans available, no drivers';
 
-  const affected = await shipmentService.reportCapacityShortage(
+  const { affected, outboxMessages } = await shipmentService.reportCapacityShortage(
     body.capacity_date,
     reason,
     body.shipment_ids,
@@ -50,15 +49,8 @@ capacityRouter.post('/shortage', asyncHandler(async (req, res) => {
     return;
   }
 
-  const affectedOrderNumbers = [...new Set(affected.map((s) => s.orderNumber))];
-  const affectedShipmentIds = affected.map((s) => s.shipmentId);
-
-  const ctResult = await sendControlTowerEvent('capacity_shortage', {
-    capacity_date: body.capacity_date,
-    reason,
-    affected_order_numbers: affectedOrderNumbers,
-    affected_shipment_ids: affectedShipmentIds,
-  });
+  const deliveries = await outboxService.deliver(outboxMessages);
+  const ctSent = deliveries.find((d) => d.target === 'controltower')?.delivered === true;
 
   res.status(201).json({
     meta: createMeta('capacity_shortage_reported'),
@@ -70,10 +62,10 @@ capacityRouter.post('/shortage', asyncHandler(async (req, res) => {
         order_number: s.orderNumber,
         status: s.status,
       })),
-      control_tower_notified: ctResult.sent,
-      warning: ctResult.sent
+      control_tower_notified: ctSent,
+      warning: ctSent
         ? null
-        : `Shortage recorded, but control tower was not reached: ${ctResult.error}`,
+        : 'Shortage recorded. Control tower is not reachable right now, it will be retried automatically.',
     },
   });
 }));
@@ -82,7 +74,7 @@ capacityRouter.post('/shortage', asyncHandler(async (req, res) => {
 capacityRouter.post('/shortage/end', asyncHandler(async (req, res) => {
   const body = endShortageSchema.parse(req.body);
   const newEta = body.new_eta ? new Date(body.new_eta) : undefined;
-  const affected = await shipmentService.endCapacityShortage(body.capacity_date, newEta);
+  const { affected, outboxMessages } = await shipmentService.endCapacityShortage(body.capacity_date, newEta);
 
   if (affected.length === 0) {
     res.status(404).json({
@@ -95,8 +87,6 @@ capacityRouter.post('/shortage/end', asyncHandler(async (req, res) => {
     return;
   }
 
-  const affectedOrderNumbers = [...new Set(affected.map((s) => s.orderNumber))];
-  const affectedShipmentIds = affected.map((s) => s.shipmentId);
   const updatedShipments = affected.map((s) => ({
     shipment_id: s.shipmentId,
     order_number: s.orderNumber,
@@ -104,26 +94,18 @@ capacityRouter.post('/shortage/end', asyncHandler(async (req, res) => {
     eta: s.eta ? s.eta.toISOString() : null,
   }));
 
-  const ctResult = await sendControlTowerEvent('capacity_shortage_ended', {
-    capacity_date: body.capacity_date,
-    affected_order_numbers: affectedOrderNumbers,
-    affected_shipment_ids: affectedShipmentIds,
-    updated_etas: updatedShipments.map((s) => ({
-      shipment_id: s.shipment_id,
-      order_number: s.order_number,
-      eta: s.eta,
-    })),
-  });
+  const deliveries = await outboxService.deliver(outboxMessages);
+  const ctSent = deliveries.find((d) => d.target === 'controltower')?.delivered === true;
 
   res.json({
     meta: createMeta('capacity_shortage_ended'),
     data: {
       capacity_date: body.capacity_date,
       affected_shipments: updatedShipments,
-      control_tower_notified: ctResult.sent,
-      warning: ctResult.sent
+      control_tower_notified: ctSent,
+      warning: ctSent
         ? null
-        : `Shortage ended, but control tower was not reached: ${ctResult.error}`,
+        : 'Shortage ended. Control tower is not reachable right now, it will be retried automatically.',
     },
   });
 }));

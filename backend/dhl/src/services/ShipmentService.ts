@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { ConflictError } from '../middleware/errorHandling.js';
+import { outboxService, type OutboxRow } from './OutboxService.js';
 import type { FailedDeliveryReason, ShipmentLeg, ShipmentStatus } from '../types/index.js';
+
+function defaultNextAttemptDate(): string {
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  return tomorrow.toISOString().slice(0, 10);
+}
 
 export interface CreateBookingInput {
   orderNumber: string;
@@ -78,60 +84,109 @@ export class ShipmentService {
   }
 
   async updateStatus(shipmentId: string, input: UpdateStatusInput) {
-    const existing = await prisma.shipment.findUnique({ where: { shipmentId } });
-    if (!existing) return null;
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.shipment.findUnique({ where: { shipmentId } });
+      if (!existing) return null;
 
-    if (existing.status === 'delivered') {
-      throw new ConflictError('Delivered shipments cannot change status');
-    }
+      if (existing.status === 'delivered') {
+        throw new ConflictError('Delivered shipments cannot change status');
+      }
 
-    const now = new Date();
-    const eventTime = input.timestamp ?? now;
-    const eventType = input.status === 'failed_delivery' ? 'delivery_failed' : input.status;
+      const now = new Date();
+      const eventTime = input.timestamp ?? now;
+      const logEventType = input.status === 'failed_delivery' ? 'delivery_failed' : input.status;
 
-    return prisma.shipment.update({
-      where: { shipmentId },
-      data: {
-        status: input.status,
-        deliveredAt: input.status === 'delivered' ? eventTime : existing.deliveredAt,
-        eta:
-          input.eta ??
-          (input.status === 'in_transit'
-            ? eventTime
-            : existing.eta ?? new Date(now.getTime() + 24 * 60 * 60 * 1000)),
-        logs: {
-          create: {
-            messageId: randomUUID(),
-            eventType,
-            reason: input.status === 'unknown' ? 'package_lost' : (input.reason ?? null),
-            nextAttemptDate: input.nextAttemptDate ?? null,
-            resolved: input.status !== 'failed_delivery' && input.status !== 'unknown',
-            createdAt: eventTime,
+      const shipment = await tx.shipment.update({
+        where: { shipmentId },
+        data: {
+          status: input.status,
+          deliveredAt: input.status === 'delivered' ? eventTime : existing.deliveredAt,
+          eta:
+            input.eta ??
+            (input.status === 'in_transit'
+              ? eventTime
+              : existing.eta ?? new Date(now.getTime() + 24 * 60 * 60 * 1000)),
+          logs: {
+            create: {
+              messageId: randomUUID(),
+              eventType: logEventType,
+              reason: input.status === 'unknown' ? 'package_lost' : (input.reason ?? null),
+              nextAttemptDate: input.nextAttemptDate ?? null,
+              resolved: input.status !== 'failed_delivery' && input.status !== 'unknown',
+              createdAt: eventTime,
+            },
           },
         },
-      },
+      });
+
+      let ctEventType: string = input.status;
+      const ctEventData: Record<string, unknown> = {
+        order_number: shipment.orderNumber,
+        shipment_id: shipment.shipmentId,
+        leg: shipment.leg,
+      };
+
+      if (input.status === 'in_transit') {
+        ctEventData.eta = (shipment.eta ?? now).toISOString();
+      } else if (input.status === 'delivered') {
+        ctEventData.delivered_at = (shipment.deliveredAt ?? now).toISOString();
+      } else if (input.status === 'failed_delivery') {
+        ctEventType = 'delivery_failed';
+        ctEventData.reason = input.reason;
+        ctEventData.next_attempt_date = input.nextAttemptDate || defaultNextAttemptDate();
+      } else if (input.status === 'unknown') {
+        ctEventType = 'shipment_unknown';
+        ctEventData.reason = 'package_lost';
+      }
+
+      const outboxMessages: OutboxRow[] = [];
+      outboxMessages.push(await outboxService.save('controltower', ctEventType, ctEventData, tx));
+
+      if (shipment.leg === 'warehouse_to_printing' && input.status === 'delivered') {
+        outboxMessages.push(
+          await outboxService.save('printing', 'blanks_ready', { order_number: shipment.orderNumber }, tx),
+        );
+      }
+
+      return { shipment, outboxMessages };
     });
   }
 
   async updateEta(shipmentId: string, eta: Date) {
-    const existing = await prisma.shipment.findUnique({ where: { shipmentId } });
-    if (!existing) return null;
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.shipment.findUnique({ where: { shipmentId } });
+      if (!existing) return null;
 
-    if (existing.status !== 'in_transit') {
-      throw new ConflictError('ETA can only be updated while the shipment is in transit');
-    }
+      if (existing.status !== 'in_transit') {
+        throw new ConflictError('ETA can only be updated while the shipment is in transit');
+      }
 
-    return prisma.shipment.update({
-      where: { shipmentId },
-      data: {
-        eta,
-        logs: {
-          create: {
-            messageId: randomUUID(),
-            eventType: 'eta_updated',
+      const shipment = await tx.shipment.update({
+        where: { shipmentId },
+        data: {
+          eta,
+          logs: {
+            create: {
+              messageId: randomUUID(),
+              eventType: 'eta_updated',
+            },
           },
         },
-      },
+      });
+
+      const ctMessage = await outboxService.save(
+        'controltower',
+        'in_transit',
+        {
+          order_number: shipment.orderNumber,
+          shipment_id: shipment.shipmentId,
+          leg: shipment.leg,
+          eta: (shipment.eta ?? eta).toISOString(),
+        },
+        tx,
+      );
+
+      return { shipment, outboxMessages: [ctMessage] };
     });
   }
 
@@ -175,100 +230,132 @@ export class ShipmentService {
   }
 
   async reportCapacityShortage(capacityDate: string, reason: string, shipmentIds?: string[]) {
-    const activeLogs = await prisma.shipmentLog.findMany({
-      where: {
-        eventType: 'capacity_shortage',
-        resolved: false,
-        OR: [
-          { nextAttemptDate: capacityDate },
-          { nextAttemptDate: null, shipment: { capacityDate } },
-        ],
-      },
-    });
-
-    if (activeLogs.length > 0) {
-      throw new ConflictError(`A capacity shortage is already active for ${capacityDate}`);
-    }
-
-    const affected = await prisma.shipment.findMany({
-      where: shipmentIds
-        ? {
-            shipmentId: { in: shipmentIds },
-            status: { not: 'delivered' },
-          }
-        : {
-            capacityDate,
-            status: { not: 'delivered' },
-          },
-      orderBy: { id: 'asc' },
-    });
-
-    if (affected.length === 0) {
-      return [];
-    }
-
-    for (const shipment of affected) {
-      await prisma.shipmentLog.create({
-        data: {
-          shipmentId: shipment.id,
-          messageId: randomUUID(),
+    return prisma.$transaction(async (tx) => {
+      const activeLogs = await tx.shipmentLog.findMany({
+        where: {
           eventType: 'capacity_shortage',
-          reason,
-          nextAttemptDate: capacityDate,
           resolved: false,
+          OR: [
+            { nextAttemptDate: capacityDate },
+            { nextAttemptDate: null, shipment: { capacityDate } },
+          ],
         },
       });
-    }
 
-    return affected;
+      if (activeLogs.length > 0) {
+        throw new ConflictError(`A capacity shortage is already active for ${capacityDate}`);
+      }
+
+      const affected = await tx.shipment.findMany({
+        where: shipmentIds
+          ? {
+              shipmentId: { in: shipmentIds },
+              status: { not: 'delivered' },
+            }
+          : {
+              capacityDate,
+              status: { not: 'delivered' },
+            },
+        orderBy: { id: 'asc' },
+      });
+
+      if (affected.length === 0) {
+        return { affected: [], outboxMessages: [] as OutboxRow[] };
+      }
+
+      for (const shipment of affected) {
+        await tx.shipmentLog.create({
+          data: {
+            shipmentId: shipment.id,
+            messageId: randomUUID(),
+            eventType: 'capacity_shortage',
+            reason,
+            nextAttemptDate: capacityDate,
+            resolved: false,
+          },
+        });
+      }
+
+      const ctMessage = await outboxService.save(
+        'controltower',
+        'capacity_shortage',
+        {
+          capacity_date: capacityDate,
+          reason,
+          affected_order_numbers: [...new Set(affected.map((s) => s.orderNumber))],
+          affected_shipment_ids: affected.map((s) => s.shipmentId),
+        },
+        tx,
+      );
+
+      return { affected, outboxMessages: [ctMessage] };
+    });
   }
 
   async endCapacityShortage(capacityDate: string, newEta?: Date) {
-    const openLogs = await prisma.shipmentLog.findMany({
-      where: {
-        eventType: 'capacity_shortage',
-        resolved: false,
-        OR: [
-          { nextAttemptDate: capacityDate },
-          { nextAttemptDate: null, shipment: { capacityDate } },
-        ],
-      },
-      include: { shipment: true },
-    });
+    return prisma.$transaction(async (tx) => {
+      const openLogs = await tx.shipmentLog.findMany({
+        where: {
+          eventType: 'capacity_shortage',
+          resolved: false,
+          OR: [
+            { nextAttemptDate: capacityDate },
+            { nextAttemptDate: null, shipment: { capacityDate } },
+          ],
+        },
+        include: { shipment: true },
+      });
 
-    if (openLogs.length === 0) {
-      return [];
-    }
+      if (openLogs.length === 0) {
+        return { affected: [], outboxMessages: [] as OutboxRow[] };
+      }
 
-    await prisma.shipmentLog.updateMany({
-      where: { id: { in: openLogs.map((log) => log.id) } },
-      data: { resolved: true },
-    });
+      await tx.shipmentLog.updateMany({
+        where: { id: { in: openLogs.map((log) => log.id) } },
+        data: { resolved: true },
+      });
 
-    const uniqueShipments = new Map(openLogs.map((log) => [log.shipment.id, log.shipment]));
-    const affected = Array.from(uniqueShipments.values());
-    const updatedShipments = [];
+      const uniqueShipments = new Map(openLogs.map((log) => [log.shipment.id, log.shipment]));
+      const affected = Array.from(uniqueShipments.values());
+      const updatedShipments = [];
 
-    for (const shipment of affected) {
-      const baseTime = shipment.eta ? shipment.eta.getTime() : Date.now();
-      const updatedEta = newEta ?? new Date(baseTime + 24 * 60 * 60 * 1000);
+      for (const shipment of affected) {
+        const baseTime = shipment.eta ? shipment.eta.getTime() : Date.now();
+        const updatedEta = newEta ?? new Date(baseTime + 24 * 60 * 60 * 1000);
 
-      const updated = await prisma.shipment.update({
-        where: { id: shipment.id },
-        data: {
-          eta: updatedEta,
-          logs: {
-            create: {
-              messageId: randomUUID(),
-              eventType: 'capacity_shortage_ended',
-              resolved: true,
+        const updated = await tx.shipment.update({
+          where: { id: shipment.id },
+          data: {
+            eta: updatedEta,
+            logs: {
+              create: {
+                messageId: randomUUID(),
+                eventType: 'capacity_shortage_ended',
+                resolved: true,
+              },
             },
           },
-        },
-      });
-      updatedShipments.push(updated);
-    }
+        });
+        updatedShipments.push(updated);
+      }
 
-    return updatedShipments;
+      const ctMessage = await outboxService.save(
+        'controltower',
+        'capacity_shortage_ended',
+        {
+          capacity_date: capacityDate,
+          affected_order_numbers: [...new Set(updatedShipments.map((s) => s.orderNumber))],
+          affected_shipment_ids: updatedShipments.map((s) => s.shipmentId),
+          updated_etas: updatedShipments.map((s) => ({
+            shipment_id: s.shipmentId,
+            order_number: s.orderNumber,
+            eta: s.eta ? s.eta.toISOString() : null,
+          })),
+        },
+        tx,
+      );
+
+      return { affected: updatedShipments, outboxMessages: [ctMessage] };
+    });
   }
 }
