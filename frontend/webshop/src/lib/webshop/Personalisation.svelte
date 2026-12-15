@@ -6,34 +6,21 @@
 </script>
 
 {#if photoFile || text}
-	<span class="personalisation">
+	<span class="mt-2 inline-flex items-center gap-2.5 rounded-lg bg-surface py-1.5 pr-3 pl-1.5 text-sm">
 		{#if photoFile}
-			<img src={photoSrc(photoFile)} alt="Printed on this product" width="48" height="48" loading="lazy" />
+			<img
+				src={photoSrc(photoFile)}
+				alt="Printed on this product"
+				width="40"
+				height="40"
+				loading="lazy"
+				class="size-10 rounded-md object-cover"
+			/>
 		{/if}
 		{#if text}
-			<span class="text">“{text}”</span>
+			<span class="text-ink italic">“{text}”</span>
+		{:else}
+			<span class="text-ink-soft">Your photo</span>
 		{/if}
 	</span>
 {/if}
-
-<style>
-	.personalisation {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		margin-top: 0.25rem;
-	}
-
-	img {
-		width: 48px;
-		height: 48px;
-		object-fit: cover;
-		border-radius: 4px;
-		border: 1px solid #ddd;
-	}
-
-	.text {
-		font-style: italic;
-		color: #333;
-	}
-</style>

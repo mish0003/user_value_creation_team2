@@ -107,3 +107,32 @@ describe('applyEvent', () => {
     expect(applyEvent(order({ status: 'received_reserved' }), hkDelivered, ORDER)).toBeNull();
   });
 });
+
+// US-CT-23: a changed promised date must reach the web shop, so a failed delivery moves it in the control tower
+describe('applyEvent: a failed delivery moves the promised date', () => {
+  function failedDelivery(nextAttemptDate: string, sentAt = '2026-11-28T10:00:00Z') {
+    const raw = example('delivery_failed', sentAt);
+    raw.data.next_attempt_date = nextAttemptDate;
+    return parseEvent(raw);
+  }
+
+  it('to the next delivery attempt when that is later than the promise', () => {
+    const next = applyEvent(order({ status: 'in_transit' }), failedDelivery('2026-12-08'), ORDER)!;
+    expect(next.promisedDeliveryDate).toBe('2026-12-08');
+  });
+
+  it('not when the next attempt is still before the promise', () => {
+    const next = applyEvent(order({ status: 'in_transit' }), failedDelivery('2026-12-02'), ORDER)!;
+    expect(next.promisedDeliveryDate).toBe('2026-12-04');
+  });
+
+  it('not when the order is already delivered', () => {
+    const next = applyEvent(order({ status: 'delivered', responsiblePartner: null }), failedDelivery('2026-12-08'), ORDER)!;
+    expect(next.promisedDeliveryDate).toBe('2026-12-04');
+  });
+
+  it('and a resent order_created does not move it back', () => {
+    const next = applyEvent(order({ status: 'in_transit', promisedDeliveryDate: '2026-12-08' }), event('order_created'), ORDER)!;
+    expect(next.promisedDeliveryDate).toBe('2026-12-08');
+  });
+});

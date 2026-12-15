@@ -10,6 +10,8 @@ export type Product = {
 	colour: string | null;
 	unit_price_cents: number;
 	available_quantity: number;
+	// Optional product photo. The warehouse does not send one yet; the shop then shows a placeholder.
+	image_url?: string | null;
 };
 
 // The delivery address (the Address object from contracts.md, section 2)

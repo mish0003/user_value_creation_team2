@@ -53,6 +53,11 @@ export interface OrderState {
   responsiblePartner: string | null;
 }
 
+// Dates are YYYY-MM-DD, so the later one is also the larger string
+function laterDate(a: string, b: string): string {
+  return b > a ? b : a;
+}
+
 function statusRank(status: string): number {
   return STATUSES.indexOf(status as Status);
 }
@@ -88,9 +93,16 @@ export function applyEvent(current: OrderState | null, event: ValidEvent, orderN
   const next: OrderState = { ...current };
 
   if (type === 'order_created') {
-    // A resent order_created with a new message_id: refresh the order details, but never reset the status
+    // A resent order_created with a new message_id: refresh the order details, but never reset the status,
+    // and never move a promised date that a failed delivery already pushed back (US-CT-23)
     next.customerType = event.data.customer_type as string;
-    next.promisedDeliveryDate = event.data.promised_delivery_date as string;
+    next.promisedDeliveryDate = laterDate(current.promisedDeliveryDate, event.data.promised_delivery_date as string);
+  }
+
+  // US-CT-23: a failed delivery moves the promised date to the next delivery attempt, when that is later.
+  // The web shop shows the new date on My orders (it asks GET /orders/{order_number}).
+  if (type === 'delivery_failed' && current.status !== 'delivered') {
+    next.promisedDeliveryDate = laterDate(next.promisedDeliveryDate, event.data.next_attempt_date as string);
   }
 
   const newStatus = STATUS_BY_EVENT[type];
