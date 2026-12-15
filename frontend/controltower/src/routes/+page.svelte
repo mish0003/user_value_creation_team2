@@ -1,6 +1,8 @@
 <script lang="ts">
   import { formatTimestamp } from '#lib/controltower/time.ts';
   import { onMount } from 'svelte';
+  // US-CT-25: partner events appear within 5 seconds, without reloading the page
+  import { DASHBOARD_REFRESH_MS } from '#lib/controltower/liveRefresh.ts';
   // US-CT-05: one alert per Hong Kong shipment held in customs
   import { buildCustomsAlerts } from '#lib/controltower/customsHolds.ts';
   import { buildTimingAlerts } from '#lib/controltower/deliveryTiming.ts';
@@ -16,6 +18,8 @@
 
   import { buildOrderAlerts } from '#lib/controltower/orderAlerts.ts';
   import { buildStockAlerts } from '#lib/controltower/stockAlerts.ts';
+  // US-CT-08: alert when a partner misses the next status update of an order
+  import { buildMissedUpdateAlerts } from '#lib/controltower/missedUpdates.ts';
   import OrderSearch from '#lib/controltower/OrderSearch.svelte';
 
   import TaskList from '#lib/controltower/TaskList.svelte';
@@ -29,7 +33,7 @@
   let unavailable = $state(false);
   let refreshing = $state(false);
 
-  let alerts = $derived([...buildOrderAlerts(orders, events, checkedAt), ...buildTimingAlerts(orders, events, checkedAt)]);
+  let alerts = $derived([...buildOrderAlerts(orders, events, checkedAt), ...buildTimingAlerts(orders, events, checkedAt), ...buildMissedUpdateAlerts(orders, checkedAt)]);
   // US-CT-03: low-stock alerts per SKU, from the warehouse's low_stock and goods_received events
   let stockAlerts = $derived(buildStockAlerts(events));
   // US-CT-07: the activity log shows the messages of one partner, or of all partners
@@ -59,7 +63,7 @@
 
   onMount(() => {
     void refresh();
-    const timer = setInterval(() => { void refresh(); }, 3000);
+    const timer = setInterval(() => { void refresh(); }, DASHBOARD_REFRESH_MS);
     return () => clearInterval(timer);
   });
 

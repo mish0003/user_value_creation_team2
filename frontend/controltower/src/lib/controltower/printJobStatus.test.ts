@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   formatPrintTime,
   loadPrintJobStatus,
+  printJobPhotoUrl,
   printJobStatusLabel,
   printJobSummary,
   type PrintJobLine,
@@ -58,5 +59,17 @@ describe('print status of an order (US-PR-12)', () => {
 
   it('shows the last status change in Dutch time', () => {
     expect(formatPrintTime('2026-12-08T13:05:00.000Z')).toBe('8 Dec 2026, 14:05');
+  });
+});
+
+describe('photo per print job (US-PR-10)', () => {
+  it('links to the photo that printing used for the print job', () => {
+    const withPhoto = { ...job(1, 'printed'), photo_file_name: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg' };
+
+    expect(printJobPhotoUrl(withPhoto)).toMatch(/\/printing\/api\/print-jobs\/4\/photo$/);
+  });
+
+  it('has no link when the print job has no photo', () => {
+    expect(printJobPhotoUrl({ ...job(1, 'printed'), photo_file_name: null })).toBeNull();
   });
 });

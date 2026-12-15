@@ -32,64 +32,39 @@
 </script>
 
 <svelte:head>
-	<title>Web shop – log in</title>
+	<title>GIFTS-4-U – log in</title>
 </svelte:head>
 
-<h1>Log in</h1>
+<div class="mx-auto max-w-sm py-6">
+	<div>
+		<h1 class="text-3xl">Log in</h1>
+		<p class="hint mt-2">Log in to add photos and place your order.</p>
 
-{#if reason === 'expired'}
-	<p class="notice" role="status">Your session has ended. Please log in again.</p>
-{:else if reason === 'login'}
-	<p class="notice" role="status">Please log in to continue.</p>
-{/if}
+		{#if reason === 'expired'}
+			<p class="notice-warning mt-6" role="status">Your session has ended. Please log in again.</p>
+		{:else if reason === 'login'}
+			<p class="notice-info mt-6" role="status">Please log in to continue.</p>
+		{/if}
 
-<form onsubmit={submit} novalidate>
-	<label>
-		Email address
-		<input type="email" name="email" autocomplete="email" bind:value={email} required />
-	</label>
-	<label>
-		Password
-		<input type="password" name="password" autocomplete="current-password" bind:value={password} required />
-	</label>
+		<form class="mt-6 grid gap-4" onsubmit={submit} novalidate>
+			<label class="field">
+				Email address
+				<input class="input" type="email" name="email" autocomplete="email" bind:value={email} required />
+			</label>
+			<label class="field">
+				Password
+				<input class="input" type="password" name="password" autocomplete="current-password" bind:value={password} required />
+			</label>
 
-	{#if errorMessage}
-		<p class="error" role="alert">{errorMessage}</p>
-	{/if}
+			{#if errorMessage}
+				<p class="notice-error" role="alert">{errorMessage}</p>
+			{/if}
 
-	<button type="submit" disabled={isSending || !email || !password}>
-		{isSending ? 'Logging in…' : 'Log in'}
-	</button>
-</form>
+			<button type="submit" class="btn-primary mt-2 py-3" disabled={isSending || !email || !password}>
+				{isSending ? 'Logging in…' : 'Log in'}
+			</button>
+		</form>
+	</div>
 
-<p>No account yet? <a href="/register">Register</a></p>
-
-<style>
-	form {
-		display: grid;
-		gap: 0.75rem;
-		max-width: 360px;
-	}
-
-	label {
-		display: grid;
-		gap: 0.25rem;
-	}
-
-	button {
-		justify-self: start;
-		padding: 0.5rem 1rem;
-	}
-
-	.notice {
-		max-width: 360px;
-		padding: 0.5rem 0.75rem;
-		border-radius: 4px;
-		background: #fff4e5;
-	}
-
-	.error {
-		margin: 0;
-		color: #b00020;
-	}
-</style>
+	<p class="mt-6 text-center text-sm text-ink-soft">No account yet? <a href="/register" class="font-semibold">Register</a></p>
+</div>

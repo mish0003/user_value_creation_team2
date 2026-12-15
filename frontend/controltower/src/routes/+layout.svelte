@@ -12,6 +12,7 @@
   <a href="/history" class:ct-current={page.url.pathname === '/history'} aria-current={page.url.pathname === '/history' ? 'page' : undefined}>Completed orders</a>
   <a href="/reorder-settings" class:ct-current={page.url.pathname === '/reorder-settings'} aria-current={page.url.pathname === '/reorder-settings' ? 'page' : undefined}>Reorder settings</a>
   <a href="/management" class:ct-current={page.url.pathname === '/management'} aria-current={page.url.pathname === '/management' ? 'page' : undefined}>Management KPIs</a>
+  <a href="/capacity" class:ct-current={page.url.pathname === '/capacity'} aria-current={page.url.pathname === '/capacity' ? 'page' : undefined}>Capacity planning</a>
 </nav>
 
 <main class="ct-main" id="main-content" tabindex="-1">

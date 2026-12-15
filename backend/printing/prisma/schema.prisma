@@ -22,6 +22,9 @@ model PrintJob {
   size             String? // null for a product without a size; the DHL booking then sends "one size"
   quantity         Int
   photoUrl         String?   @map("photo_url") // null when the customer added no photo
+  // US-PR-10: the photo file that was used for this order line, e.g. 5bbb8629-….jpg (the last part of photo_url).
+  // Stored on its own, so a mixed-up order can be traced back to the exact photo file.
+  photoFileName    String?   @map("photo_file_name")
   text             String? // null when the customer added no text
 
   // Delivery address, needed for the DHL booking

@@ -78,6 +78,7 @@ function toPrintJobSummary(job: {
   status: string;
   shipmentId: string | null;
   expectedRepairAt: Date | null;
+  photoFileName: string | null;
   updatedAt: Date;
 }): PrintJobSummary {
   return {
@@ -89,6 +90,7 @@ function toPrintJobSummary(job: {
     status: job.status,
     shipment_id: job.shipmentId,
     expected_repair_at: job.expectedRepairAt ? job.expectedRepairAt.toISOString() : null,
+    photo_file_name: job.photoFileName,
     updated_at: job.updatedAt.toISOString(),
   };
 }
