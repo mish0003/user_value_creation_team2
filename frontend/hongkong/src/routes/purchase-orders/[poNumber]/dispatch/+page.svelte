@@ -11,6 +11,8 @@
 		type ShipQuantities,
 		type PartialDispatchOutcome
 	} from '#lib/hongkong/partialDispatch.js';
+	import { stockBySku, type SkuStock } from '#lib/hongkong/blanks.js';
+	import { loadProduction } from '#lib/hongkong/production.js';
 
 	// Demo "dispatch fewer units than ordered" (US-HK-11): the supplier enters the units per line and dispatches
 	const poNumber = $derived(page.params.poNumber ?? '');
@@ -20,13 +22,17 @@
 	let quantities = $state<ShipQuantities>({});
 	let outcome = $state<PartialDispatchOutcome | null>(null);
 	let isSending = $state(false);
+	// The (demo) stock per SKU, so the supplier sees how many units can ship now
+	let stock = $state<Map<string, SkuStock>>(new Map());
 
 	const short = $derived(purchaseOrder ? shortLines(purchaseOrder, quantities) : []);
 	const hasError = $derived(purchaseOrder ? purchaseOrder.lines.some((line) => quantityError(line, quantities[line.line_number]) !== null) : true);
 
 	onMount(async () => {
 		try {
-			purchaseOrder = (await loadPurchaseOrders()).find((candidate) => candidate.po_number === poNumber) ?? null;
+			const purchaseOrders = await loadPurchaseOrders();
+			stock = stockBySku(purchaseOrders, loadProduction());
+			purchaseOrder = purchaseOrders.find((candidate) => candidate.po_number === poNumber) ?? null;
 			if (purchaseOrder) quantities = fullQuantities(purchaseOrder);
 			else loadError = `Purchase order ${poNumber} does not exist`;
 		} catch (error) {
@@ -75,16 +81,19 @@
 							<th>Line</th>
 							<th>SKU</th>
 							<th class="number">Ordered</th>
+							<th class="number">Available</th>
 							<th class="number">Ship now</th>
 						</tr>
 					</thead>
 					<tbody>
 						{#each purchaseOrder.lines as line (line.line_number)}
 							{@const error = quantityError(line, quantities[line.line_number])}
+							{@const available = stock.get(line.sku)?.available}
 							<tr>
 								<td>{line.line_number}</td>
 								<td>{line.sku}</td>
 								<td class="number">{line.quantity}</td>
+								<td class="number" class:short={available !== undefined && available < line.quantity}>{available ?? '–'}</td>
 								<td class="number">
 									<input
 										type="number"
@@ -145,6 +154,12 @@
 
 	input {
 		width: 6rem;
+	}
+
+	/* Fewer units available than ordered: lower "Ship now" to this number */
+	.short {
+		color: #7a4500;
+		font-weight: 650;
 	}
 
 	.field-error {
