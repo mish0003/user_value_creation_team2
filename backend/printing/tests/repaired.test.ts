@@ -1,26 +1,28 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Fake database and fake control tower, so the test needs no SQLite and no network (US-PR-08)
-const { findMany, update, sendPrintRepairedEvent } = vi.hoisted(() => ({
+const { findMany, update, savePrintRepairedEvent, deliverNow } = vi.hoisted(() => ({
   findMany: vi.fn(),
   update: vi.fn(),
-  sendPrintRepairedEvent: vi.fn(),
+  savePrintRepairedEvent: vi.fn(),
+  deliverNow: vi.fn(),
 }));
-vi.mock('../src/lib/prisma.js', () => ({
-  prisma: {
-    printJob: { findMany, update },
-    // A batch transaction: the updates are already started, so just wait for all of them
-    $transaction: (updates: Promise<unknown>[]) => Promise.all(updates),
-  },
-}));
+vi.mock('../src/lib/prisma.js', () => {
+  const printJob = { findMany, update };
+  // $transaction runs the callback with the same fake printJob, like a real transaction would
+  return { prisma: { printJob, $transaction: async (callback: (tx: unknown) => unknown) => callback({ printJob }) } };
+});
 vi.mock('../src/services/partnerClients.js', () => ({ bookShipment: vi.fn() }));
-// #288: the events go through the outbox; true = the control tower has the event now
+// #288: the event is saved in the outbox (in the transaction) and sent after the commit
 vi.mock('../src/services/controlTowerEvents.js', () => ({
-  sendPrintRepairedEvent,
-  sendPrintBreakdownEvent: vi.fn(),
-  sendPrintStartedEvent: vi.fn(),
-  sendPrintedEvent: vi.fn(),
+  savePrintRepairedEvent,
+  savePrintBreakdownEvent: vi.fn(),
+  savePrintStartedEvent: vi.fn(),
+  savePrintedEvent: vi.fn(),
 }));
+// true = the control tower has the event now
+vi.mock('../src/services/OutboxService.js', () => ({ outboxService: { deliverNow } }));
+const savedMessage = { id: 1, target: 'controltower', messageType: 'print_repaired', payload: '{}' };
 
 import { PrintJobService } from '../src/services/PrintJobService.js';
 
@@ -37,7 +39,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   // update() returns the job with the new values, like Prisma does
   update.mockImplementation(async ({ where, data }) => ({ ...brokenJobs.find((job) => job.id === where.id), ...data }));
-  sendPrintRepairedEvent.mockResolvedValue(true); // the control tower answers, unless a test says otherwise
+  savePrintRepairedEvent.mockResolvedValue(savedMessage);
+  deliverNow.mockResolvedValue(true); // the control tower answers, unless a test says otherwise
 });
 
 describe('reportRepaired', () => {
@@ -58,8 +61,17 @@ describe('reportRepaired', () => {
 
     const result = await service.reportRepaired([1, 2, 3]);
 
-    expect(sendPrintRepairedEvent).toHaveBeenCalledWith(['ORD-2026-000101', 'ORD-2026-000102'], [1, 2, 3]);
+    expect(savePrintRepairedEvent).toHaveBeenCalledWith(['ORD-2026-000101', 'ORD-2026-000102'], [1, 2, 3], expect.anything());
+    expect(deliverNow).toHaveBeenCalledWith(savedMessage); // sent after the commit (review #289)
     expect(result.controlTowerNotified).toBe(true);
+  });
+
+  it('changes nothing when the event cannot be saved (review #289)', async () => {
+    findMany.mockResolvedValueOnce(brokenJobs).mockResolvedValueOnce([]);
+    savePrintRepairedEvent.mockRejectedValue(new Error('outbox insert failed'));
+
+    await expect(service.reportRepaired([1, 2, 3])).rejects.toThrow('outbox insert failed');
+    expect(deliverNow).not.toHaveBeenCalled(); // the real rollback is tested in outboxTransaction.integration.test.ts
   });
 
   it('does not report an order as repaired while another job of it is still broken', async () => {
@@ -70,7 +82,8 @@ describe('reportRepaired', () => {
 
     expect(result.printJobs[0].status).toBe('ready_to_print');
     expect(result.repairedOrderNumbers).toEqual([]);
-    expect(sendPrintRepairedEvent).not.toHaveBeenCalled();
+    expect(savePrintRepairedEvent).not.toHaveBeenCalled();
+    expect(deliverNow).not.toHaveBeenCalled();
   });
 
   it('answers 404 when a chosen print job does not exist', async () => {
@@ -89,7 +102,7 @@ describe('reportRepaired', () => {
 
   it('keeps the repair and reports a warning when the control tower cannot be reached', async () => {
     findMany.mockResolvedValueOnce([brokenJobs[0]]).mockResolvedValueOnce([]);
-    sendPrintRepairedEvent.mockResolvedValue(false); // the outbox sends it again later
+    deliverNow.mockResolvedValue(false); // the outbox sends it again later
 
     const result = await service.reportRepaired([1]);
 

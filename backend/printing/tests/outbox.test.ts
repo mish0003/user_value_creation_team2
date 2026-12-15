@@ -41,6 +41,51 @@ describe('OutboxService.save', () => {
     expect(message.data).toEqual({ order_number: 'ORD-2026-000102' });
     expect(postEnvelope).not.toHaveBeenCalled();
   });
+
+  it('claims the new message for the caller, so the retry timer does not take it first (review #289)', async () => {
+    db.outboxMessage.create.mockImplementation(async ({ data }) => ({ id: 7, ...data }));
+    const before = Date.now();
+
+    await new OutboxService().save('print_started', { order_number: 'ORD-2026-000102' });
+
+    const saved = db.outboxMessage.create.mock.calls[0][0].data;
+    expect(saved.claimedUntil.getTime()).toBeGreaterThanOrEqual(before + CLAIM_MS);
+  });
+
+  it('saves in the transaction it is given, so the event and the status change are saved together (review #289)', async () => {
+    const transaction = { outboxMessage: { create: vi.fn().mockResolvedValue({ id: 8 }) } };
+
+    await new OutboxService().save('printed', { order_number: 'ORD-2026-000102' }, transaction as never);
+
+    expect(transaction.outboxMessage.create).toHaveBeenCalledOnce();
+    expect(db.outboxMessage.create).not.toHaveBeenCalled(); // not the normal database
+  });
+});
+
+describe('OutboxService.deliverNow', () => {
+  it('sends a message that was just saved, without claiming it again', async () => {
+    postEnvelope.mockResolvedValue(null);
+
+    const delivered = await new OutboxService().deliverNow(printStarted);
+
+    expect(db.outboxMessage.updateMany).not.toHaveBeenCalled(); // save() already claimed it
+    expect(postEnvelope).toHaveBeenCalledWith('http://controltower:3006/api/events', printStarted.payload);
+    expect(delivered).toBe(true);
+  });
+
+  it('gives false when the control tower is down; the message stays for the retry timer', async () => {
+    const logger = vi.spyOn(console, 'error').mockImplementation(() => {});
+    postEnvelope.mockResolvedValue('fetch failed');
+
+    const delivered = await new OutboxService().deliverNow(printStarted);
+
+    expect(db.outboxMessage.update).toHaveBeenCalledWith({
+      where: { id: 1 },
+      data: { attempts: { increment: 1 }, lastError: 'fetch failed', claimedUntil: null }, // free for the timer again
+    });
+    expect(delivered).toBe(false);
+    logger.mockRestore();
+  });
 });
 
 describe('OutboxService.deliver', () => {

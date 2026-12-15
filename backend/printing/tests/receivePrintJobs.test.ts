@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Fake database and fake partners, so the test needs no SQLite and no control tower.
-const { create, count, updateMany, findUnique, update, sendPrintStartedEvent } = vi.hoisted(() => ({
+const { create, count, updateMany, findUnique, update, savePrintStartedEvent, deliverNow } = vi.hoisted(() => ({
   create: vi.fn(),
   count: vi.fn(),
   updateMany: vi.fn(),
   findUnique: vi.fn(),
   update: vi.fn(),
-  sendPrintStartedEvent: vi.fn(),
+  savePrintStartedEvent: vi.fn(),
+  deliverNow: vi.fn(),
 }));
 vi.mock('../src/lib/prisma.js', () => {
   const printJob = { create, count, updateMany, findUnique, update };
@@ -15,13 +16,16 @@ vi.mock('../src/lib/prisma.js', () => {
   return { prisma: { printJob, $transaction: async (callback: (tx: unknown) => unknown) => callback({ printJob }) } };
 });
 vi.mock('../src/services/partnerClients.js', () => ({ bookShipment: vi.fn() }));
-// #288: the events go through the outbox; true = the control tower has the event now
+// #288: the event is saved in the outbox (in the transaction) and sent after the commit
 vi.mock('../src/services/controlTowerEvents.js', () => ({
-  sendPrintStartedEvent,
-  sendPrintedEvent: vi.fn(),
-  sendPrintBreakdownEvent: vi.fn(),
-  sendPrintRepairedEvent: vi.fn(),
+  savePrintStartedEvent,
+  savePrintedEvent: vi.fn(),
+  savePrintBreakdownEvent: vi.fn(),
+  savePrintRepairedEvent: vi.fn(),
 }));
+// true = the control tower has the event now
+vi.mock('../src/services/OutboxService.js', () => ({ outboxService: { deliverNow } }));
+const savedMessage = { id: 1, target: 'controltower', messageType: 'print_started', payload: '{}' };
 
 import { PrintJobService, type NewPrintJob } from '../src/services/PrintJobService.js';
 
@@ -119,13 +123,24 @@ describe('startPrinting', () => {
   it('starts a ready job and tells the control tower', async () => {
     findUnique.mockResolvedValue(readyJob);
     update.mockResolvedValue({ ...readyJob, status: 'started' });
-    sendPrintStartedEvent.mockResolvedValue(true);
+    savePrintStartedEvent.mockResolvedValue(savedMessage);
+    deliverNow.mockResolvedValue(true);
 
     const result = await service.startPrinting(7);
 
     expect(update).toHaveBeenCalledWith({ where: { id: 7 }, data: { status: 'started' } });
-    expect(sendPrintStartedEvent).toHaveBeenCalledOnce();
+    expect(savePrintStartedEvent).toHaveBeenCalledOnce();
+    expect(deliverNow).toHaveBeenCalledWith(savedMessage); // sent after the commit (review #289)
     expect(result.controlTowerNotified).toBe(true);
+  });
+
+  it('does not start the job when the event cannot be saved (review #289)', async () => {
+    findUnique.mockResolvedValue(readyJob);
+    update.mockResolvedValue({ ...readyJob, status: 'started' });
+    savePrintStartedEvent.mockRejectedValue(new Error('outbox insert failed'));
+
+    await expect(service.startPrinting(7)).rejects.toThrow('outbox insert failed');
+    expect(deliverNow).not.toHaveBeenCalled(); // the real rollback is tested in outboxTransaction.integration.test.ts
   });
 
   it('refuses a job whose blanks are not ready yet with 409 INVALID_STATUS', async () => {
@@ -138,7 +153,8 @@ describe('startPrinting', () => {
   it('keeps the job started and reports a warning when the control tower cannot be reached', async () => {
     findUnique.mockResolvedValue(readyJob);
     update.mockResolvedValue({ ...readyJob, status: 'started' });
-    sendPrintStartedEvent.mockResolvedValue(false); // the outbox sends it again later
+    savePrintStartedEvent.mockResolvedValue(savedMessage);
+    deliverNow.mockResolvedValue(false); // the outbox sends it again later
 
     const result = await service.startPrinting(7);
 

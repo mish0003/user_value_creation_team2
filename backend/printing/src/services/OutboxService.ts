@@ -31,17 +31,26 @@ export interface OutboxRow {
 }
 
 // The part of the database that save() needs: the normal client, or a transaction,
-// so the event can be saved in the same step as the status change it is about
-type OutboxDatabase = Pick<typeof prisma, 'outboxMessage'>;
+// so the event is saved in the same step as the status change it is about (review #289)
+export type OutboxDatabase = Pick<typeof prisma, 'outboxMessage'>;
 
 export class OutboxService {
   // Saves one event for the control tower, with its meta (and so its message_id) made once, right now.
   // Every retry later sends exactly this text, so the control tower can see it is the same message.
+  // The new message is claimed at once for the caller, who sends it with deliverNow() right after the commit.
+  // So the retry timer cannot take it first (review #289). If the service stops before that,
+  // the claim runs out and the timer sends the message.
   async save(messageType: string, data: object, database: OutboxDatabase = prisma): Promise<OutboxRow> {
     const payload = JSON.stringify({ meta: createMeta(messageType), data });
     return database.outboxMessage.create({
-      data: { target: 'controltower', messageType, payload },
+      data: { target: 'controltower', messageType, payload, claimedUntil: new Date(Date.now() + CLAIM_MS) },
     });
+  }
+
+  // Sends one message that was just saved (and so is already claimed by the caller).
+  // Returns true when the control tower has it now; false = it stays in the outbox and is sent again later.
+  async deliverNow(message: OutboxRow): Promise<boolean> {
+    return this.send(message);
   }
 
   // Sends messages and records the result. Returns true per message when the control tower has it.
@@ -52,21 +61,25 @@ export class OutboxService {
 
     for (const message of messages) {
       if (!(await this.claim(message.id))) continue;
-
-      const error = await postEnvelope(targetUrl(message.target), message.payload);
-      await prisma.outboxMessage.update({
-        where: { id: message.id },
-        data: error === null
-          ? { attempts: { increment: 1 }, sentAt: new Date(), lastError: null, claimedUntil: null }
-          : { attempts: { increment: 1 }, lastError: error, claimedUntil: null },
-      });
-      if (error !== null) {
-        console.error(`Outbox: ${message.messageType} to ${message.target} not delivered (${error}); will retry`);
-      }
-      delivered.push(error === null);
+      delivered.push(await this.send(message));
     }
 
     return delivered;
+  }
+
+  // Sends one claimed message and records the result: sent, or the error for the next try
+  private async send(message: OutboxRow): Promise<boolean> {
+    const error = await postEnvelope(targetUrl(message.target), message.payload);
+    await prisma.outboxMessage.update({
+      where: { id: message.id },
+      data: error === null
+        ? { attempts: { increment: 1 }, sentAt: new Date(), lastError: null, claimedUntil: null }
+        : { attempts: { increment: 1 }, lastError: error, claimedUntil: null },
+    });
+    if (error !== null) {
+      console.error(`Outbox: ${message.messageType} to ${message.target} not delivered (${error}); will retry`);
+    }
+    return error === null;
   }
 
   // Takes the message for this sender in one SQL statement: only when it is still unsent and nobody else holds it.

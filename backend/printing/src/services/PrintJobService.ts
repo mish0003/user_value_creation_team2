@@ -7,11 +7,12 @@ import { toPhotoFileName } from '../lib/photoFileName.js';
 import { STATUSES_A_BREAKDOWN_CAN_AFFECT } from '../types/index.js';
 import { bookShipment } from './partnerClients.js';
 import {
-  sendPrintBreakdownEvent,
-  sendPrintedEvent,
-  sendPrintRepairedEvent,
-  sendPrintStartedEvent,
+  savePrintBreakdownEvent,
+  savePrintedEvent,
+  savePrintRepairedEvent,
+  savePrintStartedEvent,
 } from './controlTowerEvents.js';
+import { outboxService } from './OutboxService.js';
 import { fetchPhoto, type Photo } from './photoClient.js';
 
 type PrintJobRow = Awaited<ReturnType<typeof prisma.printJob.findUniqueOrThrow>>;
@@ -144,17 +145,21 @@ export class PrintJobService {
     }
 
     // All jobs change together, or none. Each job remembers its status, so the repair can put it back.
-    const brokenJobs = await prisma.$transaction(
-      jobs.map((job) =>
-        prisma.printJob.update({
+    // Review #289: the event is saved in the same transaction, so there is never a breakdown without its event.
+    const { brokenJobs, message } = await prisma.$transaction(async (tx) => {
+      const brokenJobs = [];
+      for (const job of jobs) {
+        brokenJobs.push(await tx.printJob.update({
           where: { id: job.id },
           data: { status: 'machine_breakdown', statusBeforeBreakdown: job.status, expectedRepairAt },
-        }),
-      ),
-    );
+        }));
+      }
+      const message = await savePrintBreakdownEvent(brokenJobs, expectedRepairAt, tx);
+      return { brokenJobs, message };
+    });
 
-    // #288: the event goes through the outbox. If the control tower is down, it is sent again later.
-    const controlTowerNotified = await sendPrintBreakdownEvent(brokenJobs, expectedRepairAt);
+    // #288: send after the commit. If the control tower is down, the outbox sends it again later.
+    const controlTowerNotified = await outboxService.deliverNow(message);
     return { printJobs: brokenJobs, controlTowerNotified };
   }
 
@@ -176,37 +181,44 @@ export class PrintJobService {
       throw new AppError(409, 'INVALID_STATUS', `These print jobs have no machine breakdown: ${list}`);
     }
 
-    // All jobs change together, or none: back to the old status, and the breakdown details are cleared
-    const repairedJobs = await prisma.$transaction(
-      jobs.map((job) =>
-        prisma.printJob.update({
+    // All jobs change together, or none: back to the old status, and the breakdown details are cleared.
+    // Review #289: the event is saved in the same transaction, so there is never a repair without its event.
+    const { repairedJobs, repairedOrderNumbers, message } = await prisma.$transaction(async (tx) => {
+      const repairedJobs = [];
+      for (const job of jobs) {
+        repairedJobs.push(await tx.printJob.update({
           where: { id: job.id },
           data: {
             status: job.statusBeforeBreakdown ?? STATUS_AFTER_REPAIR_IF_UNKNOWN,
             statusBeforeBreakdown: null,
             expectedRepairAt: null,
           },
-        }),
-      ),
-    );
+        }));
+      }
 
-    // An order is only repaired when none of its jobs is still broken.
-    // Otherwise the control tower would remove the alert while another job of the order still waits.
-    const orderNumbers = [...new Set(repairedJobs.map((job) => job.orderNumber))];
-    const stillBroken = await prisma.printJob.findMany({
-      where: { orderNumber: { in: orderNumbers }, status: 'machine_breakdown' },
-      select: { orderNumber: true },
+      // An order is only repaired when none of its jobs is still broken.
+      // Otherwise the control tower would remove the alert while another job of the order still waits.
+      const orderNumbers = [...new Set(repairedJobs.map((job) => job.orderNumber))];
+      const stillBroken = await tx.printJob.findMany({
+        where: { orderNumber: { in: orderNumbers }, status: 'machine_breakdown' },
+        select: { orderNumber: true },
+      });
+      const ordersStillBroken = stillBroken.map((job) => job.orderNumber);
+      const repairedOrderNumbers = orderNumbers.filter((orderNumber) => !ordersStillBroken.includes(orderNumber));
+
+      // Nothing to report when every order still has a broken job
+      const message = repairedOrderNumbers.length === 0
+        ? null
+        : await savePrintRepairedEvent(repairedOrderNumbers, repairedJobs.map((job) => job.id), tx);
+      return { repairedJobs, repairedOrderNumbers, message };
     });
-    const ordersStillBroken = stillBroken.map((job) => job.orderNumber);
-    const repairedOrderNumbers = orderNumbers.filter((orderNumber) => !ordersStillBroken.includes(orderNumber));
 
-    // Nothing to report when every order still has a broken job
-    if (repairedOrderNumbers.length === 0) {
+    if (message === null) {
       return { printJobs: repairedJobs, repairedOrderNumbers, controlTowerNotified: true };
     }
 
-    // #288: the event goes through the outbox. If the control tower is down, it is sent again later.
-    const controlTowerNotified = await sendPrintRepairedEvent(repairedOrderNumbers, repairedJobs.map((job) => job.id));
+    // #288: send after the commit. If the control tower is down, the outbox sends it again later.
+    const controlTowerNotified = await outboxService.deliverNow(message);
     return { printJobs: repairedJobs, repairedOrderNumbers, controlTowerNotified };
   }
 
@@ -226,11 +238,16 @@ export class PrintJobService {
       );
     }
 
-    const startedJob = await prisma.printJob.update({ where: { id: printJobId }, data: { status: 'started' } });
+    // Review #289: the new status and its event are saved together, or not at all
+    const { startedJob, message } = await prisma.$transaction(async (tx) => {
+      const startedJob = await tx.printJob.update({ where: { id: printJobId }, data: { status: 'started' } });
+      const message = await savePrintStartedEvent(startedJob, tx);
+      return { startedJob, message };
+    });
 
-    // print_started only goes to the control tower feed. #288: it goes through the outbox,
-    // so if the tower is down the job is still started and the event is sent again later.
-    const controlTowerNotified = await sendPrintStartedEvent(startedJob);
+    // print_started only goes to the control tower feed. #288: send after the commit;
+    // if the tower is down the job is still started and the outbox sends the event again later.
+    const controlTowerNotified = await outboxService.deliverNow(message);
     return { printJob: startedJob, controlTowerNotified };
   }
 
@@ -328,16 +345,20 @@ export class PrintJobService {
       throw new AppError(502, 'BOOKING_FAILED', `The order is printed, but the DHL booking failed: ${reason}`);
     }
 
-    // Every job of the package gets the same shipment number
-    await prisma.printJob.updateMany({
-      where: { id: { in: jobsToShip.map((jobToShip) => jobToShip.id) } },
-      data: { shipmentId },
+    // Every job of the package gets the same shipment number, and the "printed" event is saved in the same
+    // transaction (review #289). If saving fails, the jobs keep no shipment number, so the operator can click again.
+    const message = await prisma.$transaction(async (tx) => {
+      await tx.printJob.updateMany({
+        where: { id: { in: jobsToShip.map((jobToShip) => jobToShip.id) } },
+        data: { shipmentId },
+      });
+      return savePrintedEvent(jobsToShip, tx);
     });
     const bookedJob = { ...printedJob, shipmentId };
 
     // Step 9: tell the control tower once for the whole order, only after the booking succeeded (BR4)
-    // E3: if the control tower is down, the booking is kept. #288: the event is sent again later by the outbox.
-    const controlTowerNotified = await sendPrintedEvent(jobsToShip);
+    // E3: if the control tower is down, the booking is kept. #288: the outbox sends the event again later.
+    const controlTowerNotified = await outboxService.deliverNow(message);
     return { printJob: bookedJob, jobsStillToPrint: 0, controlTowerNotified };
   }
 }
