@@ -54,7 +54,7 @@
 
 {#if asking}
 	<div
-		class="grid w-full gap-2 rounded-md border border-line-strong bg-white p-2.5 {variant === 'quiet' ? 'text-xs' : 'text-sm'}"
+		class="grid w-full gap-2 rounded border border-line-strong bg-white p-2.5 text-sm"
 		role="group"
 		aria-label={label}
 	>
@@ -63,13 +63,13 @@
 			<button
 				type="button"
 				bind:this={confirmButton}
-				class={variant === 'quiet' ? 'btn-secondary px-2.5 py-1 text-xs' : 'btn-primary'}
+				class={variant === 'quiet' ? 'btn-secondary px-2.5 py-1' : 'btn-primary'}
 				onclick={confirm}
 				{onkeydown}
 			>
 				{confirmLabel}
 			</button>
-			<button type="button" class="btn-secondary {variant === 'quiet' ? 'px-2.5 py-1 text-xs' : ''}" onclick={cancel} {onkeydown}>
+			<button type="button" class="btn-secondary {variant === 'quiet' ? 'px-2.5 py-1' : ''}" onclick={cancel} {onkeydown}>
 				Cancel
 			</button>
 		</div>

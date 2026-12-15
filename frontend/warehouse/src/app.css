@@ -1,34 +1,34 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/ibm-plex-sans';
 
-/* Warehouse design tokens: a calm, dense work tool for warehouse staff.
-   Neutral slate greys and white panels; one teal accent for primary buttons, links and focus rings.
-   Colour is reserved for status: red = error, amber = below reorder point / warning, green = success.
-   Only the warehouse uses these; the other partner frontends keep their own look. */
+/* Warehouse design tokens: a compact work tool for warehouse staff.
+   Bottle green for the top bar and the main buttons, white tables on light grey, and dark red only for
+   shortages and errors. Only the warehouse uses these; the other partner frontends keep their own look. */
 @theme {
-	--font-sans: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
 
-	--color-ink: #0f172a;
-	--color-ink-soft: #475569;
-	--color-line: #e2e8f0;
-	--color-line-strong: #cbd5e1;
-	--color-page: #f1f5f9;
-	--color-surface: #f8fafc;
+	--color-ink: #1b2523;
+	--color-ink-soft: #51605b;
+	--color-line: #cbd2cf;
+	--color-line-strong: #85928d;
+	--color-page: #f2f4f3;
+	--color-surface: #f7f9f8;
 
-	--color-accent: #0f766e;
-	--color-accent-dark: #115e59;
-	--color-accent-soft: #ccfbf1;
+	--color-accent: #1f4d46;
+	--color-accent-dark: #163832;
+	--color-accent-soft: #dfe9e6;
 
-	--color-danger: #b91c1c;
-	--color-danger-soft: #fef2f2;
-	--color-warning: #92400e;
-	--color-warning-soft: #fef3c7;
-	--color-warning-edge: #d97706;
-	--color-success: #166534;
-	--color-success-soft: #dcfce7;
+	--color-danger: #a3341f;
+	--color-danger-soft: #ffffff;
+	--color-warning: #a3341f;
+	--color-warning-soft: #ffffff;
+	--color-warning-edge: #a3341f;
+	--color-success: #1f4d46;
+	--color-success-soft: #ffffff;
 
-	--color-flash: #fef9c3;
+	--color-flash: #dfe9e6;
 
-	--radius-card: 0.5rem;
+	--radius-card: 0.25rem;
 
 	--animate-flash: flash 1.2s ease-out;
 
@@ -53,11 +53,11 @@
 	}
 
 	h1 {
-		@apply text-base font-semibold tracking-tight;
+		@apply text-base font-semibold;
 	}
 
 	h2 {
-		@apply text-lg font-semibold tracking-tight;
+		@apply text-xl font-semibold;
 	}
 
 	h3 {
@@ -76,7 +76,7 @@
 
 /* Shared building blocks */
 @utility btn {
-	@apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-sm font-semibold whitespace-nowrap no-underline transition-colors hover:no-underline disabled:cursor-not-allowed disabled:opacity-50;
+	@apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap no-underline transition-colors hover:no-underline disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 @utility btn-primary {
@@ -89,7 +89,7 @@
 
 /* A quiet button for actions next to data, e.g. Release on one order line */
 @utility btn-quiet {
-	@apply btn px-2.5 py-1 text-xs font-medium text-ink-soft hover:bg-page hover:text-ink;
+	@apply btn border border-line-strong bg-white px-2.5 py-1 text-ink hover:bg-page;
 }
 
 @utility field {
