@@ -1,8 +1,8 @@
 # Printing Service (PRINTZ)
 
-The REST API of the printing partner in the GIFTS-4-U control tower. It stores print jobs in its own SQLite database and gives other services the status of their print jobs.
+The REST API of the printing partner in the GIFTS-4-U control tower. It receives print jobs from the web shop, keeps them in its own SQLite database, books the DHL shipment when an order is printed, and tells the control tower about every step.
 
-Built with Node.js 24, Express, Prisma 7, TypeScript and SQLite. Ports, paths and the JSON format follow `contracts.md`.
+Built with Node.js 24, Express, Prisma 7, TypeScript and SQLite. Ports, paths and the JSON format follow `contracts.md`. The page for the operator is in `frontend/printing`.
 
 ## Quick start
 
@@ -13,7 +13,7 @@ cp .env.example .env
 # Install the packages; this also generates the Prisma client
 npm install
 
-# Create the database with the print_jobs table
+# Create the database with the print_jobs and print_job_statuses tables
 npm run prisma:migrate
 
 # Add 3 demo print jobs
@@ -23,37 +23,75 @@ npm run prisma:seed
 npm run dev
 ```
 
-The API runs on `http://localhost:3004`. Try `http://localhost:3004/api/print-jobs` in the browser.
+The API runs on `http://localhost:3004`. Try `http://localhost:3004/api/print-jobs` in the browser. Through the API gateway the same paths start with `http://localhost:3000/printing/...`.
 
 ## API
 
-All paths start with `/api`. Answers use the `meta` / `data` format from `contracts.md`.
+All paths start with `/api/print-jobs`. Answers use the `meta` / `data` format from `contracts.md`. A POST body is `{ "data": { ... } }`.
 
-| Method | Path | Description |
-| --- | --- | --- |
-| GET | `/api/print-jobs` | All print jobs |
-| GET | `/api/print-jobs?order_number=ORD-2026-000102` | Print jobs of one order (PR-08) |
-| GET | `/health` | Health check |
+| Method | Path | Called by | What it does | Story |
+| --- | --- | --- | --- | --- |
+| GET | `/api/print-jobs` | printing page, other services | All print jobs, the oldest first | PR-08, US-PR-03 |
+| GET | `/api/print-jobs?order_number=ORD-2026-000102` | other services | The print jobs of one order | PR-08 |
+| POST | `/api/print-jobs` | web shop | A new print job for one order line (`create_print_job`) | PR-01 |
+| POST | `/api/print-jobs/blanks-ready` | DHL service (blanks delivered) | All jobs of the order go from `waiting_for_blanks` to `ready_to_print` | WH-09 |
+| POST | `/api/print-jobs/{id}/start` | printing page | "Start printing": `ready_to_print` → `started`, and tells the control tower | US-PR-05 |
+| POST | `/api/print-jobs/{id}/printed` | printing page | "Printed / ready to ship": `started` → `printed`; when the whole order is printed it books DHL once and tells the control tower | T18, US-PR-06, US-PR-09 |
+| POST | `/api/print-jobs/breakdown` | printing page | "Report machine breakdown" for the chosen jobs, with the expected repair time | US-PR-07 |
+| POST | `/api/print-jobs/repaired` | printing page | "Machine repaired": the chosen jobs go back to their old status | US-PR-08 |
+| GET | `/api/print-jobs/{id}` | printing page | One print job with product, size, quantity, text and `has_photo` | US-PR-04 |
+| GET | `/api/print-jobs/{id}/photo` | printing page | The customer photo itself (an image, not JSON), fetched from the web shop | US-PR-04 |
 
-**Example answer of `GET /api/print-jobs?order_number=ORD-2026-000102`:**
+`GET /health` answers `{ "status": "ok", "service": "printing-service", ... }` when the service runs.
+
+**One print job in the list** (`GET /api/print-jobs`):
 
 ```json
 {
-  "meta": {
-    "message_id": "fcc7fde5-7504-4978-be28-bc6a1cbe3b5c",
-    "message_type": "print_job_list",
-    "source": "printing",
-    "sent_at": "2026-11-26T08:08:27.518Z",
-    "version": 1
-  },
-  "data": {
-    "print_jobs": [
-      { "print_job_id": 2, "order_number": "ORD-2026-000102", "line_number": 1, "status": "ready_to_print", "updated_at": "2026-11-26T08:07:45.072Z" },
-      { "print_job_id": 3, "order_number": "ORD-2026-000102", "line_number": 2, "status": "started", "updated_at": "2026-11-26T08:07:45.072Z" }
-    ]
-  }
+  "print_job_id": 73,
+  "print_number": "PRN-000073",
+  "order_number": "ORD-2026-000107",
+  "line_number": 1,
+  "sku": "SKU02LW",
+  "status": "ready_to_print",
+  "status_label": "Ready to print",
+  "shipment_id": null,
+  "expected_repair_at": null,
+  "photo_file_name": "cb97955e-c81d-4e68-a748-1cff269f74ae.jpg",
+  "has_photo": true,
+  "updated_at": "2026-12-11T17:46:00.000Z"
 }
 ```
+
+- `print_number` is printing's own number (`PRN-` + id). `order_number` stays the shared order ID of all services.
+- `status_label` is the readable name from the status table, for the page.
+
+**Body examples:**
+
+```json
+// POST /api/print-jobs/blanks-ready
+{ "data": { "order_number": "ORD-2026-000102" } }
+
+// POST /api/print-jobs/breakdown
+{ "data": { "print_job_ids": [4, 5], "expected_repair_at": "2026-12-11T15:30:00Z" } }
+
+// POST /api/print-jobs/repaired
+{ "data": { "print_job_ids": [4, 5] } }
+```
+
+The page buttons (start, printed, breakdown, repaired) answer with `control_tower_notified` and a `warning`. When the change is saved but the control tower could not be reached, `control_tower_notified` is `false` and `warning` says so; the change is **not** undone.
+
+### Messages printing sends
+
+| To | Path | Message | When |
+| --- | --- | --- | --- |
+| DHL | `POST /bookings` | `create_booking` | The last job of an order is printed (one package per order) |
+| Control tower | `POST /events` | `print_started` | "Start printing" |
+| Control tower | `POST /events` | `printed` | The whole order is printed and booked (once per order), with all its print job ids |
+| Control tower | `POST /events` | `print_breakdown` | "Report machine breakdown" |
+| Control tower | `POST /events` | `print_repaired` | "Machine repaired" |
+
+The addresses come from `DHL_URL` and `CONTROLTOWER_URL` (see below), never from the code.
 
 ### Errors
 
@@ -61,17 +99,39 @@ Errors use `meta` + `error` instead of `data`:
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `VALIDATION_ERROR` | `order_number` does not look like `ORD-2026-000123`; `details` lists the field |
+| 400 | `VALIDATION_ERROR` | A field is missing or wrong, e.g. `order_number` does not look like `ORD-2026-000123`, or the repair time is in the past; `details` lists the field |
+| 404 | `NOT_FOUND` | The print job or order does not exist |
+| 404 | `NO_PHOTO` | The photo was asked for a job without a photo |
+| 409 | `DUPLICATE` | The web shop sends the same order line twice; the web shop treats this as "already delivered" |
+| 409 | `INVALID_STATUS` | The button does not fit the status, e.g. "Start" on a job that is not `ready_to_print` |
+| 502 | `BOOKING_FAILED` | The order is printed, but DHL did not answer; the job stays `printed` and the page shows "Retry DHL booking" |
+| 502 | `PHOTO_NOT_AVAILABLE` | The web shop did not give the photo |
 | 500 | `INTERNAL_ERROR` | Anything unexpected |
 
 ## Database
 
-One table, `print_jobs`, as in the printing ERD (`products/ERD/entity-relationship-diagram-printing.md`):
+Two tables, as in the printing ERD (`products/ERD/entity-relationship-diagram-printing.md`):
 
-- one print job per order line: `UNIQUE (order_number, line_number)`
+**`print_jobs`** – one row per order line:
+
+- `UNIQUE (order_number, line_number)`
+- `print_number` is unique, e.g. `PRN-000073`
 - the delivery address is stored on the print job, because the DHL booking needs it
-- `shipment_id` stores the id from the DHL booking; it is `NULL` until the booking succeeded
-- `status` is one of `waiting_for_blanks`, `ready_to_print`, `started`, `printed`, `machine_breakdown`
+- `photo_url` and `photo_file_name` say which photo was used; `NULL` when the customer sent only text
+- `shipment_id` is the id from the DHL booking; `NULL` until the booking succeeded
+- `expected_repair_at` and `status_before_breakdown` are only filled during a machine breakdown
+
+**`print_job_statuses`** – the allowed statuses, with a readable label and the normal order:
+
+| code | label |
+| --- | --- |
+| `waiting_for_blanks` | Waiting for blanks |
+| `ready_to_print` | Ready to print |
+| `started` | Started |
+| `printed` | Printed / ready to ship |
+| `machine_breakdown` | Machine breakdown |
+
+`print_jobs.status` and `print_jobs.status_before_breakdown` are foreign keys to `print_job_statuses.code`, so only an allowed status can be stored. A new status needs a migration that adds its row.
 
 The Prisma client is generated into `src/generated/prisma` and is not committed. Run `npm run prisma:generate` after changing `prisma/schema.prisma`.
 
@@ -79,23 +139,33 @@ The Prisma client is generated into `src/generated/prisma` and is not committed.
 
 ```text
 src/
-├── server.ts                # Starts the API: middleware, routes, error handler
+├── server.ts                # Starts the API on its port
+├── app.ts                   # Middleware, routes and the error handler
 ├── lib/
 │   ├── prisma.ts            # Shared Prisma client (SQLite)
-│   └── messages.ts          # Builds the "meta" section of every message
+│   ├── messages.ts          # Builds the "meta" section of every message
+│   ├── errors.ts            # AppError: an expected error with a status and a code
+│   ├── orderNumber.ts       # Rule: an order number looks like ORD-2026-000123
+│   ├── printNumber.ts       # id 4 -> PRN-000004
+│   ├── photoFileName.ts     # The photo file name from the photo URL
+│   ├── weights.ts           # Weight per product type for the DHL booking
+│   ├── orderLock.ts         # Work for the same order runs one after the other (one DHL booking per order)
+│   └── partners.ts          # Addresses of DHL and the control tower
 ├── middleware/
 │   ├── errorHandling.ts     # Turns errors into the contract error format
 │   └── requestLogger.ts     # Logs every request
 ├── routes/
-│   └── printJobs.ts         # GET /api/print-jobs
+│   └── printJobs.ts         # All /api/print-jobs endpoints
 ├── services/
-│   ├── PrintJobService.ts   # Reads print jobs from the database
+│   ├── PrintJobService.ts   # The business rules and the database work
+│   ├── partnerClients.ts    # Messages to DHL and the control tower
+│   ├── photoClient.ts       # Gets the customer photo from the web shop
 │   └── index.ts
 └── types/
-    └── index.ts             # Print job statuses and the API shape of a print job
+    └── index.ts             # The API shape of a print job
 
 prisma/
-├── schema.prisma            # The print_jobs table
+├── schema.prisma            # The print_jobs and print_job_statuses tables
 ├── seed.ts                  # 3 demo print jobs
 └── migrations/
 
@@ -110,7 +180,7 @@ npm run dev              # Start with hot reload
 npm run build            # Compile TypeScript to dist/
 npm start                # Run the compiled build
 npm run type-check       # Check the types without building
-npm test                 # Unit tests with Vitest (no running API or database needed)
+npm test                 # Unit tests with Vitest (no running API needed)
 npm run test:api         # Smoke test (the API must be running)
 
 npm run prisma:migrate   # Create or update the database
@@ -121,12 +191,22 @@ npm run prisma:studio    # Look at the database in the browser
 
 ## Unit tests
 
-`npm test` runs the Vitest tests in `tests/`:
+`npm test` runs the Vitest tests in `tests/`. The endpoint tests replace the database with a fake service, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
 
-- `orderNumber.test.ts` – business rule: an order number looks like `ORD-2026-000123`
-- `printJobs.test.ts` – `GET /api/print-jobs`: the `meta` / `data` format, the `order_number` filter and the `400 VALIDATION_ERROR`
-
-The endpoint tests replace the database with a fake service, so they always give the same result. In VS Code, the Vitest extension shows the tests in the Testing panel.
+| File | What it tests |
+| --- | --- |
+| `printJobs.test.ts` | `GET /api/print-jobs`: format, filter, status label and photo fields |
+| `viewPrintJob.test.ts` | `GET /api/print-jobs/{id}` and the photo endpoint |
+| `receiveRoutes.test.ts`, `receivePrintJobs.test.ts` | Receiving print jobs, blanks ready and "Start printing" |
+| `markPrinted.test.ts` | "Printed / ready to ship", one DHL booking per order, retry when DHL fails |
+| `breakdown.test.ts`, `breakdownRoute.test.ts` | Machine breakdown |
+| `repaired.test.ts` | Machine repaired |
+| `photo.test.ts`, `photoFileName.test.ts` | Getting the photo and its file name |
+| `partnerClients.test.ts` | The messages to DHL and the control tower |
+| `orderLock.test.ts` | Work for the same order runs one after the other |
+| `orderNumber.test.ts`, `printNumber.test.ts`, `weights.test.ts` | Small business rules |
+| `statusLabels.test.ts` | The readable status labels |
+| `statusTable.integration.test.ts` | The status table in a real SQLite database |
 
 ## Environment variables
 
@@ -136,6 +216,10 @@ Copy `.env.example` to `.env`. `.env` is not committed.
 DATABASE_URL="file:./data/database.sqlite"
 PORT=3004
 NODE_ENV=development
+
+# Partner services that printing calls
+DHL_URL=http://localhost:3005/api
+CONTROLTOWER_URL=http://localhost:3006/api
 ```
 
 ## Docker
@@ -150,4 +234,4 @@ docker run -p 3004:3004 \
   printing-service
 ```
 
-`entrypoint.sh` runs the migrations on start. With `SEED_DATABASE=true` it also runs the seed, which **replaces all print jobs** with the demo jobs.
+`entrypoint.sh` runs the migrations on start. With `SEED_DATABASE=true` it also runs the seed, which **replaces all print jobs** with the demo jobs. In `docker compose` this is on, so every restart of printing starts with the demo jobs again.

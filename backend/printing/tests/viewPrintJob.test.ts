@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 // US-PR-04: open a print job and view the photo and text.
 // Replace the real service with a fake one, so the test does not need the database or the web shop.
 const { getPrintJob, getPhoto } = vi.hoisted(() => ({ getPrintJob: vi.fn(), getPhoto: vi.fn() }));
-vi.mock('../src/services/index.js', () => ({ printJobService: { getPrintJob, getPhoto } }));
+vi.mock('../src/services/index.js', () => ({ printJobService: { getPrintJob, getPhoto, getStatusLabels: async () => ({ ready_to_print: 'Ready to print', started: 'Started', machine_breakdown: 'Machine breakdown' }) } }));
 
 import { app } from '../src/app.js';
 import { AppError } from '../src/lib/errors.js';

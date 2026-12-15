@@ -252,6 +252,13 @@ export class PrintJobService {
     }
   }
 
+  // The readable name of every status, from the status table, e.g. { ready_to_print: 'Ready to print' }.
+  // The page shows these names, so the words come from one place: the database (#280).
+  async getStatusLabels(): Promise<Record<string, string>> {
+    const statuses = await prisma.printJobStatus.findMany();
+    return Object.fromEntries(statuses.map((status) => [status.code, status.label]));
+  }
+
   // Returns all print jobs, or only the jobs of one order when an order number is given.
   // Oldest first, so the operator knows which job to print next (US-PR-03).
   async getPrintJobs(orderNumber?: string) {

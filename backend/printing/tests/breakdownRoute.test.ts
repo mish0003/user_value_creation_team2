@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 
 // Fake service, so these tests only check the breakdown endpoint: validation and answer (US-PR-07)
 const { reportBreakdown } = vi.hoisted(() => ({ reportBreakdown: vi.fn() }));
-vi.mock('../src/services/index.js', () => ({ printJobService: { reportBreakdown } }));
+vi.mock('../src/services/index.js', () => ({ printJobService: { reportBreakdown, getStatusLabels: async () => ({ ready_to_print: 'Ready to print', started: 'Started', machine_breakdown: 'Machine breakdown' }) } }));
 
 import { app } from '../src/app.js';
 
