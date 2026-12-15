@@ -12,8 +12,6 @@ export type PrintJob = {
 	shipment_id: string | null;
 	expected_repair_at: string | null; // only during a machine breakdown (US-PR-07)
 	has_photo: boolean; // the customer added a photo; otherwise only text (#280)
-	is_reprint: boolean; // a reprint for a return; printing lists these first (US-PR-11)
-	reprint_number: number; // 0 = normal job; 2 = shown as "Reprint #2" (#280)
 	updated_at: string;
 };
 
@@ -194,12 +192,11 @@ export type OrderGroup = {
 	printedCount: number; // shown as "1 / 3 printed"
 	isAllPrinted: boolean; // calm green check, the order is done
 	hasProblem: boolean; // red edge: a job is stopped by a machine breakdown
-	hasReprint: boolean; // amber edge: a reprint for a return
 	shipmentId: string | null; // DHL books one package per order (US-PR-09)
 };
 
 // Groups the print jobs per order. The orders keep the order of the API list,
-// so an order with a reprint stays on top and the rest stays oldest first.
+// so the oldest order stays on top.
 export function groupByOrder(printJobs: PrintJob[]): OrderGroup[] {
 	const groups: OrderGroup[] = [];
 	for (const printJob of printJobs) {
@@ -212,7 +209,6 @@ export function groupByOrder(printJobs: PrintJob[]): OrderGroup[] {
 				printedCount: 0,
 				isAllPrinted: false,
 				hasProblem: false,
-				hasReprint: false,
 				shipmentId: null
 			};
 			groups.push(group);
@@ -221,7 +217,6 @@ export function groupByOrder(printJobs: PrintJob[]): OrderGroup[] {
 		group.totalCount += 1;
 		if (printJob.status === 'printed') group.printedCount += 1;
 		if (printJob.status === 'machine_breakdown') group.hasProblem = true;
-		if (printJob.is_reprint) group.hasReprint = true;
 		if (printJob.shipment_id) group.shipmentId = printJob.shipment_id;
 	}
 	for (const group of groups) {
@@ -231,7 +226,7 @@ export function groupByOrder(printJobs: PrintJob[]): OrderGroup[] {
 }
 
 // #280: the one job the operator should do next, shown in the "Next up" card.
-// The API list already has reprints first and then the oldest job, so we take the first one that fits:
+// The API list already has the oldest job first, so we take the first one that fits:
 // first a job that can be started; if there is none, a job that is being printed and can be finished.
 export function nextUpJob(printJobs: PrintJob[]): PrintJob | null {
 	return (

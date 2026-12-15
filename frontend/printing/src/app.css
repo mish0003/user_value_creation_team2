@@ -21,7 +21,7 @@
 	--danger-text: #9b1c1c;
 	--danger-line: #f5b5b0;
 
-	/* Needs to go first: amber (reprints) */
+	/* Needs attention: amber (the Next up card, warnings, a low-resolution photo) */
 	--attention: #d97706;
 	--attention-bg: #fff3dc;
 	--attention-text: #7c3d00;

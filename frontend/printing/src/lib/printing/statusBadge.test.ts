@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { statusBadge, reprintBadge } from './statusBadge';
+import { statusBadge } from './statusBadge';
 
 // #280: every status is a badge with a label, a tone and an icon; colour only for problems
 describe('statusBadge', () => {
@@ -28,12 +28,5 @@ describe('statusBadge', () => {
 
 	it('still shows an unknown status, calm and with a simple dot', () => {
 		expect(statusBadge('on_hold')).toEqual({ label: 'on hold', tone: 'neutral', icon: 'dot' });
-	});
-});
-
-describe('reprintBadge', () => {
-	it('says Reprint for the first reprint and Reprint #2 from the second one', () => {
-		expect(reprintBadge(1)).toEqual({ label: 'Reprint', tone: 'attention', icon: 'reprint' });
-		expect(reprintBadge(2).label).toBe('Reprint #2');
 	});
 });

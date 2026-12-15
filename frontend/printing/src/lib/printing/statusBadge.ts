@@ -2,9 +2,9 @@
 // Research rule: a status is never shown by colour alone (icon + text), and colour is only used for problems.
 
 // neutral = normal work (calm grey), done = printed (grey with a green check),
-// danger = a problem (red), attention = needs to go first (amber, for reprints)
+// danger = a problem (red), attention = check this first (amber, e.g. a low-resolution photo)
 export type BadgeTone = 'neutral' | 'done' | 'danger' | 'attention';
-export type BadgeIcon = 'waiting' | 'ready' | 'in-progress' | 'check' | 'warning' | 'reprint' | 'dot';
+export type BadgeIcon = 'waiting' | 'ready' | 'in-progress' | 'check' | 'warning' | 'dot';
 
 export interface Badge {
 	label: string;
@@ -26,9 +26,4 @@ const STATUS_LOOK: Record<string, { tone: BadgeTone; icon: BadgeIcon }> = {
 export function statusBadge(status: string, label?: string | null): Badge {
 	const look = STATUS_LOOK[status] ?? { tone: 'neutral', icon: 'dot' };
 	return { label: label || status.replaceAll('_', ' '), ...look };
-}
-
-// The badge for a reprint (US-PR-11): "Reprint" for the first one, "Reprint #2" from the second one on
-export function reprintBadge(reprintNumber: number): Badge {
-	return { label: reprintNumber > 1 ? `Reprint #${reprintNumber}` : 'Reprint', tone: 'attention', icon: 'reprint' };
 }

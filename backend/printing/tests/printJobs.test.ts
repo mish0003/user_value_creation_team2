@@ -21,7 +21,6 @@ const fakePrintJob = {
   expectedRepairAt: null,
   photoUrl: null,
   photoFileName: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg',
-  reprintNumber: 0,
   updatedAt: new Date('2026-11-27T14:05:00Z'),
 };
 
@@ -67,20 +66,9 @@ describe('GET /api/print-jobs', () => {
         expected_repair_at: null,
         photo_file_name: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg', // US-PR-10
         has_photo: false,
-        is_reprint: false,
-        reprint_number: 0,
         updated_at: '2026-11-27T14:05:00.000Z',
       },
     ]);
-  });
-
-  it('marks a reprint for a return with is_reprint (US-PR-11)', async () => {
-    getPrintJobs.mockResolvedValue([{ ...fakePrintJob, id: 30, printNumber: 'PRN-000030', reprintNumber: 1 }]);
-
-    const body = await (await fetch(`${baseUrl}/api/print-jobs`)).json();
-
-    expect(body.data.print_jobs[0].is_reprint).toBe(true);
-    expect(body.data.print_jobs[0].reprint_number).toBe(1); // the page shows Reprint #1, #2, ... (#280)
   });
 
   it('says if the customer added a photo, so the queue can show it small (#280)', async () => {

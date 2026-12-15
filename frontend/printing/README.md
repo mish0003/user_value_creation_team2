@@ -21,7 +21,7 @@ The printing API and the API gateway must run too. The easiest way is `docker co
 
 ## Design
 
-- **Colours and sizes** are CSS variables in `src/app.css`. Normal work is calm grey and white; colour is only used for problems (red for a breakdown, amber for a reprint) and green for done.
+- **Colours and sizes** are CSS variables in `src/app.css`. Normal work is calm grey and white; colour is only used for problems (red for a breakdown, amber for something to check first) and green for done.
 - **A status is always an icon plus a text** (`StatusBadge.svelte`), never only a colour, so it also works for colour-blind people and on a black-and-white print.
 - The top bar (`TopBar.svelte`) shows the live numbers: to print, printing, printed today and problems.
 

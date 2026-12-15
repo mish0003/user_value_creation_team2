@@ -33,7 +33,7 @@
 	} from '#lib/printing/printJobs.js';
 	import TopBar from '#lib/printing/TopBar.svelte';
 	import StatusBadge from '#lib/printing/StatusBadge.svelte';
-	import { statusBadge, reprintBadge } from '#lib/printing/statusBadge.js';
+	import { statusBadge } from '#lib/printing/statusBadge.js';
 
 	let printJobs = $state<PrintJob[]>([]);
 	let isLoading = $state(true);
@@ -245,7 +245,6 @@
 				{#if nextJob}
 					<p class="what">
 						<a class="mono" href="/print-jobs/{nextJob.print_job_id}">{nextJob.print_number}</a>
-						{#if nextJob.is_reprint}<StatusBadge badge={reprintBadge(nextJob.reprint_number)} />{/if}
 						<StatusBadge badge={statusBadge(nextJob.status, nextJob.status_label)} />
 					</p>
 					<p class="detail">
@@ -319,7 +318,6 @@
 			<article
 				class="order"
 				class:is-problem={order.hasProblem}
-				class:is-reprint={order.hasReprint && !order.hasProblem}
 				class:is-done={order.isAllPrinted}
 			>
 				<header>
@@ -361,8 +359,6 @@
 						<span class="muted">Line {printJob.line_number}</span>
 						<span class="mono">{printJob.sku}</span>
 						<span class="status">
-							<!-- US-PR-11: a reprint for a return; the list already puts these on top -->
-							{#if printJob.is_reprint}<StatusBadge badge={reprintBadge(printJob.reprint_number)} />{/if}
 							<!-- #280: icon + readable label from the status table -->
 							<StatusBadge badge={statusBadge(printJob.status, printJob.status_label)} />
 							{#if printJob.status === 'machine_breakdown' && printJob.expected_repair_at}
@@ -550,10 +546,6 @@
 
 	.order.is-problem {
 		border-left-color: var(--danger);
-	}
-
-	.order.is-reprint {
-		border-left-color: var(--attention);
 	}
 
 	.order > header {

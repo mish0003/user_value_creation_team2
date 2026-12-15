@@ -4,7 +4,6 @@ import { printJobService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { isValidOrderNumber } from '../lib/orderNumber.js';
-import { isReprint } from '../lib/reprint.js';
 import type { PrintJobSummary } from '../types/index.js';
 
 export const printJobsRouter = Router();
@@ -49,14 +48,6 @@ const createPrintJobSchema = z.object({
   }),
 });
 
-// US-PR-11: create_reprint_job from the control tower, after the operator chose "reprint" for a return
-const createReprintSchema = z.object({
-  data: z.object({
-    order_number: orderNumberSchema,
-    line_number: z.number().int().positive(),
-  }),
-});
-
 // blanks_ready from the warehouse (contracts.md 5.2)
 const blanksReadySchema = z.object({
   data: z.object({ order_number: orderNumberSchema }),
@@ -90,7 +81,6 @@ function toPrintJobSummary(statusLabels: Record<string, string>, job: {
   expectedRepairAt: Date | null;
   photoUrl: string | null;
   photoFileName: string | null;
-  reprintNumber: number;
   updatedAt: Date;
 }): PrintJobSummary {
   return {
@@ -105,8 +95,6 @@ function toPrintJobSummary(statusLabels: Record<string, string>, job: {
     expected_repair_at: job.expectedRepairAt ? job.expectedRepairAt.toISOString() : null,
     photo_file_name: job.photoFileName,
     has_photo: job.photoUrl !== null, // #280: the queue only loads a small photo when there is one
-    is_reprint: isReprint(job),
-    reprint_number: job.reprintNumber, // 0 = normal job, 2 = the second reprint (#280: "Reprint #2")
     updated_at: job.updatedAt.toISOString(),
   };
 }
@@ -149,23 +137,6 @@ printJobsRouter.post('/', asyncHandler(async (req, res) => {
   res.status(201).json({
     meta: createMeta('print_job_created'),
     data: { print_job_id: printJob.id, status: printJob.status },
-  });
-}));
-
-// POST /api/print-jobs/reprint – a reprint for a return, sent by the control tower (US-PR-11)
-printJobsRouter.post('/reprint', asyncHandler(async (req, res) => {
-  const { data } = createReprintSchema.parse(req.body);
-
-  const reprint = await printJobService.createReprint(data.order_number, data.line_number);
-
-  res.status(201).json({
-    meta: createMeta('reprint_job_created'),
-    data: {
-      print_job_id: reprint.id,
-      print_number: reprint.printNumber,
-      reprint_number: reprint.reprintNumber,
-      status: reprint.status,
-    },
   });
 }));
 

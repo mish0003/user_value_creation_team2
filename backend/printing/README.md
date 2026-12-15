@@ -31,7 +31,7 @@ All paths start with `/api/print-jobs`. Answers use the `meta` / `data` format f
 
 | Method | Path | Called by | What it does | Story |
 | --- | --- | --- | --- | --- |
-| GET | `/api/print-jobs` | printing page, other services | All print jobs: reprints first, then the oldest first | PR-08, US-PR-03 |
+| GET | `/api/print-jobs` | printing page, other services | All print jobs, the oldest first | PR-08, US-PR-03 |
 | GET | `/api/print-jobs?order_number=ORD-2026-000102` | other services | The print jobs of one order | PR-08 |
 | POST | `/api/print-jobs` | web shop | A new print job for one order line (`create_print_job`) | PR-01 |
 | POST | `/api/print-jobs/blanks-ready` | DHL service (blanks delivered) | All jobs of the order go from `waiting_for_blanks` to `ready_to_print` | WH-09 |
@@ -39,7 +39,6 @@ All paths start with `/api/print-jobs`. Answers use the `meta` / `data` format f
 | POST | `/api/print-jobs/{id}/printed` | printing page | "Printed / ready to ship": `started` → `printed`; when the whole order is printed it books DHL once and tells the control tower | T18, US-PR-06, US-PR-09 |
 | POST | `/api/print-jobs/breakdown` | printing page | "Report machine breakdown" for the chosen jobs, with the expected repair time | US-PR-07 |
 | POST | `/api/print-jobs/repaired` | printing page | "Machine repaired": the chosen jobs go back to their old status | US-PR-08 |
-| POST | `/api/print-jobs/reprint` | control tower | A reprint for a returned product: a copy of the printed job with the next reprint number | US-PR-11 |
 | GET | `/api/print-jobs/{id}` | printing page | One print job with product, size, quantity, text and `has_photo` | US-PR-04 |
 | GET | `/api/print-jobs/{id}/photo` | printing page | The customer photo itself (an image, not JSON), fetched from the web shop | US-PR-04 |
 
@@ -60,15 +59,12 @@ All paths start with `/api/print-jobs`. Answers use the `meta` / `data` format f
   "expected_repair_at": null,
   "photo_file_name": "cb97955e-c81d-4e68-a748-1cff269f74ae.jpg",
   "has_photo": true,
-  "is_reprint": true,
-  "reprint_number": 1,
   "updated_at": "2026-12-11T17:46:00.000Z"
 }
 ```
 
 - `print_number` is printing's own number (`PRN-` + id). `order_number` stays the shared order ID of all services.
 - `status_label` is the readable name from the status table, for the page.
-- `reprint_number` is `0` for a normal job, `1`, `2`, ... for reprints.
 
 **Body examples:**
 
@@ -81,9 +77,6 @@ All paths start with `/api/print-jobs`. Answers use the `meta` / `data` format f
 
 // POST /api/print-jobs/repaired
 { "data": { "print_job_ids": [4, 5] } }
-
-// POST /api/print-jobs/reprint
-{ "data": { "order_number": "ORD-2026-000107", "line_number": 1 } }
 ```
 
 The page buttons (start, printed, breakdown, repaired) answer with `control_tower_notified` and a `warning`. When the change is saved but the control tower could not be reached, `control_tower_notified` is `false` and `warning` says so; the change is **not** undone.
@@ -110,7 +103,7 @@ Errors use `meta` + `error` instead of `data`:
 | 404 | `NOT_FOUND` | The print job or order does not exist |
 | 404 | `NO_PHOTO` | The photo was asked for a job without a photo |
 | 409 | `DUPLICATE` | The web shop sends the same order line twice; the web shop treats this as "already delivered" |
-| 409 | `INVALID_STATUS` | The button does not fit the status, e.g. "Start" on a job that is not `ready_to_print`, or a reprint of a job that is not printed |
+| 409 | `INVALID_STATUS` | The button does not fit the status, e.g. "Start" on a job that is not `ready_to_print` |
 | 502 | `BOOKING_FAILED` | The order is printed, but DHL did not answer; the job stays `printed` and the page shows "Retry DHL booking" |
 | 502 | `PHOTO_NOT_AVAILABLE` | The web shop did not give the photo |
 | 500 | `INTERNAL_ERROR` | Anything unexpected |
@@ -119,9 +112,9 @@ Errors use `meta` + `error` instead of `data`:
 
 Two tables, as in the printing ERD (`products/ERD/entity-relationship-diagram-printing.md`):
 
-**`print_jobs`** – one row per order line, plus one per reprint of that line:
+**`print_jobs`** – one row per order line:
 
-- `UNIQUE (order_number, line_number, reprint_number)`
+- `UNIQUE (order_number, line_number)`
 - `print_number` is unique, e.g. `PRN-000073`
 - the delivery address is stored on the print job, because the DHL booking needs it
 - `photo_url` and `photo_file_name` say which photo was used; `NULL` when the customer sent only text
@@ -155,7 +148,6 @@ src/
 │   ├── orderNumber.ts       # Rule: an order number looks like ORD-2026-000123
 │   ├── printNumber.ts       # id 4 -> PRN-000004
 │   ├── photoFileName.ts     # The photo file name from the photo URL
-│   ├── reprint.ts           # Is a job a reprint?
 │   ├── weights.ts           # Weight per product type for the DHL booking
 │   ├── orderLock.ts         # Work for the same order runs one after the other (one DHL booking per order)
 │   └── partners.ts          # Addresses of DHL and the control tower
@@ -203,13 +195,12 @@ npm run prisma:studio    # Look at the database in the browser
 
 | File | What it tests |
 | --- | --- |
-| `printJobs.test.ts` | `GET /api/print-jobs`: format, filter, status label, reprint and photo fields |
+| `printJobs.test.ts` | `GET /api/print-jobs`: format, filter, status label and photo fields |
 | `viewPrintJob.test.ts` | `GET /api/print-jobs/{id}` and the photo endpoint |
-| `receiveRoutes.test.ts`, `receivePrintJobs.test.ts` | Receiving print jobs, blanks ready, reprints and "Start printing" |
+| `receiveRoutes.test.ts`, `receivePrintJobs.test.ts` | Receiving print jobs, blanks ready and "Start printing" |
 | `markPrinted.test.ts` | "Printed / ready to ship", one DHL booking per order, retry when DHL fails |
 | `breakdown.test.ts`, `breakdownRoute.test.ts` | Machine breakdown |
 | `repaired.test.ts` | Machine repaired |
-| `reprint.test.ts` | Reprints for a return |
 | `photo.test.ts`, `photoFileName.test.ts` | Getting the photo and its file name |
 | `partnerClients.test.ts` | The messages to DHL and the control tower |
 | `orderLock.test.ts` | Work for the same order runs one after the other |

@@ -22,9 +22,6 @@
 		{:else if badge.icon === 'warning'}
 			<!-- warning triangle -->
 			<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" />
-		{:else if badge.icon === 'reprint'}
-			<!-- circular arrow -->
-			<path d="M21 12a9 9 0 1 1-3-6.7L21 8" /><path d="M21 3v5h-5" />
 		{:else}
 			<circle cx="12" cy="12" r="4" class="filled" />
 		{/if}

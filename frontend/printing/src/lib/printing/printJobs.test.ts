@@ -40,8 +40,6 @@ function printJob(changes: Partial<PrintJob>): PrintJob {
 		shipment_id: null,
 		expected_repair_at: null,
 		has_photo: false,
-		is_reprint: false,
-		reprint_number: 0,
 		updated_at: '2026-12-03T08:00:00.000Z',
 		...changes
 	};
@@ -182,16 +180,6 @@ describe('buttons never get stuck', () => {
 	});
 });
 
-describe('a reprint for a return (US-PR-11)', () => {
-	it('can be marked printed on its own: the original of the order is already shipped', () => {
-		const original = printJob({ print_job_id: 4, status: 'printed', shipment_id: 'SHP-000312' });
-		const reprint = printJob({ print_job_id: 30, print_number: 'PRN-000030', status: 'started', is_reprint: true });
-
-		expect(canMarkPrinted(reprint, [reprint, original])).toBe(true);
-		expect(canMarkPrinted(original, [reprint, original])).toBe(false);
-	});
-});
-
 describe('the live numbers in the top bar (#280)', () => {
 	it('counts what is left, what is running, what was printed today and the problems', () => {
 		const now = new Date('2026-12-11T14:00:00');
@@ -257,18 +245,16 @@ describe('one card per order in the queue (#280)', () => {
 		expect(group.shipmentId).toBe('SHP-1');
 	});
 
-	it('flags an order with a breakdown or a reprint', () => {
+	it('flags an order with a machine breakdown', () => {
 		const jobs = [
 			printJob({ order_number: 'ORD-A', status: 'machine_breakdown' }),
-			printJob({ order_number: 'ORD-B', is_reprint: true, reprint_number: 1 })
+			printJob({ order_number: 'ORD-B', status: 'started' })
 		];
 
-		const [broken, reprint] = groupByOrder(jobs);
+		const [broken, working] = groupByOrder(jobs);
 
 		expect(broken.hasProblem).toBe(true);
-		expect(broken.hasReprint).toBe(false);
-		expect(reprint.hasReprint).toBe(true);
-		expect(reprint.hasProblem).toBe(false);
+		expect(working.hasProblem).toBe(false);
 	});
 });
 
@@ -322,10 +308,10 @@ describe('the tabs above the queue (#280)', () => {
 });
 
 describe('the Next up card (#280)', () => {
-	it('picks the first job that can be started, so a reprint on top goes first', () => {
+	it('picks the first job that can be started, so the oldest job goes first', () => {
 		const jobs = [
 			printJob({ print_job_id: 1, status: 'started' }),
-			printJob({ print_job_id: 2, status: 'ready_to_print', is_reprint: true, reprint_number: 1 }),
+			printJob({ print_job_id: 2, status: 'ready_to_print' }),
 			printJob({ print_job_id: 3, status: 'ready_to_print' })
 		];
 

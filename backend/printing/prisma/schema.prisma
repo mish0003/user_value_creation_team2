@@ -43,13 +43,11 @@ model PrintJob {
   statusBeforeBreakdown     String?         @map("status_before_breakdown")
   statusBeforeBreakdownInfo PrintJobStatus? @relation("StatusBeforeBreakdown", fields: [statusBeforeBreakdown], references: [code])
   shipmentId       String?   @map("shipment_id") // from the DHL booking (e.g. SHP-000312); null until the booking succeeded
-  // US-PR-11: 0 = the normal print job, 1 = the first reprint for a return, 2 = the second, and so on
-  reprintNumber    Int       @default(0) @map("reprint_number")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  // One print job per order line, plus one per reprint of that line (US-PR-11)
-  @@unique([orderNumber, lineNumber, reprintNumber])
+  // One print job per order line
+  @@unique([orderNumber, lineNumber])
   @@map("print_jobs")
 }
 

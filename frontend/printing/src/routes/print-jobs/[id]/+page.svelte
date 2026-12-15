@@ -23,7 +23,7 @@
 	} from '#lib/printing/printJobs.js';
 	import TopBar from '#lib/printing/TopBar.svelte';
 	import StatusBadge from '#lib/printing/StatusBadge.svelte';
-	import { statusBadge, reprintBadge } from '#lib/printing/statusBadge.js';
+	import { statusBadge } from '#lib/printing/statusBadge.js';
 
 	const printJobId = Number(page.params.id);
 
@@ -101,7 +101,6 @@
 	{:else}
 		<header class="title">
 			<h1 class="mono">{printJob.print_number}</h1>
-			{#if printJob.is_reprint}<StatusBadge badge={reprintBadge(printJob.reprint_number)} />{/if}
 			<StatusBadge badge={statusBadge(printJob.status, printJob.status_label)} />
 		</header>
 
