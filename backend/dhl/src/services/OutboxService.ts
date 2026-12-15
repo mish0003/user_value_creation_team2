@@ -58,7 +58,7 @@ export async function postEnvelope(url: string, payload: string): Promise<string
 }
 
 export class OutboxService {
-  // Saves an event with its meta.message_id generated once so retries keep the same id.
+  // Saves an event with its meta.message_id generated once and claims it for immediate delivery.
   async save(
     target: OutboxTarget,
     messageType: string,
@@ -67,8 +67,22 @@ export class OutboxService {
   ): Promise<OutboxRow> {
     const payload = JSON.stringify({ meta: createMeta(messageType), data });
     return db.outboxMessage.create({
-      data: { target, messageType, payload },
+      data: {
+        target,
+        messageType,
+        payload,
+        claimedUntil: new Date(Date.now() + CLAIM_MS),
+      },
     });
+  }
+
+  // Sends messages that were just saved and already claimed by this caller.
+  async deliverNow(messages: OutboxRow[]): Promise<DeliveryResult[]> {
+    const results: DeliveryResult[] = [];
+    for (const message of messages) {
+      results.push(await this.send(message));
+    }
+    return results;
   }
 
   async deliver(messages: OutboxRow[]): Promise<DeliveryResult[]> {
@@ -76,29 +90,32 @@ export class OutboxService {
 
     for (const message of messages) {
       if (!(await this.claim(message.id))) continue;
-
-      const error = await postEnvelope(targetUrl(message.target), message.payload);
-      await prisma.outboxMessage.update({
-        where: { id: message.id },
-        data:
-          error === null
-            ? { attempts: { increment: 1 }, sentAt: new Date(), lastError: null, claimedUntil: null }
-            : { attempts: { increment: 1 }, lastError: error, claimedUntil: null },
-      });
-
-      if (error !== null) {
-        console.error(`Outbox: ${message.messageType} to ${message.target} failed (${error}), will retry`);
-      }
-
-      results.push({
-        target: message.target,
-        message_type: message.messageType,
-        delivered: error === null,
-        error,
-      });
+      results.push(await this.send(message));
     }
 
     return results;
+  }
+
+  private async send(message: OutboxRow): Promise<DeliveryResult> {
+    const error = await postEnvelope(targetUrl(message.target), message.payload);
+    await prisma.outboxMessage.update({
+      where: { id: message.id },
+      data:
+        error === null
+          ? { attempts: { increment: 1 }, sentAt: new Date(), lastError: null, claimedUntil: null }
+          : { attempts: { increment: 1 }, lastError: error, claimedUntil: null },
+    });
+
+    if (error !== null) {
+      console.error(`Outbox: ${message.messageType} to ${message.target} failed (${error}), will retry`);
+    }
+
+    return {
+      target: message.target,
+      message_type: message.messageType,
+      delivered: error === null,
+      error,
+    };
   }
 
   // Claims the row atomically so the retry timer and a route call cannot send it at the same time.

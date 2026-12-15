@@ -102,7 +102,8 @@ describe('postEnvelope', () => {
 });
 
 describe('OutboxService.save', () => {
-  it('saves the full JSON envelope with meta.message_id generated once', async () => {
+  it('saves the full JSON envelope with meta.message_id generated once and claims it for immediate delivery', async () => {
+    const before = Date.now();
     db.outboxMessage.create.mockImplementation(async ({ data }) => ({ id: 5, ...data }));
 
     const row = await new OutboxService().save('controltower', 'picked_up', {
@@ -113,6 +114,9 @@ describe('OutboxService.save', () => {
     const parsed = JSON.parse(row.payload);
     expect(row.target).toBe('controltower');
     expect(row.messageType).toBe('picked_up');
+    expect(db.outboxMessage.create.mock.calls[0][0].data.claimedUntil.getTime()).toBeGreaterThanOrEqual(
+      before + CLAIM_MS,
+    );
     expect(parsed.meta).toMatchObject({
       message_type: 'picked_up',
       source: 'dhl',
@@ -122,6 +126,28 @@ describe('OutboxService.save', () => {
     expect(parsed.data).toEqual({
       order_number: 'ORD-2026-000123',
       shipment_id: 'SHP-000312',
+    });
+  });
+});
+
+describe('OutboxService.deliverNow', () => {
+  it('sends already-claimed messages directly without re-claiming', async () => {
+    fakeFetch(202, {});
+
+    const results = await new OutboxService().deliverNow([ctMsg]);
+
+    expect(results).toEqual([
+      { target: 'controltower', message_type: 'picked_up', delivered: true, error: null },
+    ]);
+    expect(db.outboxMessage.updateMany).not.toHaveBeenCalled();
+    expect(db.outboxMessage.update).toHaveBeenCalledWith({
+      where: { id: 1 },
+      data: {
+        attempts: { increment: 1 },
+        sentAt: expect.any(Date),
+        lastError: null,
+        claimedUntil: null,
+      },
     });
   });
 });

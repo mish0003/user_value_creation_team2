@@ -12,7 +12,7 @@ const { getShipments, getShipmentById, updateStatus, updateEta, deliver } = vi.h
 
 vi.mock('../src/services/index.js', () => ({
   shipmentService: { getShipments, getShipmentById, updateStatus, updateEta },
-  outboxService: { deliver },
+  outboxService: { deliverNow: deliver },
 }));
 
 import { app } from '../src/app.js';

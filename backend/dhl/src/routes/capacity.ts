@@ -49,7 +49,7 @@ capacityRouter.post('/shortage', asyncHandler(async (req, res) => {
     return;
   }
 
-  const deliveries = await outboxService.deliver(outboxMessages);
+  const deliveries = await outboxService.deliverNow(outboxMessages);
   const ctSent = deliveries.find((d) => d.target === 'controltower')?.delivered === true;
 
   res.status(201).json({
@@ -94,7 +94,7 @@ capacityRouter.post('/shortage/end', asyncHandler(async (req, res) => {
     eta: s.eta ? s.eta.toISOString() : null,
   }));
 
-  const deliveries = await outboxService.deliver(outboxMessages);
+  const deliveries = await outboxService.deliverNow(outboxMessages);
   const ctSent = deliveries.find((d) => d.target === 'controltower')?.delivered === true;
 
   res.json({

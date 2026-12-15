@@ -148,7 +148,7 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
   }
 
   const { shipment, outboxMessages } = result;
-  const deliveries = await outboxService.deliver(outboxMessages);
+  const deliveries = await outboxService.deliverNow(outboxMessages);
 
   const ctDelivery = deliveries.find((d) => d.target === 'controltower');
   const ctSent = ctDelivery?.delivered === true;
@@ -190,7 +190,7 @@ shipmentsRouter.patch('/:shipmentId/eta', asyncHandler(async (req, res) => {
   }
 
   const { shipment, outboxMessages } = result;
-  const deliveries = await outboxService.deliver(outboxMessages);
+  const deliveries = await outboxService.deliverNow(outboxMessages);
   const ctSent = deliveries.find((d) => d.target === 'controltower')?.delivered === true;
 
   res.json({

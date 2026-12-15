@@ -11,7 +11,7 @@ const { getActiveShortages, reportCapacityShortage, endCapacityShortage, deliver
 
 vi.mock('../src/services/index.js', () => ({
   shipmentService: { getActiveShortages, reportCapacityShortage, endCapacityShortage },
-  outboxService: { deliver },
+  outboxService: { deliverNow: deliver },
 }));
 
 import { app } from '../src/app.js';
