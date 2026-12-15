@@ -1,16 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { findUnique, update, findMany, findManyLogs, createLog, updateManyLogs } = vi.hoisted(() => ({
-  findUnique: vi.fn(),
-  update: vi.fn(),
-  findMany: vi.fn(),
-  findManyLogs: vi.fn(),
-  createLog: vi.fn(),
-  updateManyLogs: vi.fn(),
-}));
-
-vi.mock('../src/lib/prisma.js', () => ({
-  prisma: {
+const { findUnique, update, findMany, findManyLogs, createLog, updateManyLogs, createOutbox, txMock } = vi.hoisted(() => {
+  const findUnique = vi.fn();
+  const update = vi.fn();
+  const findMany = vi.fn();
+  const findManyLogs = vi.fn();
+  const createLog = vi.fn();
+  const updateManyLogs = vi.fn();
+  const createOutbox = vi.fn();
+  const txMock = {
     shipment: {
       findUnique,
       update,
@@ -21,6 +19,17 @@ vi.mock('../src/lib/prisma.js', () => ({
       create: createLog,
       updateMany: updateManyLogs,
     },
+    outboxMessage: {
+      create: createOutbox,
+    },
+  };
+  return { findUnique, update, findMany, findManyLogs, createLog, updateManyLogs, createOutbox, txMock };
+});
+
+vi.mock('../src/lib/prisma.js', () => ({
+  prisma: {
+    ...txMock,
+    $transaction: async <T>(cb: (tx: typeof txMock) => Promise<T>) => cb(txMock),
   },
 }));
 
@@ -36,6 +45,8 @@ beforeEach(() => {
   findManyLogs.mockReset();
   createLog.mockReset();
   updateManyLogs.mockReset();
+  createOutbox.mockReset();
+  createOutbox.mockImplementation(async ({ data }) => ({ id: 1, ...data }));
 });
 
 describe('ShipmentService.updateEta', () => {
@@ -108,7 +119,7 @@ describe('ShipmentService.reportCapacityShortage', () => {
       { id: 1, shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked' },
     ]);
 
-    const affected = await service.reportCapacityShortage(
+    const { affected, outboxMessages } = await service.reportCapacityShortage(
       '2026-12-06',
       'Vans available, no drivers',
       ['SHP-000301'],
@@ -123,6 +134,8 @@ describe('ShipmentService.reportCapacityShortage', () => {
     });
     expect(affected).toHaveLength(1);
     expect(createLog).toHaveBeenCalledTimes(1);
+    expect(outboxMessages).toHaveLength(1);
+    expect(outboxMessages[0].messageType).toBe('capacity_shortage');
   });
 });
 
@@ -151,7 +164,7 @@ describe('ShipmentService.endCapacityShortage', () => {
       eta: newEta,
     });
 
-    const updated = await service.endCapacityShortage('2026-12-06', newEta);
+    const { affected: updated, outboxMessages } = await service.endCapacityShortage('2026-12-06', newEta);
 
     expect(updateManyLogs).toHaveBeenCalledWith({
       where: { id: { in: [21] } },
@@ -164,5 +177,7 @@ describe('ShipmentService.endCapacityShortage', () => {
       }),
     );
     expect(updated[0].eta).toEqual(newEta);
+    expect(outboxMessages).toHaveLength(1);
+    expect(outboxMessages[0].messageType).toBe('capacity_shortage_ended');
   });
 });

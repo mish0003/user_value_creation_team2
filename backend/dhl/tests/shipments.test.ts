@@ -2,27 +2,17 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-const { getShipments, getShipmentById, updateStatus, updateEta } = vi.hoisted(() => ({
+const { getShipments, getShipmentById, updateStatus, updateEta, deliver } = vi.hoisted(() => ({
   getShipments: vi.fn(),
   getShipmentById: vi.fn(),
   updateStatus: vi.fn(),
   updateEta: vi.fn(),
-}));
-const { sendControlTowerEvent } = vi.hoisted(() => ({
-  sendControlTowerEvent: vi.fn(),
-}));
-const { notifyPrintingBlanksReady } = vi.hoisted(() => ({
-  notifyPrintingBlanksReady: vi.fn(),
+  deliver: vi.fn(),
 }));
 
 vi.mock('../src/services/index.js', () => ({
   shipmentService: { getShipments, getShipmentById, updateStatus, updateEta },
-}));
-vi.mock('../src/lib/controlTower.js', () => ({
-  sendControlTowerEvent,
-}));
-vi.mock('../src/lib/printing.js', () => ({
-  notifyPrintingBlanksReady,
+  outboxService: { deliver },
 }));
 
 import { app } from '../src/app.js';
@@ -57,8 +47,7 @@ beforeEach(() => {
   getShipmentById.mockReset();
   updateStatus.mockReset();
   updateEta.mockReset();
-  sendControlTowerEvent.mockReset();
-  notifyPrintingBlanksReady.mockReset();
+  deliver.mockReset();
 });
 
 describe('GET /api/shipments', () => {
@@ -166,10 +155,16 @@ describe('GET /api/shipments/:shipmentId', () => {
   });
 });
 
+const ctOutboxRow = { id: 1, target: 'controltower', messageType: 'picked_up', payload: '{}' };
+const printingOutboxRow = { id: 2, target: 'printing', messageType: 'blanks_ready', payload: '{}' };
+
 describe('POST /api/shipments/:shipmentId/status', () => {
-  it('updates status to picked_up and notifies control tower', async () => {
-    updateStatus.mockResolvedValue({ ...sampleShipment, status: 'picked_up' });
-    sendControlTowerEvent.mockResolvedValue({ sent: true });
+  it('updates status to picked_up and delivers the outbox event', async () => {
+    updateStatus.mockResolvedValue({
+      shipment: { ...sampleShipment, status: 'picked_up' },
+      outboxMessages: [ctOutboxRow],
+    });
+    deliver.mockResolvedValue([{ target: 'controltower', message_type: 'picked_up', delivered: true, error: null }]);
 
     const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
       method: 'POST',
@@ -181,17 +176,17 @@ describe('POST /api/shipments/:shipmentId/status', () => {
     expect(res.status).toBe(200);
     expect(body.data.shipment.status).toBe('picked_up');
     expect(body.data.control_tower_notified).toBe(true);
-    expect(sendControlTowerEvent).toHaveBeenCalledWith('picked_up', {
-      order_number: 'ORD-2026-000123',
-      shipment_id: 'SHP-000312',
-      leg: 'print_to_customer',
-    });
+    expect(body.data.warning).toBeNull();
+    expect(deliver).toHaveBeenCalledWith([ctOutboxRow]);
   });
 
-  it('updates status to in_transit with custom eta and notifies control tower', async () => {
+  it('updates status to in_transit with custom eta and delivers outbox event', async () => {
     const customEta = new Date('2026-12-05T15:30:00Z');
-    updateStatus.mockResolvedValue({ ...sampleShipment, status: 'in_transit', eta: customEta });
-    sendControlTowerEvent.mockResolvedValue({ sent: true });
+    updateStatus.mockResolvedValue({
+      shipment: { ...sampleShipment, status: 'in_transit', eta: customEta },
+      outboxMessages: [ctOutboxRow],
+    });
+    deliver.mockResolvedValue([{ target: 'controltower', message_type: 'in_transit', delivered: true, error: null }]);
 
     const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
       method: 'POST',
@@ -212,18 +207,17 @@ describe('POST /api/shipments/:shipmentId/status', () => {
       reason: undefined,
       nextAttemptDate: undefined,
     });
-    expect(sendControlTowerEvent).toHaveBeenCalledWith('in_transit', {
-      order_number: 'ORD-2026-000123',
-      shipment_id: 'SHP-000312',
-      leg: 'print_to_customer',
-      eta: '2026-12-05T15:30:00.000Z',
-    });
+    expect(deliver).toHaveBeenCalledWith([ctOutboxRow]);
   });
 
-  it('updates status to delivered and sends delivered_at to control tower', async () => {
-    const deliveredAt = new Date('2026-12-03T12:00:00Z');
-    updateStatus.mockResolvedValue({ ...sampleShipment, status: 'delivered', deliveredAt });
-    sendControlTowerEvent.mockResolvedValue({ sent: true });
+  it('returns a retry warning when control tower is unreachable', async () => {
+    updateStatus.mockResolvedValue({
+      shipment: { ...sampleShipment, status: 'delivered', deliveredAt: new Date('2026-12-03T12:00:00Z') },
+      outboxMessages: [ctOutboxRow],
+    });
+    deliver.mockResolvedValue([
+      { target: 'controltower', message_type: 'delivered', delivered: false, error: 'fetch failed' },
+    ]);
 
     const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
       method: 'POST',
@@ -234,24 +228,25 @@ describe('POST /api/shipments/:shipmentId/status', () => {
 
     expect(res.status).toBe(200);
     expect(body.data.shipment.status).toBe('delivered');
-    expect(sendControlTowerEvent).toHaveBeenCalledWith('delivered', {
-      order_number: 'ORD-2026-000123',
-      shipment_id: 'SHP-000312',
-      leg: 'print_to_customer',
-      delivered_at: '2026-12-03T12:00:00.000Z',
-    });
+    expect(body.data.control_tower_notified).toBe(false);
+    expect(body.data.warning).toContain('retried automatically');
   });
 
-  it('notifies printing when warehouse_to_printing shipment is delivered', async () => {
+  it('notifies both control tower and printing when warehouse_to_printing shipment is delivered', async () => {
     const deliveredAt = new Date('2026-12-03T12:00:00Z');
     updateStatus.mockResolvedValue({
-      ...sampleShipment,
-      leg: 'warehouse_to_printing',
-      status: 'delivered',
-      deliveredAt,
+      shipment: {
+        ...sampleShipment,
+        leg: 'warehouse_to_printing',
+        status: 'delivered',
+        deliveredAt,
+      },
+      outboxMessages: [ctOutboxRow, printingOutboxRow],
     });
-    sendControlTowerEvent.mockResolvedValue({ sent: true });
-    notifyPrintingBlanksReady.mockResolvedValue({ sent: true });
+    deliver.mockResolvedValue([
+      { target: 'controltower', message_type: 'delivered', delivered: true, error: null },
+      { target: 'printing', message_type: 'blanks_ready', delivered: true, error: null },
+    ]);
 
     const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
       method: 'POST',
@@ -261,19 +256,17 @@ describe('POST /api/shipments/:shipmentId/status', () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
+    expect(body.data.control_tower_notified).toBe(true);
     expect(body.data.printing_notified).toBe(true);
-    expect(notifyPrintingBlanksReady).toHaveBeenCalledWith('ORD-2026-000123');
-    expect(sendControlTowerEvent).toHaveBeenCalledWith('delivered', {
-      order_number: 'ORD-2026-000123',
-      shipment_id: 'SHP-000312',
-      leg: 'warehouse_to_printing',
-      delivered_at: '2026-12-03T12:00:00.000Z',
-    });
+    expect(deliver).toHaveBeenCalledWith([ctOutboxRow, printingOutboxRow]);
   });
 
-  it('sends delivery_failed event with reason and next_attempt_date', async () => {
-    updateStatus.mockResolvedValue({ ...sampleShipment, status: 'failed_delivery' });
-    sendControlTowerEvent.mockResolvedValue({ sent: true });
+  it('handles failed_delivery with reason and next_attempt_date', async () => {
+    updateStatus.mockResolvedValue({
+      shipment: { ...sampleShipment, status: 'failed_delivery' },
+      outboxMessages: [ctOutboxRow],
+    });
+    deliver.mockResolvedValue([{ target: 'controltower', message_type: 'delivery_failed', delivered: true, error: null }]);
 
     const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
       method: 'POST',
@@ -288,18 +281,21 @@ describe('POST /api/shipments/:shipmentId/status', () => {
 
     expect(res.status).toBe(200);
     expect(body.data.shipment.status).toBe('failed_delivery');
-    expect(sendControlTowerEvent).toHaveBeenCalledWith('delivery_failed', {
-      order_number: 'ORD-2026-000123',
-      shipment_id: 'SHP-000312',
-      leg: 'print_to_customer',
+    expect(updateStatus).toHaveBeenCalledWith('SHP-000312', {
+      status: 'failed_delivery',
+      eta: undefined,
+      timestamp: undefined,
       reason: 'incorrect_address',
-      next_attempt_date: '2026-12-02',
+      nextAttemptDate: '2026-12-02',
     });
   });
 
-  it('updates status to unknown when package is lost and notifies control tower', async () => {
-    updateStatus.mockResolvedValue({ ...sampleShipment, status: 'unknown' });
-    sendControlTowerEvent.mockResolvedValue({ sent: true });
+  it('updates status to unknown when package is lost', async () => {
+    updateStatus.mockResolvedValue({
+      shipment: { ...sampleShipment, status: 'unknown' },
+      outboxMessages: [ctOutboxRow],
+    });
+    deliver.mockResolvedValue([{ target: 'controltower', message_type: 'shipment_unknown', delivered: true, error: null }]);
 
     const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/status`, {
       method: 'POST',
@@ -310,12 +306,7 @@ describe('POST /api/shipments/:shipmentId/status', () => {
 
     expect(res.status).toBe(200);
     expect(body.data.shipment.status).toBe('unknown');
-    expect(sendControlTowerEvent).toHaveBeenCalledWith('shipment_unknown', {
-      order_number: 'ORD-2026-000123',
-      shipment_id: 'SHP-000312',
-      leg: 'print_to_customer',
-      reason: 'package_lost',
-    });
+    expect(body.data.control_tower_notified).toBe(true);
   });
 
   it('returns 400 when failed_delivery has no reason', async () => {
@@ -331,7 +322,7 @@ describe('POST /api/shipments/:shipmentId/status', () => {
     expect(updateStatus).not.toHaveBeenCalled();
   });
 
-  it('returns 409 when shipment is already delivered and does not notify control tower', async () => {
+  it('returns 409 when shipment is already delivered and does not deliver outbox', async () => {
     updateStatus.mockRejectedValue(
       new ConflictError('Delivered shipments cannot change status'),
     );
@@ -345,7 +336,7 @@ describe('POST /api/shipments/:shipmentId/status', () => {
 
     expect(res.status).toBe(409);
     expect(body.error.code).toBe('CONFLICT');
-    expect(sendControlTowerEvent).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
   });
 
   it('returns 404 when shipment does not exist', async () => {
@@ -364,10 +355,13 @@ describe('POST /api/shipments/:shipmentId/status', () => {
 });
 
 describe('PATCH /api/shipments/:shipmentId/eta', () => {
-  it('updates eta and sends updated eta to control tower', async () => {
+  it('updates eta and delivers outbox event to control tower', async () => {
     const newEta = new Date('2026-12-06T18:00:00Z');
-    updateEta.mockResolvedValue({ ...sampleShipment, eta: newEta });
-    sendControlTowerEvent.mockResolvedValue({ sent: true });
+    updateEta.mockResolvedValue({
+      shipment: { ...sampleShipment, eta: newEta },
+      outboxMessages: [ctOutboxRow],
+    });
+    deliver.mockResolvedValue([{ target: 'controltower', message_type: 'in_transit', delivered: true, error: null }]);
 
     const res = await fetch(`${baseUrl}/api/shipments/SHP-000312/eta`, {
       method: 'PATCH',
@@ -381,12 +375,7 @@ describe('PATCH /api/shipments/:shipmentId/eta', () => {
     expect(body.data.shipment.eta).toBe('2026-12-06T18:00:00.000Z');
     expect(body.data.control_tower_notified).toBe(true);
     expect(updateEta).toHaveBeenCalledWith('SHP-000312', newEta);
-    expect(sendControlTowerEvent).toHaveBeenCalledWith('in_transit', {
-      order_number: 'ORD-2026-000123',
-      shipment_id: 'SHP-000312',
-      leg: 'print_to_customer',
-      eta: '2026-12-06T18:00:00.000Z',
-    });
+    expect(deliver).toHaveBeenCalledWith([ctOutboxRow]);
   });
 
   it('returns 400 VALIDATION_ERROR for an invalid eta', async () => {
@@ -402,7 +391,7 @@ describe('PATCH /api/shipments/:shipmentId/eta', () => {
     expect(updateEta).not.toHaveBeenCalled();
   });
 
-  it('returns 409 when shipment is not in transit and does not send in_transit event', async () => {
+  it('returns 409 when shipment is not in transit and does not deliver outbox', async () => {
     updateEta.mockRejectedValue(
       new ConflictError('ETA can only be updated while the shipment is in transit'),
     );
@@ -416,7 +405,7 @@ describe('PATCH /api/shipments/:shipmentId/eta', () => {
 
     expect(res.status).toBe(409);
     expect(body.error.code).toBe('CONFLICT');
-    expect(sendControlTowerEvent).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
   });
 
   it('returns 404 when shipment does not exist', async () => {

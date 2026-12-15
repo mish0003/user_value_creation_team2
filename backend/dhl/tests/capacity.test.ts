@@ -2,20 +2,16 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-const { getActiveShortages, reportCapacityShortage, endCapacityShortage } = vi.hoisted(() => ({
+const { getActiveShortages, reportCapacityShortage, endCapacityShortage, deliver } = vi.hoisted(() => ({
   getActiveShortages: vi.fn(),
   reportCapacityShortage: vi.fn(),
   endCapacityShortage: vi.fn(),
-}));
-const { sendControlTowerEvent } = vi.hoisted(() => ({
-  sendControlTowerEvent: vi.fn(),
+  deliver: vi.fn(),
 }));
 
 vi.mock('../src/services/index.js', () => ({
   shipmentService: { getActiveShortages, reportCapacityShortage, endCapacityShortage },
-}));
-vi.mock('../src/lib/controlTower.js', () => ({
-  sendControlTowerEvent,
+  outboxService: { deliver },
 }));
 
 import { app } from '../src/app.js';
@@ -38,7 +34,7 @@ beforeEach(() => {
   getActiveShortages.mockReset();
   reportCapacityShortage.mockReset();
   endCapacityShortage.mockReset();
-  sendControlTowerEvent.mockReset();
+  deliver.mockReset();
 });
 
 describe('GET /api/capacity/shortages', () => {
@@ -63,13 +59,21 @@ describe('GET /api/capacity/shortages', () => {
   });
 });
 
+const shortageOutboxRow = { id: 10, target: 'controltower', messageType: 'capacity_shortage', payload: '{}' };
+const endedOutboxRow = { id: 11, target: 'controltower', messageType: 'capacity_shortage_ended', payload: '{}' };
+
 describe('POST /api/capacity/shortage', () => {
-  it('reports a capacity shortage and notifies the control tower', async () => {
-    reportCapacityShortage.mockResolvedValue([
-      { shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked' },
-      { shipmentId: 'SHP-000302', orderNumber: 'ORD-2026-000102', status: 'in_transit' },
+  it('reports a capacity shortage and delivers the outbox event', async () => {
+    reportCapacityShortage.mockResolvedValue({
+      affected: [
+        { shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked' },
+        { shipmentId: 'SHP-000302', orderNumber: 'ORD-2026-000102', status: 'in_transit' },
+      ],
+      outboxMessages: [shortageOutboxRow],
+    });
+    deliver.mockResolvedValue([
+      { target: 'controltower', message_type: 'capacity_shortage', delivered: true, error: null },
     ]);
-    sendControlTowerEvent.mockResolvedValue({ sent: true });
 
     const res = await fetch(`${baseUrl}/api/capacity/shortage`, {
       method: 'POST',
@@ -85,12 +89,7 @@ describe('POST /api/capacity/shortage', () => {
     expect(body.meta.message_type).toBe('capacity_shortage_reported');
     expect(body.data.affected_shipments).toHaveLength(2);
     expect(body.data.control_tower_notified).toBe(true);
-    expect(sendControlTowerEvent).toHaveBeenCalledWith('capacity_shortage', {
-      capacity_date: '2026-11-28',
-      reason: 'Vans available, no drivers',
-      affected_order_numbers: ['ORD-2026-000101', 'ORD-2026-000102'],
-      affected_shipment_ids: ['SHP-000301', 'SHP-000302'],
-    });
+    expect(deliver).toHaveBeenCalledWith([shortageOutboxRow]);
   });
 
   it('returns 400 VALIDATION_ERROR when capacity_date has wrong format', async () => {
@@ -107,10 +106,13 @@ describe('POST /api/capacity/shortage', () => {
   });
 
   it('passes selected shipment_ids when provided', async () => {
-    reportCapacityShortage.mockResolvedValue([
-      { shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked' },
+    reportCapacityShortage.mockResolvedValue({
+      affected: [{ shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked' }],
+      outboxMessages: [shortageOutboxRow],
+    });
+    deliver.mockResolvedValue([
+      { target: 'controltower', message_type: 'capacity_shortage', delivered: true, error: null },
     ]);
-    sendControlTowerEvent.mockResolvedValue({ sent: true });
 
     const res = await fetch(`${baseUrl}/api/capacity/shortage`, {
       method: 'POST',
@@ -145,11 +147,11 @@ describe('POST /api/capacity/shortage', () => {
 
     expect(res.status).toBe(409);
     expect(body.error.code).toBe('CONFLICT');
-    expect(sendControlTowerEvent).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
   });
 
   it('returns 404 when no open shipments exist for that date', async () => {
-    reportCapacityShortage.mockResolvedValue([]);
+    reportCapacityShortage.mockResolvedValue({ affected: [], outboxMessages: [] });
 
     const res = await fetch(`${baseUrl}/api/capacity/shortage`, {
       method: 'POST',
@@ -160,19 +162,24 @@ describe('POST /api/capacity/shortage', () => {
 
     expect(res.status).toBe(404);
     expect(body.error.code).toBe('NOT_FOUND');
-    expect(sendControlTowerEvent).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
   });
 });
 
 describe('POST /api/capacity/shortage/end', () => {
-  it('ends an active capacity shortage, sets new ETAs, and notifies the control tower', async () => {
+  it('ends an active capacity shortage, sets new ETAs, and delivers outbox event', async () => {
     const eta1 = new Date('2026-12-07T14:00:00Z');
     const eta2 = new Date('2026-12-07T14:00:00Z');
-    endCapacityShortage.mockResolvedValue([
-      { shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked', eta: eta1 },
-      { shipmentId: 'SHP-000302', orderNumber: 'ORD-2026-000102', status: 'in_transit', eta: eta2 },
+    endCapacityShortage.mockResolvedValue({
+      affected: [
+        { shipmentId: 'SHP-000301', orderNumber: 'ORD-2026-000101', status: 'booked', eta: eta1 },
+        { shipmentId: 'SHP-000302', orderNumber: 'ORD-2026-000102', status: 'in_transit', eta: eta2 },
+      ],
+      outboxMessages: [endedOutboxRow],
+    });
+    deliver.mockResolvedValue([
+      { target: 'controltower', message_type: 'capacity_shortage_ended', delivered: true, error: null },
     ]);
-    sendControlTowerEvent.mockResolvedValue({ sent: true });
 
     const res = await fetch(`${baseUrl}/api/capacity/shortage/end`, {
       method: 'POST',
@@ -190,15 +197,7 @@ describe('POST /api/capacity/shortage/end', () => {
     expect(body.data.affected_shipments[0].eta).toBe('2026-12-07T14:00:00.000Z');
     expect(body.data.control_tower_notified).toBe(true);
     expect(endCapacityShortage).toHaveBeenCalledWith('2026-11-28', eta1);
-    expect(sendControlTowerEvent).toHaveBeenCalledWith('capacity_shortage_ended', {
-      capacity_date: '2026-11-28',
-      affected_order_numbers: ['ORD-2026-000101', 'ORD-2026-000102'],
-      affected_shipment_ids: ['SHP-000301', 'SHP-000302'],
-      updated_etas: [
-        { shipment_id: 'SHP-000301', order_number: 'ORD-2026-000101', eta: '2026-12-07T14:00:00.000Z' },
-        { shipment_id: 'SHP-000302', order_number: 'ORD-2026-000102', eta: '2026-12-07T14:00:00.000Z' },
-      ],
-    });
+    expect(deliver).toHaveBeenCalledWith([endedOutboxRow]);
   });
 
   it('returns 400 VALIDATION_ERROR when capacity_date has wrong format', async () => {
@@ -215,7 +214,7 @@ describe('POST /api/capacity/shortage/end', () => {
   });
 
   it('returns 404 when no active shortage exists for that date', async () => {
-    endCapacityShortage.mockResolvedValue([]);
+    endCapacityShortage.mockResolvedValue({ affected: [], outboxMessages: [] });
 
     const res = await fetch(`${baseUrl}/api/capacity/shortage/end`, {
       method: 'POST',
@@ -226,6 +225,6 @@ describe('POST /api/capacity/shortage/end', () => {
 
     expect(res.status).toBe(404);
     expect(body.error.code).toBe('NOT_FOUND');
-    expect(sendControlTowerEvent).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
   });
 });
