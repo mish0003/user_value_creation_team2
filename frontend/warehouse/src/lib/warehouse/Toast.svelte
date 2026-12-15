@@ -2,13 +2,13 @@
 	import { onDestroy } from 'svelte';
 	import type { SentToPrintOutcome } from './stock.js';
 
-	// The result of the last action, fixed at the top right (below the header) so the page never jumps.
+	// The result of the last action, fixed at the bottom right so the page never jumps.
 	// Success closes by itself after a few seconds; warnings and errors stay until they are closed.
 	// The timer waits while the mouse is over the message or the keyboard focus is in it.
 	let { outcome, onclose }: { outcome: SentToPrintOutcome | null; onclose: () => void } = $props();
 
 	const AUTO_CLOSE_MS = 6000;
-	const styles = { success: 'notice-success', warning: 'notice-warning', error: 'notice-error' } as const;
+	const titleColours = { success: 'text-ink', warning: 'text-danger', error: 'text-danger' } as const;
 	const titles = { success: 'Done', warning: 'Done, with a warning', error: 'Not done' } as const;
 
 	// The text in the screen reader regions below. They are always on the page and only their text changes,
@@ -55,7 +55,7 @@
 
 {#if outcome}
 	<div
-		class="fixed top-24 right-4 z-50 flex w-[min(28rem,calc(100vw-2rem))] items-start gap-3 shadow-lg {styles[outcome.kind]}"
+		class="fixed right-4 bottom-4 z-50 flex w-[min(28rem,calc(100vw-2rem))] items-start gap-3 rounded border border-line-strong bg-white px-3.5 py-2.5 text-sm text-ink shadow-md"
 		role="group"
 		aria-label={titles[outcome.kind]}
 		onmouseenter={() => ((hovered = true), pause())}
@@ -64,11 +64,11 @@
 		onfocusout={() => ((focused = false), startCloseTimer())}
 	>
 		<div class="grid flex-1 gap-0.5">
-			<strong class="text-sm">{titles[outcome.kind]}</strong>
+			<strong class={titleColours[outcome.kind]}>{titles[outcome.kind]}</strong>
 			<span>{outcome.message}</span>
 		</div>
-		<button type="button" class="btn-quiet -mt-0.5 -mr-1.5 text-current" onclick={onclose} aria-label="Close message">
-			✕
+		<button type="button" class="btn-quiet -mr-1.5" onclick={onclose} aria-label="Close message">
+			Close
 		</button>
 	</div>
 {/if}
