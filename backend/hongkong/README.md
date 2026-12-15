@@ -28,6 +28,8 @@ npm run test:api       # smoke test against the running server (npm run dev firs
 | `GET` | `/health` | Health check | – |
 | `GET` | `/api/settings` | The replenishment lead time: `lead_time_days`, `default_lead_time_days` (21), `updated_at` (null while the default is used) | HK-05 (US-HK-08) |
 | `PUT` | `/api/settings` | Change the lead time. Body `{ "lead_time_days": 14 }`, a whole number from 1 to 120 | HK-05 (US-HK-08) |
+| `POST` | `/api/uploads` | A product photo for the catalog on our page (*New product*). The body is the JPEG or PNG itself (at most 10 MB, `413 PHOTO_TOO_LARGE` above); answers `201` with `file_name`. Same rules as the web shop's photo upload | – |
+| `GET` | `/api/uploads/{file_name}` | The product photo itself; `404 NOT_FOUND` for an unknown name | – |
 | `GET` | `/api/purchase-orders` | All purchase orders with their lines, newest first (for our own page) | HK-03 |
 | `POST` | `/api/purchase-orders` | A new purchase order from the warehouse; answers with the planned dispatch date | HK-01, HK-02 (US-HK-02) |
 | `GET` | `/api/purchase-orders/{po_number}` | Status of one purchase order: `status`, `eta`, `planned_dispatch_date`, `lines`, plus `shipments[]` for our detail page (`asn_number`, `status` `in_transit`/`in_customs`, `dispatched_at`, `eta`, `dispatch_notice_sent`, `customs_location`, `expected_release_date`, `lines`) | HK-08, US-HK-04 |
