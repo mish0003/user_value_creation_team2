@@ -49,6 +49,22 @@ beforeEach(() => {
   createOutbox.mockImplementation(async ({ data }) => ({ id: 1, ...data }));
 });
 
+describe('ShipmentService.getShipments', () => {
+  it('filters by leg and status when provided', async () => {
+    findMany.mockResolvedValue([]);
+
+    await service.getShipments(undefined, 'print_to_customer', 'failed_delivery');
+
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        leg: 'print_to_customer',
+        status: 'failed_delivery',
+      },
+      orderBy: { id: 'asc' },
+    });
+  });
+});
+
 describe('ShipmentService.updateEta', () => {
   it('blocks ETA update on a booked shipment so status stays booked', async () => {
     findUnique.mockResolvedValue({
