@@ -15,3 +15,15 @@ describe('weekly management KPIs and evidence', () => {
     it('keeps empty delivery denominators and missing return/capacity inputs unavailable', () => { const events = [ev('rejected_demand', 'A', '2026-12-02T10:00:00Z', { lines: [{ sku: 'MUG' }] })]; const report = weeklyKpis([], events); expect(report.weeks[0].on_time_delivery_rate).toBeNull(); expect(report.weeks[0].return_rate).toBeNull(); expect(report.capacity).toEqual({ printing: null, dhl: null }); expect(report.weeks[0].evidence.stock_shortages[0]).toMatchObject({ reference: 'MUG', order_number: null }); });
     it('assigns Sunday to the preceding Monday and excludes unfinished orders from delivery rate', () => { const events = [ev('delivered', 'A', '2026-12-06T10:00:00Z', { delivered_at: '2026-12-06T10:00:00Z' })]; expect(weeklyKpis([order('A'), { ...order('B'), status: 'in_transit' }], events).weeks[0].week).toBe('2026-11-30'); });
 });
+
+it('counts only final customer delivery when earlier DHL legs were delivered on time',()=>{
+ const report=weeklyKpis([order('A')],[
+  ev('delivered','A','2026-12-03T10:00:00Z',{leg:'warehouse_to_printing',delivered_at:'2026-12-03T10:00:00Z'}),
+  ev('delivered','A','2026-12-05T10:00:00Z',{leg:'print_to_customer',delivered_at:'2026-12-05T10:00:00Z'}),
+ ]);
+ expect(report.weeks[0].on_time_delivery_rate).toBe(0);
+});
+it('compares the delivery promise with the Amsterdam calendar date',()=>{
+ const report=weeklyKpis([order('A')],[ev('delivered','A','2026-12-04T23:30:00Z',{delivered_at:'2026-12-04T23:30:00Z'})]);
+ expect(report.weeks[0].on_time_delivery_rate).toBe(0);
+});
