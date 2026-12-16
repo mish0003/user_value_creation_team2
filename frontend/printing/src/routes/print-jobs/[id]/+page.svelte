@@ -100,7 +100,7 @@
 		<p>Loading…</p>
 	{:else}
 		<header class="title">
-			<h1 class="mono">{printJob.print_number}</h1>
+			<h1>{printJob.print_number}</h1>
 			<StatusBadge badge={statusBadge(printJob.status, printJob.status_label)} />
 		</header>
 
@@ -139,9 +139,9 @@
 					<h2 id="order-title">Order</h2>
 					<dl>
 						<dt>Order</dt>
-						<dd><span class="mono">{printJob.order_number}</span>, line {printJob.line_number}</dd>
+						<dd>{printJob.order_number}, line {printJob.line_number}</dd>
 						<dt>Product</dt>
-						<dd>{printJob.product_type} (<span class="mono">{printJob.sku}</span>)</dd>
+						<dd>{printJob.product_type} ({printJob.sku})</dd>
 						<dt>Size</dt>
 						<dd>{printJob.size ?? 'one size'}</dd>
 						<dt>Quantity</dt>

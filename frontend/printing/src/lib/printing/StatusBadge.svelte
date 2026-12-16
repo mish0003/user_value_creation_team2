@@ -1,7 +1,8 @@
 <script lang="ts">
 	import type { Badge } from './statusBadge';
 
-	// #280: one status as a badge: icon + text, colour only for problems (see statusBadge.ts)
+	// #280: one status as an icon + text, colour only for problems (see statusBadge.ts).
+	// S3-01: plain text, no box, background or border around it (that looked like an AI-made design)
 	let { badge }: { badge: Badge } = $props();
 </script>
 
@@ -30,16 +31,12 @@
 </span>
 
 <style>
-	/* Colours with fallbacks, so the badge also works before the design base (CSS variables) is loaded.
-	   All text colours have a contrast of at least 4.5:1 on their background (Primer StateLabel rule). */
+	/* Colours with fallbacks, so the status also works before the design base (CSS variables) is loaded.
+	   All text colours have a contrast of at least 4.5:1 on white. */
 	.badge {
 		display: inline-flex;
 		align-items: center;
-		gap: 7px;
-		padding: 5px 11px;
-		border-radius: 8px;
-		border: 1px solid var(--neutral-line, #c9ced8);
-		background: var(--neutral-bg, #f1f3f6);
+		gap: 6px;
 		color: var(--neutral-text, #374151);
 		font-weight: 700;
 		font-size: 13px;
@@ -63,15 +60,13 @@
 	.done svg {
 		color: var(--done, #15803d);
 	}
+	/* A problem: red text and icon */
 	.danger {
-		background: var(--danger-bg, #fdeceb);
 		color: var(--danger-text, #9b1c1c);
-		border-color: var(--danger-line, #f5b5b0);
 	}
+	/* Check this first (e.g. a low-resolution photo): amber text and icon */
 	.attention {
-		background: var(--attention-bg, #fff3dc);
 		color: var(--attention-text, #7c3d00);
-		border-color: var(--attention-line, #f6cf8c);
 	}
 	/* "Started" turns slowly, so the operator sees the machine is working; not for people who turn motion off */
 	.spin {

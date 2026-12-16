@@ -221,10 +221,6 @@
 	{/if}
 
 	<h1>Print queue</h1>
-	<p>
-		All print jobs, oldest first. Start printing when the blanks are ready, and mark a job as printed when the
-		product is checked.
-	</p>
 
 	{#if outcome}
 		<p class="outcome {outcome.kind}">{outcome.message}</p>
@@ -241,15 +237,14 @@
 		<section class="next-up" aria-labelledby="next-up-title">
 			{#if nextJob}{@render photoTile(nextJob, 'big')}{/if}
 			<div class="next-up-text">
-				<h2 id="next-up-title" class="eyebrow">Next up</h2>
+				<h2 id="next-up-title">Next up</h2>
 				{#if nextJob}
 					<p class="what">
-						<a class="mono" href="/print-jobs/{nextJob.print_job_id}">{nextJob.print_number}</a>
+						<a href="/print-jobs/{nextJob.print_job_id}">{nextJob.print_number}</a>
 						<StatusBadge badge={statusBadge(nextJob.status, nextJob.status_label)} />
 					</p>
 					<p class="detail">
-						Order <span class="mono">{nextJob.order_number}</span> · line {nextJob.line_number} ·
-						<span class="mono">{nextJob.sku}</span>
+						Order {nextJob.order_number} · line {nextJob.line_number} · {nextJob.sku}
 					</p>
 				{:else}
 					<p class="what">Nothing to print right now</p>
@@ -322,7 +317,7 @@
 			>
 				<header>
 					<div>
-						<span class="mono order-number">{order.orderNumber}</span>
+						<span class="order-number">{order.orderNumber}</span>
 						{#if order.shipmentId}<span class="shipment">DHL shipment {order.shipmentId}</span>{/if}
 					</div>
 					<div class="progress">
@@ -355,9 +350,9 @@
 						</span>
 						{@render photoTile(printJob, 'small')}
 						<!-- US-PR-04: open the print job to see the photo and text -->
-						<a class="mono print-number" href="/print-jobs/{printJob.print_job_id}">{printJob.print_number}</a>
+						<a class="print-number" href="/print-jobs/{printJob.print_job_id}">{printJob.print_number}</a>
 						<span class="muted">Line {printJob.line_number}</span>
-						<span class="mono">{printJob.sku}</span>
+						<span>{printJob.sku}</span>
 						<span class="status">
 							<!-- #280: icon + readable label from the status table -->
 							<StatusBadge badge={statusBadge(printJob.status, printJob.status_label)} />
@@ -426,7 +421,7 @@
 		text-align: center;
 	}
 
-	/* #280: the Next up card; the amber edge draws the eye to it */
+	/* #280: the Next up card; the big dark button draws the eye to it (S3-01: no coloured left edge) */
 	.next-up {
 		display: flex;
 		justify-content: space-between;
@@ -434,7 +429,6 @@
 		gap: 20px;
 		background: var(--surface);
 		border: 1px solid var(--border);
-		border-left: 6px solid var(--attention);
 		border-radius: var(--radius);
 		padding: 16px 20px;
 		margin-bottom: 16px;
@@ -444,12 +438,9 @@
 		flex: 1;
 	}
 
-	.next-up .eyebrow {
+	/* S3-01: a normal heading, not small uppercase text above the job */
+	.next-up h2 {
 		margin: 0;
-		font-size: 12px;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--muted);
 	}
 
 	.next-up .what {
@@ -501,7 +492,6 @@
 
 	.search input {
 		width: 180px;
-		font-family: var(--mono);
 	}
 
 	.search-message {
@@ -534,18 +524,17 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	/* #280: one card per order. The left edge only gets a colour when something needs attention (ISA-101) */
+	/* #280: one card per order. The border only turns red when there is a problem (ISA-101, S3-01: no coloured left edge) */
 	.order {
 		background: var(--surface);
 		border: 1px solid var(--border);
-		border-left: 6px solid var(--neutral-line);
 		border-radius: var(--radius);
 		margin-bottom: 14px;
 		overflow: hidden;
 	}
 
 	.order.is-problem {
-		border-left-color: var(--danger);
+		border-color: var(--danger);
 	}
 
 	.order > header {
@@ -672,8 +661,7 @@
 		align-items: flex-start;
 		margin-bottom: 16px;
 		padding: 14px 18px;
-		border: 1px solid var(--danger-line);
-		border-left: 6px solid var(--danger);
+		border: 2px solid var(--danger);
 		border-radius: var(--radius);
 		background: var(--danger-bg);
 		color: var(--danger-text);
