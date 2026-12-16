@@ -49,9 +49,10 @@
 	<p><a href="/">← All purchase orders</a></p>
 	<h1>Replenishment lead time</h1>
 	<p>
-		The planned dispatch date of a new purchase order is the day it arrives plus this lead time. A change only applies to
-		purchase orders that arrive after it; planned dispatch dates that were already sent to the warehouse stay the same.
-		A dispatch gets the expected arrival date at the warehouse of the dispatch date plus this lead time.
+		The planned dispatch date of a new purchase order is the day it arrives plus this lead time, and a dispatch gets an
+		expected arrival date at the warehouse of the dispatch date plus this lead time. A change applies to purchase orders
+		that arrive after it and to every dispatch after it, also of purchase orders that are already waiting to be
+		dispatched. Planned dispatch dates and arrival dates that were already sent to the warehouse stay the same.
 	</p>
 
 	{#if loadError}

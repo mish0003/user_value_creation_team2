@@ -137,9 +137,8 @@ describe('PurchaseOrderService.dispatch', () => {
     expect(db.purchaseOrder.update).toHaveBeenCalledWith({ where: { id: 1 }, data: { status: 'dispatched' } });
   });
 
-  it('uses the lead time from the settings page for the ETA, not TRANSIT_DAYS (US-HK-07)', async () => {
+  it('uses the lead time from the settings page for the ETA (US-HK-07)', async () => {
     db.setting.findUnique.mockResolvedValue({ id: 1, leadTimeDays: 14 });
-    vi.stubEnv('TRANSIT_DAYS', '30');
     sendPoDispatched.mockResolvedValue(undefined);
     await service.dispatch('PO-2026-000045', NOW);
     expect(db.shipment.create.mock.calls[0][0].data.eta).toBe('2026-12-13');

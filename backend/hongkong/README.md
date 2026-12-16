@@ -42,11 +42,11 @@ Errors use the contract format (`meta` + `error`): `400 VALIDATION_ERROR` for a 
 
 Requirement HK-05: *"Replenishment lead time is a configurable value (default 3 weeks)."*
 
-The supplier changes the lead time on the page *Lead time setting* (`/settings`, linked above the purchase order list). It is stored in the one row of the `settings` table, which receiving a purchase order already reads (step 3 below). Without a row, the default of 21 days is used.
+The supplier changes the lead time on the page *Lead time setting* (`/settings`, linked above the purchase order list). It is stored in the one row of the `settings` table, which receiving a purchase order (step 3 below) and dispatching (US-HK-07) read. Without a row, the default of 21 days is used.
 
 - Allowed: a whole number of days from 1 to 120. Anything else gives `400 VALIDATION_ERROR` with the field message, e.g. `lead_time_days must be at most 120`.
-- Only purchase orders that arrive **after** the change get the new lead time. Planned dispatch dates that were already sent to the warehouse stay the same.
-- A dispatch gets the ETA dispatch date + the lead time at that moment (US-HK-07), so a change applies to the next dispatch. ETAs that were already sent stay the same.
+- The lead time is used twice: planned dispatch date = the day the purchase order arrives + lead time, and ETA at the warehouse = dispatch date + lead time (US-HK-07).
+- A change applies to purchase orders that arrive **after** it, and to **every dispatch** after it, also of purchase orders that were already waiting to be dispatched. Planned dispatch dates and ETAs that were already sent to the warehouse stay the same.
 
 ```json
 {
@@ -145,5 +145,4 @@ Environment variables for dispatching (see `.env.example`):
 ```env
 CONTROLTOWER_URL=http://localhost:3006/api   # in Docker Compose: http://controltower:3006/api
 DHL_URL=http://localhost:3005                 # in Docker Compose: http://dhl:3005; with or without /api
-TRANSIT_DAYS=15
 ```

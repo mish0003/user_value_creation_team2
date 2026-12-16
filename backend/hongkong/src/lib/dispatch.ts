@@ -1,22 +1,13 @@
 // Business rules for dispatching a purchase order (HK-03, T20).
 
-// Sea freight from Hong Kong to the Middelburg warehouse takes about 15 days (the seeded dispatched PO).
-// Configurable with TRANSIT_DAYS; to be confirmed with the client.
-export const DEFAULT_TRANSIT_DAYS = 15;
-
-export function getTransitDays(): number {
-  const value = Number(process.env.TRANSIT_DAYS);
-  return Number.isInteger(value) && value > 0 ? value : DEFAULT_TRANSIT_DAYS;
-}
-
-// ETA at the warehouse = dispatch date + transit days, as YYYY-MM-DD.
+// ETA at the warehouse = dispatch date + the lead time from the settings page (US-HK-07), as YYYY-MM-DD.
 // Works in UTC, so the result does not depend on the time zone of the computer.
-export function calculateEta(dispatchedAt: Date, transitDays: number): string {
-  if (!Number.isInteger(transitDays) || transitDays <= 0) {
-    throw new Error('transitDays must be a whole number above 0');
+export function calculateEta(dispatchedAt: Date, leadTimeDays: number): string {
+  if (!Number.isInteger(leadTimeDays) || leadTimeDays <= 0) {
+    throw new Error('leadTimeDays must be a whole number above 0');
   }
   const date = new Date(Date.UTC(dispatchedAt.getUTCFullYear(), dispatchedAt.getUTCMonth(), dispatchedAt.getUTCDate()));
-  date.setUTCDate(date.getUTCDate() + transitDays);
+  date.setUTCDate(date.getUTCDate() + leadTimeDays);
   return date.toISOString().slice(0, 10);
 }
 
