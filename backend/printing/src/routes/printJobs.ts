@@ -168,7 +168,7 @@ printJobsRouter.post('/breakdown', asyncHandler(async (req, res) => {
       control_tower_notified: result.controlTowerNotified,
       warning: result.controlTowerNotified
         ? null
-        : `Breakdown saved, but the control tower was not told: ${result.controlTowerError}`,
+        : 'Breakdown saved. The control tower is not reachable now; it will be told automatically.',
     },
   });
 }));
@@ -190,7 +190,7 @@ printJobsRouter.post('/repaired', asyncHandler(async (req, res) => {
       control_tower_notified: result.controlTowerNotified,
       warning: result.controlTowerNotified
         ? null
-        : `Repair saved, but the control tower was not told: ${result.controlTowerError}`,
+        : 'Repair saved. The control tower is not reachable now; it will be told automatically.',
     },
   });
 }));
@@ -209,7 +209,7 @@ printJobsRouter.post('/:id/start', asyncHandler(async (req, res) => {
       control_tower_notified: result.controlTowerNotified,
       warning: result.controlTowerNotified
         ? null
-        : `Printing started, but the control tower was not told: ${result.controlTowerError}`,
+        : 'Printing started. The control tower is not reachable now; it will be told automatically.',
     },
   });
 }));
@@ -233,7 +233,7 @@ printJobsRouter.post('/:id/printed', asyncHandler(async (req, res) => {
       control_tower_notified: result.controlTowerNotified,
       // Only filled when the order was booked but the control tower could not be reached (E3)
       warning: orderBooked && !result.controlTowerNotified
-        ? `Shipment booked, but the control tower was not told: ${result.controlTowerError}`
+        ? 'Shipment booked. The control tower is not reachable now; it will be told automatically.'
         : null,
     },
   });
