@@ -66,13 +66,3 @@ export interface PurchaseOrderSummary {
   created_at: string;
   lines: PurchaseOrderLineSummary[];
 }
-
-// One shipped order line and what came back of it (GET /api/orders/{order_number}/returns, our own endpoint)
-export interface ReturnLineSummary {
-  line_number: number;
-  sku: string;
-  status: string; // reserved, picked or released; only picked lines can come back
-  quantity_shipped: number; // 0 when the line never left the warehouse
-  quantity_returned: number;
-  returnable_quantity: number;
-}
