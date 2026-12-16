@@ -101,11 +101,6 @@ function toShipmentDetail(row: {
   };
 }
 
-function defaultNextAttemptDate(): string {
-  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  return tomorrow.toISOString().slice(0, 10);
-}
-
 // GET /api/shipments?order_number=ORD-2026-000123&leg=print_to_customer&status=in_transit
 shipmentsRouter.get('/', asyncHandler(async (req, res) => {
   const query = shipmentQuerySchema.parse(req.query);
