@@ -2,16 +2,26 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Fake database and fake partners, so the test needs no SQLite, no DHL and no control tower.
 // vi.hoisted makes the fake functions exist before vi.mock runs.
-const { findUnique, findMany, update, updateMany, bookShipment, sendPrintedEvent } = vi.hoisted(() => ({
+const { findUnique, findMany, update, updateMany, bookShipment, savePrintedEvent, deliverNow } = vi.hoisted(() => ({
   findUnique: vi.fn(),
   findMany: vi.fn(),
   update: vi.fn(),
   updateMany: vi.fn(),
   bookShipment: vi.fn(),
-  sendPrintedEvent: vi.fn(),
+  savePrintedEvent: vi.fn(),
+  deliverNow: vi.fn(),
 }));
-vi.mock('../src/lib/prisma.js', () => ({ prisma: { printJob: { findUnique, findMany, update, updateMany } } }));
-vi.mock('../src/services/partnerClients.js', () => ({ bookShipment, sendPrintedEvent }));
+vi.mock('../src/lib/prisma.js', () => {
+  const printJob = { findUnique, findMany, update, updateMany };
+  // $transaction runs the callback with the same fake printJob, like a real transaction would
+  return { prisma: { printJob, $transaction: async (callback: (tx: unknown) => unknown) => callback({ printJob }) } };
+});
+vi.mock('../src/services/partnerClients.js', () => ({ bookShipment }));
+// #288: the event is saved in the outbox (in the transaction) and sent after the commit
+vi.mock('../src/services/controlTowerEvents.js', () => ({ savePrintedEvent }));
+// true = the control tower has the event now
+vi.mock('../src/services/OutboxService.js', () => ({ outboxService: { deliverNow } }));
+const savedMessage = { id: 1, target: 'controltower', messageType: 'printed', payload: '{}' };
 
 import { PrintJobService } from '../src/services/PrintJobService.js';
 import { AppError } from '../src/lib/errors.js';
@@ -34,6 +44,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   // update() returns the job with the new values, like Prisma does
   update.mockImplementation(async ({ data }) => ({ ...startedJob, ...data }));
+  savePrintedEvent.mockResolvedValue(savedMessage);
+  deliverNow.mockResolvedValue(true); // the control tower answers, unless a test says otherwise
 });
 
 describe('markPrinted – order with one print job', () => {
@@ -46,7 +58,8 @@ describe('markPrinted – order with one print job', () => {
 
     expect(update).toHaveBeenCalledWith({ where: { id: 3 }, data: { status: 'printed' } });
     expect(updateMany).toHaveBeenCalledWith({ where: { id: { in: [3] } }, data: { shipmentId: 'SHP-000312' } });
-    expect(sendPrintedEvent).toHaveBeenCalledOnce();
+    expect(savePrintedEvent).toHaveBeenCalledOnce();
+    expect(deliverNow).toHaveBeenCalledWith(savedMessage); // sent after the commit (review #289)
     expect(result.jobsStillToPrint).toBe(0);
     expect(result.controlTowerNotified).toBe(true);
     expect(result.printJob.shipmentId).toBe('SHP-000312');
@@ -76,7 +89,19 @@ describe('markPrinted – order with one print job', () => {
 
     await expect(service.markPrinted(3)).rejects.toMatchObject({ status: 502, code: 'BOOKING_FAILED' });
     expect(update).toHaveBeenCalledWith({ where: { id: 3 }, data: { status: 'printed' } });
-    expect(sendPrintedEvent).not.toHaveBeenCalled();
+    expect(savePrintedEvent).not.toHaveBeenCalled();
+  });
+
+  // Review #289: the shipment number and the event are saved together. If the event cannot be saved,
+  // the job keeps no shipment number, so the operator can click again (the E2 retry).
+  it('gives an error when the printed event cannot be saved, and sends nothing', async () => {
+    findUnique.mockResolvedValue(startedJob);
+    findMany.mockResolvedValue([{ ...startedJob, status: 'printed' }]);
+    bookShipment.mockResolvedValue('SHP-000312');
+    savePrintedEvent.mockRejectedValue(new Error('outbox insert failed'));
+
+    await expect(service.markPrinted(3)).rejects.toThrow('outbox insert failed');
+    expect(deliverNow).not.toHaveBeenCalled(); // the real rollback is tested in outboxTransaction.integration.test.ts
   });
 
   // E2 retry: a printed order without shipment_id can be booked again
@@ -98,13 +123,12 @@ describe('markPrinted – order with one print job', () => {
     findUnique.mockResolvedValue(startedJob);
     findMany.mockResolvedValue([{ ...startedJob, status: 'printed' }]);
     bookShipment.mockResolvedValue('SHP-000312');
-    sendPrintedEvent.mockRejectedValue(new Error('fetch failed'));
+    deliverNow.mockResolvedValue(false); // the outbox sends it again later
 
     const result = await service.markPrinted(3);
 
     expect(result.printJob.shipmentId).toBe('SHP-000312');
     expect(result.controlTowerNotified).toBe(false);
-    expect(result.controlTowerError).toBe('fetch failed');
   });
 });
 
@@ -121,7 +145,7 @@ describe('markPrinted – order with several print jobs (US-PR-09)', () => {
 
     expect(result.jobsStillToPrint).toBe(1);
     expect(bookShipment).not.toHaveBeenCalled();
-    expect(sendPrintedEvent).not.toHaveBeenCalled();
+    expect(savePrintedEvent).not.toHaveBeenCalled();
   });
 
   it('also waits while another job of the order has a machine breakdown', async () => {
@@ -147,7 +171,7 @@ describe('markPrinted – order with several print jobs (US-PR-09)', () => {
     expect(bookShipment).toHaveBeenCalledWith(allPrinted);
     expect(updateMany).toHaveBeenCalledWith({ where: { id: { in: [4, 5] } }, data: { shipmentId: 'SHP-000320' } });
     // One printed event for the order, with both jobs
-    expect(sendPrintedEvent).toHaveBeenCalledWith(allPrinted);
+    expect(savePrintedEvent).toHaveBeenCalledWith(allPrinted, expect.anything());
     expect(result.jobsStillToPrint).toBe(0);
   });
 });
