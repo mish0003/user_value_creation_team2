@@ -116,3 +116,6 @@ button { cursor:pointer; }
   .partner-overview { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .ct-main .compact-table { max-height:360px; }
 }
+
+.priority-problem { display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;margin:10px 0;border:1px solid #aebdd0;background:white;font-size:13px; }
+.priority-problem>span { flex:1;min-width:180px; }

@@ -84,6 +84,14 @@
       <button onclick={refresh} disabled={refreshing}>{refreshing?'Refreshing…':'Refresh'}</button>
     </div>
   </header>
+  {#if !isLoading && sortedAlerts[0]}
+    <aside class="priority-problem" aria-label="Most urgent current problem">
+      <strong>Priority: {sortedAlerts[0].urgency}</strong>
+      <span>{sortedAlerts[0].reference}: {sortedAlerts[0].issue}</span>
+      <button onclick={()=>view='tasks'}>Open tasks</button>
+      {#if partial}<span>Based on the last available data.</span>{/if}
+    </aside>
+  {/if}
   {#if partial}<p role="alert">{unavailable?'Order overview is unavailable. ':''}{feedUnavailable?'Partner events are unavailable. ':''}Showing any previously received records. Counts requiring missing data are unavailable.</p>{/if}
 
   <dl class="dashboard-metrics" aria-label="Operational KPIs">
@@ -128,7 +136,7 @@
   </section>
 
   <section class="problem-overview" aria-labelledby="problem-heading">
-    <div class="section-heading"><h2 id="problem-heading">Current problems{selectedPartner!=='all'?` - ${stages.find(stage=>stage.key===selectedPartner)?.label??selectedPartner}`:''}</h2><button onclick={()=>view='tasks'}>Open tasks</button></div>
+    <div class="section-heading"><h2 id="problem-heading">Current problems{selectedPartner!=='all'?` - ${stages.find(stage=>stage.key===selectedPartner)?.label??selectedPartner}`:''}</h2><button onclick={()=>view='tasks'}>View tasks</button></div>
     {#if isLoading}<p role="status">Loading current problems…</p>
     {:else if !shownProblems.length}<p>{partial?'Problem information is incomplete.':'No current problems for this selection.'}</p>
     {:else}
