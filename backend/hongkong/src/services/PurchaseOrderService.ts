@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
-import { calculateEta, formatAsnNumber, getTransitDays } from '../lib/dispatch.js';
+import { calculateEta, formatAsnNumber } from '../lib/dispatch.js';
 import { resolveDispatchQuantities, type DispatchQuantity } from '../lib/partialDispatch.js';
 import { calculatePlannedDispatchDate, DEFAULT_LEAD_TIME_DAYS } from '../lib/purchaseOrders.js';
 import { sendPoDispatched } from './partnerClients.js';
@@ -100,7 +100,7 @@ export class PurchaseOrderService {
   }
 
   // The Dispatch button (HK-03, T20). In one transaction: one shipment with every line in full,
-  // ETA = today + transit days, and the purchase order becomes dispatched.
+  // ETA = today + the lead time from the settings page (US-HK-07), and the purchase order becomes dispatched.
   // Then the dispatch notice goes to the control tower. If that fails, the dispatch stays and the page offers Resend.
   // US-HK-11: with quantities, a line may ship fewer units than ordered (demo "dispatch fewer units").
   async dispatch(poNumber: string, now = new Date(), quantities?: DispatchQuantity[]): Promise<DispatchResult> {
@@ -113,12 +113,15 @@ export class PurchaseOrderService {
         throw new AppError(409, 'DUPLICATE', `Purchase order ${poNumber} was already dispatched`);
       }
       const shipped = resolveDispatchQuantities(purchaseOrder.lines, quantities);
+      // US-HK-07: ETA = dispatch date + the lead time from the settings page (default 21 days), like the planned dispatch date
+      const setting = await tx.setting.findUnique({ where: { id: 1 } });
+      const leadTimeDays = setting?.leadTimeDays ?? DEFAULT_LEAD_TIME_DAYS;
 
       await tx.shipment.create({
         data: {
           asnNumber: formatAsnNumber(poNumber),
           purchaseOrderId: purchaseOrder.id,
-          eta: calculateEta(now, getTransitDays()),
+          eta: calculateEta(now, leadTimeDays),
           dispatchedAt: now,
           poDispatchedMessageId: randomUUID(),
           // Every line in full, unless the supplier entered fewer units (US-HK-11)

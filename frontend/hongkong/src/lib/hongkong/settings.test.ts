@@ -34,7 +34,8 @@ describe('saveLeadTime (US-HK-08)', () => {
 		expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ lead_time_days: 14 });
 		expect(outcome).toEqual({
 			kind: 'success',
-			message: 'Lead time saved: 14 days (2 weeks). New purchase orders get a planned dispatch date 14 days after they arrive.',
+			message:
+				'Lead time saved: 14 days (2 weeks). New purchase orders get a planned dispatch date 14 days after they arrive. Every dispatch from now on, also of purchase orders already waiting, gets an expected arrival 14 days after the dispatch.',
 			setting: saved
 		});
 	});
