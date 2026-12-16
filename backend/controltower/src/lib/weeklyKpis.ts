@@ -19,7 +19,6 @@ export interface WeekKpi {
     delivered_orders: number;
     on_time_delivery_rate: number | null;
     cycle_time_hours: number | null;
-    return_rate: null;
     stock_shortages: number;
     print_turnaround_hours: number | null;
     evidence: Record<string, Evidence[]>;
@@ -34,7 +33,7 @@ export function weeklyKpis(orders: Order[], messages: Row[]) {
     function bucket(time: string) {
         const key = monday(time);
         if (!weeks.has(key))
-            weeks.set(key, { week: key, delivered_orders: 0, on_time_delivery_rate: null, cycle_time_hours: null, return_rate: null, stock_shortages: 0, print_turnaround_hours: null, evidence: { on_time_delivery_rate: [], cycle_time_hours: [], return_rate: [], stock_shortages: [], print_turnaround_hours: [] } });
+            weeks.set(key, { week: key, delivered_orders: 0, on_time_delivery_rate: null, cycle_time_hours: null, stock_shortages: 0, print_turnaround_hours: null, evidence: { on_time_delivery_rate: [], cycle_time_hours: [], stock_shortages: [], print_turnaround_hours: [] } });
         return weeks.get(key)!;
     }
     for (const order of orders) {
@@ -74,5 +73,5 @@ export function weeklyKpis(orders: Order[], messages: Row[]) {
         week.cycle_time_hours = average(week.evidence.cycle_time_hours);
         week.print_turnaround_hours = average(week.evidence.print_turnaround_hours);
     }
-    return { weeks: [...weeks.values()].sort((a, b) => b.week.localeCompare(a.week)), missing_inputs: ['Return-case source is not connected; return rate is unavailable.', 'Numeric daily printing capacity is not supplied.', 'Numeric daily DHL capacity is not supplied.'], capacity: { printing: null, dhl: null }, forecast_due_orders: Object.entries(orders.filter(o => o.status !== 'delivered').reduce<Record<string, number>>((map, o) => { map[o.promisedDeliveryDate] = (map[o.promisedDeliveryDate] ?? 0) + 1; return map; }, {})).sort(([a], [b]) => a.localeCompare(b)).map(([date, orders]) => ({ date, orders })) };
+    return { weeks: [...weeks.values()].sort((a, b) => b.week.localeCompare(a.week)), missing_inputs: ['Numeric daily printing capacity is not supplied.', 'Numeric daily DHL capacity is not supplied.'], capacity: { printing: null, dhl: null }, forecast_due_orders: Object.entries(orders.filter(o => o.status !== 'delivered').reduce<Record<string, number>>((map, o) => { map[o.promisedDeliveryDate] = (map[o.promisedDeliveryDate] ?? 0) + 1; return map; }, {})).sort(([a], [b]) => a.localeCompare(b)).map(([date, orders]) => ({ date, orders })) };
 }

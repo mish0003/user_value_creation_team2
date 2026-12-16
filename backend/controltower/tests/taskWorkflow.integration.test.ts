@@ -107,3 +107,14 @@ describe('rejected demand and persistent task decisions', () => {
     });
 
 });
+
+it('omits legacy returns from order responses and tasks while preserving active printing problems',async()=>{
+ const body=example('order_created');
+ expect((await send(body)).status).toBe(202);
+ await storage.client.order.update({where:{orderNumber:String(body.data.order_number)},data:{openExceptions:JSON.stringify(['return','print_breakdown'])}});
+ const orders=await (await fetch(`${baseUrl}/api/orders`)).json();
+ expect(orders.data.orders[0].open_exceptions).toEqual(['print_breakdown']);
+ const tasks=await (await fetch(`${baseUrl}/api/tasks`)).json();
+ expect(tasks.data.tasks).toHaveLength(1);
+ expect(tasks.data.tasks[0].issue).toBe('print breakdown');
+});
