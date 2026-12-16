@@ -1,11 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { shipmentService } from '../services/index.js';
+import { shipmentService, outboxService } from '../services/index.js';
 import { asyncHandler } from '../middleware/errorHandling.js';
 import { createMeta } from '../lib/messages.js';
 import { isValidReferenceNumber } from '../lib/orderNumber.js';
-import { sendControlTowerEvent } from '../lib/controlTower.js';
-import { notifyPrintingBlanksReady } from '../lib/printing.js';
 import {
   FAILED_DELIVERY_REASONS,
   SHIPMENT_LEGS,
@@ -144,7 +142,7 @@ shipmentsRouter.get('/:shipmentId', asyncHandler(async (req, res) => {
 // POST /api/shipments/:shipmentId/status - triggered by the DHL UI buttons (T19)
 shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
   const body = updateStatusSchema.parse(req.body);
-  const shipment = await shipmentService.updateStatus(String(req.params.shipmentId), {
+  const result = await shipmentService.updateStatus(String(req.params.shipmentId), {
     status: body.status,
     eta: body.eta ? new Date(body.eta) : undefined,
     timestamp: body.timestamp ? new Date(body.timestamp) : undefined,
@@ -152,7 +150,7 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
     nextAttemptDate: body.next_attempt_date,
   });
 
-  if (!shipment) {
+  if (!result) {
     res.status(404).json({
       meta: createMeta('error'),
       error: { code: 'NOT_FOUND', message: 'Shipment not found' },
@@ -160,48 +158,30 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
     return;
   }
 
-  let eventType: string = body.status;
-  const eventData: Record<string, unknown> = {
-    order_number: shipment.orderNumber,
-    shipment_id: shipment.shipmentId,
-    leg: shipment.leg,
-  };
+  const { shipment, outboxMessages } = result;
+  const deliveries = await outboxService.deliverNow(outboxMessages);
 
-  if (body.status === 'in_transit') {
-    eventData.eta = (shipment.eta ?? new Date()).toISOString();
-  } else if (body.status === 'delivered') {
-    eventData.delivered_at = (shipment.deliveredAt ?? new Date()).toISOString();
-  } else if (body.status === 'failed_delivery') {
-    eventType = 'delivery_failed';
-    eventData.reason = body.reason;
-    eventData.next_attempt_date = body.next_attempt_date || defaultNextAttemptDate();
-  } else if (body.status === 'unknown') {
-    eventType = 'shipment_unknown';
-    eventData.reason = 'package_lost';
-  }
-
-  const ctResult = await sendControlTowerEvent(eventType, eventData);
+  const ctDelivery = deliveries.find((d) => d.target === 'controltower');
+  const ctSent = ctDelivery?.delivered === true;
   const warnings: string[] = [];
-  if (!ctResult.sent) {
-    warnings.push(`Control tower was not reached: ${ctResult.error}`);
+  if (!ctSent) {
+    warnings.push('Control tower is not reachable right now, it will be retried automatically');
   }
 
-  let printingNotified = false;
-  if (shipment.leg === 'warehouse_to_printing' && body.status === 'delivered') {
-    const printResult = await notifyPrintingBlanksReady(shipment.orderNumber);
-    printingNotified = printResult.sent;
-    if (!printResult.sent) {
-      warnings.push(`Printing was not reached: ${printResult.error}`);
-    }
+  const shouldNotifyPrinting = shipment.leg === 'warehouse_to_printing' && body.status === 'delivered';
+  const printingDelivery = deliveries.find((d) => d.target === 'printing');
+  const printingNotified = shouldNotifyPrinting ? printingDelivery?.delivered === true : false;
+  if (shouldNotifyPrinting && !printingNotified) {
+    warnings.push('Printing is not reachable right now, it will be retried automatically');
   }
 
   res.json({
     meta: createMeta('shipment_updated'),
     data: {
       shipment: toShipmentSummary(shipment),
-      control_tower_notified: ctResult.sent,
+      control_tower_notified: ctSent,
       printing_notified: printingNotified,
-      warning: warnings.length > 0 ? `Status updated, but ${warnings.join('; ')}` : null,
+      warning: warnings.length > 0 ? `Status updated. ${warnings.join('; ')}.` : null,
     },
   });
 }));
@@ -210,9 +190,9 @@ shipmentsRouter.post('/:shipmentId/status', asyncHandler(async (req, res) => {
 shipmentsRouter.patch('/:shipmentId/eta', asyncHandler(async (req, res) => {
   const body = updateEtaSchema.parse(req.body);
   const newEta = new Date(body.eta);
-  const shipment = await shipmentService.updateEta(String(req.params.shipmentId), newEta);
+  const result = await shipmentService.updateEta(String(req.params.shipmentId), newEta);
 
-  if (!shipment) {
+  if (!result) {
     res.status(404).json({
       meta: createMeta('error'),
       error: { code: 'NOT_FOUND', message: 'Shipment not found' },
@@ -220,20 +200,18 @@ shipmentsRouter.patch('/:shipmentId/eta', asyncHandler(async (req, res) => {
     return;
   }
 
-  // Push the new ETA to the control tower using the in_transit event format from contracts.md
-  const ctResult = await sendControlTowerEvent('in_transit', {
-    order_number: shipment.orderNumber,
-    shipment_id: shipment.shipmentId,
-    leg: shipment.leg,
-    eta: (shipment.eta ?? newEta).toISOString(),
-  });
+  const { shipment, outboxMessages } = result;
+  const deliveries = await outboxService.deliverNow(outboxMessages);
+  const ctSent = deliveries.find((d) => d.target === 'controltower')?.delivered === true;
 
   res.json({
     meta: createMeta('shipment_eta_updated'),
     data: {
       shipment: toShipmentSummary(shipment),
-      control_tower_notified: ctResult.sent,
-      warning: ctResult.sent ? null : `ETA updated, but control tower was not reached: ${ctResult.error}`,
+      control_tower_notified: ctSent,
+      warning: ctSent
+        ? null
+        : 'ETA updated. Control tower is not reachable right now, it will be retried automatically.',
     },
   });
 }));

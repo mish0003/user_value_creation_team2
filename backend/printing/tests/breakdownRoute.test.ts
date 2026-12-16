@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 
 // Fake service, so these tests only check the breakdown endpoint: validation and answer (US-PR-07)
 const { reportBreakdown } = vi.hoisted(() => ({ reportBreakdown: vi.fn() }));
-vi.mock('../src/services/index.js', () => ({ printJobService: { reportBreakdown } }));
+vi.mock('../src/services/index.js', () => ({ printJobService: { reportBreakdown, getStatusLabels: async () => ({ ready_to_print: 'Ready to print', started: 'Started', machine_breakdown: 'Machine breakdown' }) } }));
 
 import { app } from '../src/app.js';
 
@@ -40,6 +40,15 @@ describe('POST /api/print-jobs/breakdown', () => {
 
     expect(response.status).toBe(200);
     expect(reportBreakdown).toHaveBeenCalledWith([2, 3], new Date('2026-12-03T14:00:00Z'));
+  });
+
+  it('tells the operator the control tower will be told automatically when it is down (#288)', async () => {
+    reportBreakdown.mockResolvedValue({ printJobs: [], controlTowerNotified: false });
+
+    const body = await (await reportBreakdownRequest({ print_job_ids: [2], expected_repair_at: '2026-12-03T14:00:00Z' })).json();
+
+    expect(body.data.control_tower_notified).toBe(false);
+    expect(body.data.warning).toBe('Breakdown saved. The control tower is not reachable now; it will be told automatically.');
   });
 
   it('answers 400 when no print job is chosen', async () => {

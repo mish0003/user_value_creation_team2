@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { GATEWAY_URL } from '#lib/api.js';
 	import {
 		loadStock,
@@ -11,10 +11,10 @@
 		canSendToPrint,
 		canRelease,
 		pickConfirmationText,
+		formatPrice,
 		stockStatusLabel,
 		lowStockAlertText,
 		orderStatusLabel,
-		formatPrice,
 		type StockRow,
 		type OrderReservations,
 		type Reservation,
@@ -29,15 +29,9 @@
 		type PurchaseOrder,
 		type ReceiptLine
 	} from '#lib/warehouse/goodsReceipt.js';
-	import {
-		loadReturnLines,
-		notReturnableReason,
-		registerReturns,
-		returnFormLines,
-		returnLinesError,
-		RETURN_CONDITION_LABELS,
-		type ReturnFormLine
-	} from '#lib/warehouse/returns.js';
+	import { changedStockCells, loadOperatorName, saveOperatorName } from '#lib/warehouse/ui.js';
+	import Toast from '#lib/warehouse/Toast.svelte';
+	import ConfirmAction from '#lib/warehouse/ConfirmAction.svelte';
 
 	let stock = $state<StockRow[]>([]);
 	let orders = $state<OrderReservations[]>([]);
@@ -46,8 +40,64 @@
 
 	// The warehouse has no login: the name is saved with the stock movement (operator_id)
 	let operatorName = $state('');
-	// The result of the last button click, shown above the tables
+	// The result of the last button click, shown as a toast at the bottom right until it is closed
 	let outcome = $state<SentToPrintOutcome | null>(null);
+
+	// The page shows one section at a time; the address (#orders, #stock, ...) decides which one
+	const sections = [
+		{ id: 'orders', label: 'Orders' },
+		{ id: 'stock', label: 'Stock' },
+		{ id: 'goods-receipt', label: 'Goods receipt' }
+	] as const;
+	type SectionId = (typeof sections)[number]['id'];
+	let section = $state<SectionId>('orders');
+
+	function showSectionFromAddress() {
+		section = sections.find((item) => `#${item.id}` === location.hash)?.id ?? 'orders';
+	}
+
+	// Orders: the ones that still need picking, and the ones that are done (sent to print or released)
+	let ordersToPick = $derived(orders.filter(canSendToPrint));
+	let ordersDone = $derived(orders.filter((order) => !canSendToPrint(order)));
+	// The one order that is opened below its row: to edit its lines, or to confirm Sent to print
+	let openOrder = $state<{ orderNumber: string; mode: 'edit' | 'confirm' } | null>(null);
+	let confirmPrintButton = $state<HTMLButtonElement | null>(null);
+
+	function toggleEdit(order: OrderReservations) {
+		const isOpen = openOrder?.orderNumber === order.order_number && openOrder.mode === 'edit';
+		openOrder = isOpen ? null : { orderNumber: order.order_number, mode: 'edit' };
+	}
+
+	async function askSendToPrint(order: OrderReservations) {
+		openOrder = { orderNumber: order.order_number, mode: 'confirm' };
+		await tick();
+		confirmPrintButton?.focus();
+	}
+
+	async function closeOrder(orderNumber: string) {
+		openOrder = null;
+		await focusOrder(orderNumber);
+	}
+
+	// A released line is no longer part of the order, so it is not listed as an item to pick.
+	// Only an order that is released completely still shows its lines.
+	function shownLines(order: OrderReservations): Reservation[] {
+		const active = order.lines.filter((line) => line.status !== 'released');
+		return active.length > 0 ? active : order.lines;
+	}
+
+	// "Mug, L, White" for a SKU, from the stock table; empty when the SKU is not in the stock
+	function productText(sku: string): string {
+		const row = stock.find((item) => item.sku === sku);
+		return row ? [row.name, row.size, row.colour].filter(Boolean).join(', ') : '';
+	}
+
+	// Stock table: only the SKUs below their reorder point, when the toggle is on
+	let onlyBelowReorderPoint = $state(false);
+	let shownStock = $derived(onlyBelowReorderPoint ? stock.filter((row) => row.below_reorder_point) : stock);
+	// The stock cells whose number just changed ("SKU:field"), so they light up for about a second
+	let flashing = $state<Record<string, boolean>>({});
+	let correctionQuantityInput = $state<HTMLInputElement | null>(null);
 	// The order whose button is being processed, so it cannot be clicked twice
 	let busyOrderNumber = $state<string | null>(null);
 	// The reservation line whose Release button is being processed
@@ -67,15 +117,23 @@
 	let receiptLines = $state<ReceiptLine[]>([]);
 	let isReceiving = $state(false);
 
-	// Returns form (US-WH-11): the order the products came back from and its lines
-	let returnOrderNumber = $state('');
-	let returnOrderShown = $state(''); // the order whose lines are shown below the field
-	let returnLines = $state<ReturnFormLine[]>([]);
-	let isReturning = $state(false);
+	// Lights up the cells whose number changed; the highlight fades by itself after about a second
+	function highlightChanges(before: StockRow[], after: StockRow[]) {
+		const keys = changedStockCells(before, after);
+		if (keys.length === 0) return;
+		flashing = { ...flashing, ...Object.fromEntries(keys.map((key) => [key, true])) };
+		setTimeout(() => {
+			const next = { ...flashing };
+			for (const key of keys) delete next[key];
+			flashing = next;
+		}, 1200);
+	}
 
 	async function refresh() {
 		try {
-			[stock, orders, purchaseOrders] = await Promise.all([loadStock(), loadOrders(), loadOpenPurchaseOrders()]);
+			const [newStock, newOrders, newPurchaseOrders] = await Promise.all([loadStock(), loadOrders(), loadOpenPurchaseOrders()]);
+			highlightChanges(stock, newStock);
+			[stock, orders, purchaseOrders] = [newStock, newOrders, newPurchaseOrders];
 			errorMessage = '';
 		} catch (error) {
 			// Show a clear message instead of an empty page when the API is not running
@@ -85,29 +143,41 @@
 		}
 	}
 
-	// "Sent to print" (US-WH-10): asks to confirm the pick, then picks the blanks, books DHL to bring them to printing,
-	// tells the control tower and reloads both tables, so the lower stock shows right away
+	// "Sent to print" (US-WH-10): after the confirm on the button (pickConfirmationText), picks the blanks, books DHL
+	// to bring them to printing, tells the control tower and reloads both tables, so the lower stock shows right away
 	async function handleSendToPrint(order: OrderReservations) {
-		if (!confirm(pickConfirmationText(order))) return;
-
+		openOrder = null;
 		busyOrderNumber = order.order_number;
+		await focusOrder(order.order_number);
 		outcome = await sendToPrint(order.order_number, operatorName);
 		busyOrderNumber = null;
 		await refresh();
+		// The picked order moves down the list, so the focus goes to the next order to pick instead of following it
+		await focusOrder(orders.find(canSendToPrint)?.order_number);
 	}
 
-	// "Release" (US-WH-06): gives the stock of one reserved line back, then reloads both tables,
-	// so the higher available stock shows right away. Asks first, because it cannot be undone.
-	async function handleRelease(line: Reservation) {
-		const confirmed = confirm(
-			`Release ${line.reservation_ref} (${line.quantity} × ${line.sku} for ${line.order_number})? The stock becomes available for other orders again.`
-		);
-		if (!confirmed) return;
+	// After Sent to print or Release the button is busy and then disappears, so the keyboard focus goes to an
+	// order row instead, or to the Orders heading when there is no such order
+	async function focusOrder(orderNumber: string | undefined) {
+		await tick();
+		const row = orderNumber ? document.getElementById(`order-row-${orderNumber}`) : null;
+		(row ?? document.getElementById('orders-heading'))?.focus();
+	}
 
+	// The question asked on the Release button before a line is released (it cannot be undone)
+	function releaseConfirmationText(line: Reservation): string {
+		return `Release ${line.reservation_ref} (${line.quantity} × ${line.sku} for ${line.order_number})? The stock becomes available for other orders again.`;
+	}
+
+	// "Release" (US-WH-06): after the confirm on the button, gives the stock of one reserved line back, then reloads
+	// both tables, so the higher available stock shows right away
+	async function handleRelease(line: Reservation) {
 		busyReservationRef = line.reservation_ref;
+		await focusOrder(line.order_number);
 		outcome = await releaseReservation(line);
 		busyReservationRef = null;
 		await refresh();
+		await focusOrder(line.order_number);
 	}
 
 	// "Save correction" (US-WH-15): sets the stock on hand of one SKU. The corrected row from the answer replaces
@@ -128,10 +198,26 @@
 		isCorrecting = false;
 		outcome = result.outcome;
 		if (result.row) {
-			stock = replaceStockRow(stock, result.row);
+			const corrected = replaceStockRow(stock, result.row);
+			highlightChanges(stock, corrected);
+			stock = corrected;
 			correctionQuantity = null;
 		}
 		await refresh();
+	}
+
+	// "Correct" on a stock row: fills in the correction form's SKU and puts the cursor in the quantity field
+	async function startCorrection(row: StockRow) {
+		correctionSku = row.sku;
+		correctionQuantity = null;
+		await tick();
+		correctionQuantityInput?.focus();
+		correctionQuantityInput?.scrollIntoView({ block: 'center' });
+	}
+
+	// The operator name is remembered in this browser (there is no login in the warehouse)
+	function rememberOperator() {
+		saveOperatorName(operatorName.trim());
 	}
 
 	// Choosing a purchase order fills in its lines with the ordered quantity
@@ -164,514 +250,450 @@
 		await refresh();
 	}
 
-	// "Show lines": loads the lines of the order the products came back from
-	async function handleFindReturnOrder(event: SubmitEvent) {
-		event.preventDefault();
-		const orderNumber = returnOrderNumber.trim().toUpperCase();
-		if (!orderNumber) {
-			outcome = { kind: 'error', message: 'Enter the order number of the returned products.' };
-			return;
-		}
-		const result = await loadReturnLines(orderNumber);
-		if ('error' in result) {
-			outcome = { kind: 'error', message: result.error };
-			returnLines = [];
-			returnOrderShown = '';
-			return;
-		}
-		returnOrderShown = orderNumber;
-		returnLines = returnFormLines(result.lines);
-		outcome = null;
-	}
-
-	// "Register return" (US-WH-11): sellable products go back into the available stock, written-off ones are recorded
-	async function handleRegisterReturn() {
-		const error = returnLinesError(returnLines);
-		if (error) {
-			outcome = { kind: 'error', message: error };
-			return;
-		}
-
-		isReturning = true;
-		outcome = await registerReturns(returnOrderShown, returnLines, operatorName);
-		isReturning = false;
-		if (outcome.kind !== 'error') {
-			// Show what can still come back now, and the higher stock in the tables
-			const result = await loadReturnLines(returnOrderShown);
-			returnLines = 'error' in result ? [] : returnFormLines(result.lines);
-		}
-		await refresh();
-	}
-
 	// Load when the page opens, and every 5 seconds, so new web shop orders appear by themselves
 	onMount(() => {
+		showSectionFromAddress();
+		operatorName = loadOperatorName();
 		refresh();
 		const timer = setInterval(refresh, 5000);
 		return () => clearInterval(timer);
 	});
 </script>
+<svelte:window onhashchange={showSectionFromAddress} />
 
 <svelte:head>
-	<title>Warehouse – stock and reservations</title>
+	<title>{sections.find((item) => item.id === section)?.label} | Warehouse Middelburg</title>
 </svelte:head>
 
-<main>
-	<h1>Warehouse (Middelburg)</h1>
-	<p>Stock per SKU and where it is, and the orders that have stock reserved.</p>
+<a href="#{section}" class="btn-secondary sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50">Skip to content</a>
 
-	{#if outcome}
-		<p class="outcome {outcome.kind}">{outcome.message}</p>
+<Toast {outcome} onclose={() => (outcome = null)} />
+
+<header class="bg-accent text-white">
+	<div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-2 px-5 pt-3">
+		<h1 class="pb-3">Warehouse Middelburg</h1>
+		<nav aria-label="Sections" class="order-last w-full self-end sm:order-none sm:w-auto">
+			<ul class="flex flex-wrap gap-1">
+				{#each sections as item (item.id)}
+					<li>
+						<a
+							href="#{item.id}"
+							aria-current={section === item.id ? 'page' : undefined}
+							class="inline-block rounded-t px-3.5 pt-2 pb-3 text-sm hover:no-underline focus-visible:outline-white {section === item.id
+								? 'bg-page text-ink hover:text-ink'
+								: 'text-white hover:bg-accent-dark hover:text-white'}"
+						>
+							{item.label}
+						</a>
+					</li>
+				{/each}
+			</ul>
+		</nav>
+		<label class="ml-auto flex items-center gap-2 pb-3 text-sm">
+			Operator
+			<input
+				class="input w-44 border-white"
+				bind:value={operatorName}
+				onchange={rememberOperator}
+				maxlength="100"
+				placeholder="Your name"
+				aria-describedby="operator-hint"
+			/>
+			<span id="operator-hint" class="sr-only">Saved with every stock change you make</span>
+		</label>
+	</div>
+</header>
+
+<main class="mx-auto grid max-w-6xl gap-8 px-5 py-6">
+	{#if section === 'orders'}
+		<!-- Orders (US-WH-13, US-WH-10, US-WH-06) -->
+		{#snippet orderLines(order: OrderReservations)}
+			<ul class="grid gap-1">
+				{#each shownLines(order) as line (line.reservation_ref)}
+					<li class="grid grid-cols-[2.5rem_5.5rem_1fr] items-baseline gap-x-3">
+						<span class="num text-base font-semibold">{line.quantity}</span>
+						<span class="font-semibold">{line.sku}</span>
+						<span class="text-ink-soft">{productText(line.sku)}</span>
+					</li>
+				{/each}
+			</ul>
+		{/snippet}
+
+		<section id="orders" aria-labelledby="orders-heading" class="grid gap-6">
+			<div class="flex flex-wrap items-start justify-between gap-x-12 gap-y-4">
+				<h2 id="orders-heading" tabindex="-1">Orders to pick{isLoading || errorMessage ? '' : ` (${ordersToPick.length})`}</h2>
+				<dl class="grid max-w-2xl grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm" aria-label="What the buttons do">
+					<dt class="flex items-baseline gap-2 font-semibold">
+						<span class="size-3 translate-y-px rounded-xs bg-accent" aria-hidden="true"></span>Sent to print
+					</dt>
+					<dd>Takes the items out of stock, books DHL to bring them to Printing and updates the control tower. Cannot be undone.</dd>
+					<dt class="flex items-baseline gap-2 font-semibold">
+						<span class="size-3 translate-y-px rounded-xs border border-line-strong bg-white" aria-hidden="true"></span>Edit
+					</dt>
+					<dd>Opens the order so you can release a line. A released line goes back to available stock.</dd>
+				</dl>
+			</div>
+
+			{#if isLoading}
+				<p aria-busy="true">Loading orders…</p>
+			{:else if errorMessage}
+				<p class="notice-error" role="alert">
+					Could not load the warehouse: {errorMessage}. Is the API gateway running on {GATEWAY_URL}?
+				</p>
+			{:else}
+				{#if ordersToPick.length === 0}
+					<p class="notice-info">Every order is picked. New web shop orders appear here by themselves.</p>
+				{:else}
+					<div class="card overflow-x-auto">
+						<table class="w-full min-w-2xl border-collapse text-sm">
+							<caption class="sr-only">Orders to pick, oldest first</caption>
+							<thead class="text-left">
+								<tr class="border-b border-line-strong">
+									<th scope="col" class="w-44 px-4 py-2 font-semibold">Order</th>
+									<th scope="col" class="px-4 py-2 font-semibold">Items</th>
+									<th scope="col" class="w-60 px-4 py-2"><span class="sr-only">Actions</span></th>
+								</tr>
+							</thead>
+							{#each ordersToPick as order (order.order_number)}
+								{@const mode = openOrder?.orderNumber === order.order_number ? openOrder.mode : null}
+								{@const isBusy = busyOrderNumber === order.order_number}
+								<tbody class="border-b border-line last:border-b-0 {mode ? 'bg-surface' : ''}">
+									<tr id="order-row-{order.order_number}" tabindex="-1" class="align-top">
+										<th scope="row" class="px-4 py-3 text-left font-semibold whitespace-nowrap tabular-nums">{order.order_number}</th>
+										<td class="px-4 py-2.5">{@render orderLines(order)}</td>
+										<td class="px-4 py-2">
+											<div class="flex justify-end gap-2">
+												<button
+													type="button"
+													class="btn-secondary"
+													aria-expanded={mode === 'edit'}
+													aria-label="{mode === 'edit' ? 'Close' : 'Edit'} {order.order_number}"
+													disabled={isBusy}
+													onclick={() => toggleEdit(order)}
+												>
+													{mode === 'edit' ? 'Close' : 'Edit'}
+												</button>
+												<button
+													type="button"
+													class="btn-primary"
+													aria-label="Sent to print, {order.order_number}"
+													disabled={isBusy || mode === 'confirm'}
+													onclick={() => askSendToPrint(order)}
+												>
+													{isBusy ? 'Sending…' : 'Sent to print'}
+												</button>
+											</div>
+										</td>
+									</tr>
+									{#if mode === 'confirm'}
+										<tr>
+											<td colspan="3" class="px-4 pb-3">
+												<div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3" role="group" aria-label="Confirm Sent to print">
+													<p class="max-w-xl">{pickConfirmationText(order)}</p>
+													<div class="flex gap-2">
+														<button
+															type="button"
+															class="btn-secondary"
+															onclick={() => closeOrder(order.order_number)}
+															onkeydown={(event) => event.key === 'Escape' && closeOrder(order.order_number)}
+														>
+															Cancel
+														</button>
+														<button
+															type="button"
+															class="btn-primary"
+															bind:this={confirmPrintButton}
+															onclick={() => handleSendToPrint(order)}
+															onkeydown={(event) => event.key === 'Escape' && closeOrder(order.order_number)}
+														>
+															Confirm sent to print
+														</button>
+													</div>
+												</div>
+											</td>
+										</tr>
+									{:else if mode === 'edit'}
+										<tr>
+											<td colspan="3" class="px-4 pb-3">
+												<ul class="grid gap-2 border-t border-line pt-3">
+													{#each order.lines as line (line.reservation_ref)}
+														<li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+															<span>Line {line.line_number}: {line.quantity} × {line.sku}, reservation {line.reservation_ref}</span>
+															{#if canRelease(line)}
+																<ConfirmAction
+																	variant="quiet"
+																	label="Release"
+																	confirmLabel="Confirm release"
+																	busyLabel="Releasing…"
+																	confirmText={releaseConfirmationText(line)}
+																	busy={busyReservationRef === line.reservation_ref}
+																	onconfirm={() => handleRelease(line)}
+																/>
+															{:else}
+																<span class="text-ink-soft">{line.status === 'released' ? 'Released' : 'Picked'}</span>
+															{/if}
+														</li>
+													{/each}
+												</ul>
+											</td>
+										</tr>
+									{/if}
+								</tbody>
+							{/each}
+						</table>
+					</div>
+				{/if}
+
+				{#if ordersDone.length > 0}
+					<div class="grid gap-3">
+						<h3 class="text-base">Finished in the warehouse</h3>
+						<div class="card overflow-x-auto">
+							<table class="w-full min-w-2xl border-collapse text-sm">
+								<caption class="sr-only">Orders sent to print or released, newest first</caption>
+								<thead class="text-left">
+									<tr class="border-b border-line-strong">
+										<th scope="col" class="w-44 px-4 py-2 font-semibold">Order</th>
+										<th scope="col" class="px-4 py-2 font-semibold">Items</th>
+										<th scope="col" class="w-60 px-4 py-2 text-right font-semibold">Status</th>
+									</tr>
+								</thead>
+								<tbody>
+									{#each ordersDone as order (order.order_number)}
+										<tr id="order-row-{order.order_number}" tabindex="-1" class="border-b border-line align-top last:border-b-0">
+											<th scope="row" class="px-4 py-2.5 text-left font-medium whitespace-nowrap tabular-nums">{order.order_number}</th>
+											<td class="px-4 py-2">{@render orderLines(order)}</td>
+											<td class="px-4 py-2.5 text-right">{orderStatusLabel(order)}</td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+					</div>
+				{/if}
+			{/if}
+		</section>
 	{/if}
 
-	{#if isLoading}
-		<p>Loading stock…</p>
-	{:else if errorMessage}
-		<p class="error">Could not load the warehouse: {errorMessage}. Is the API gateway running on {GATEWAY_URL}?</p>
-	{:else}
-		<label class="operator">
-			Your name (saved with the stock movement)
-			<input bind:value={operatorName} maxlength="100" placeholder="e.g. Jan de Vries" />
-		</label>
-
-		<h2>Stock</h2>
-		<form class="correction" onsubmit={handleCorrection}>
-			<h3>Stock correction</h3>
-			<label>
-				SKU
-				<select bind:value={correctionSku}>
-					<option value="" disabled>Choose a SKU</option>
-					{#each correctableStock as row (row.sku)}
-						<option value={row.sku}>{row.sku} – {row.name}</option>
-					{/each}
-				</select>
-			</label>
-			<label>
-				Corrected quantity in Middelburg
-				<input type="number" min="0" step="1" bind:value={correctionQuantity} placeholder="e.g. 5" />
-			</label>
-			<button type="submit" disabled={isCorrecting}>Save correction</button>
-			{#if correctionRow}
-				<p class="hint">
-					Now {correctionRow.quantity_on_hand} in Middelburg, {correctionRow.quantity_reserved} reserved, re-order point
-					{correctionRow.reorder_point}. The quantity cannot be lower than the reserved stock.
-				</p>
-			{/if}
-		</form>
-
-		<form class="receipt" onsubmit={handleReceipt}>
-			<h3>Goods receipt from Hong Kong</h3>
-			{#if purchaseOrders.length === 0}
-				<p class="hint">There are no open purchase orders.</p>
-			{:else}
-				<label>
-					Purchase order
-					<select bind:value={receiptPoNumber} onchange={choosePurchaseOrder}>
-						<option value="" disabled>Choose a purchase order</option>
-						{#each purchaseOrders as order (order.po_number)}
-							<option value={order.po_number}>{purchaseOrderLabel(order)}</option>
-						{/each}
-					</select>
+	{#if section === 'stock'}
+		<!-- 1. Stock (US-WH-02, US-WH-03, US-WH-15) -->
+		<section id="stock" aria-labelledby="stock-heading" class="grid gap-3">
+			<div class="flex flex-wrap items-end justify-between gap-3">
+				<div>
+					<h2 id="stock-heading">Stock</h2>
+					<p class="hint">
+						Total owned = Hong Kong + in transit + Middelburg. Available = Middelburg − reserved; only that can be sold.
+					</p>
+				</div>
+				<label class="flex items-center gap-2 text-sm">
+					<input type="checkbox" class="size-4 accent-accent" bind:checked={onlyBelowReorderPoint} />
+					Only below reorder point
 				</label>
-				{#if receiptLines.length > 0}
-					<table class="receipt-lines">
-						<thead>
-							<tr>
-								<th>Line</th>
-								<th>SKU</th>
-								<th class="number">Ordered</th>
-								<th class="number">Received</th>
+			</div>
+
+			{#if !isLoading && !errorMessage}
+				<form class="card flex flex-wrap items-end gap-3 p-3" onsubmit={handleCorrection} aria-labelledby="correction-heading">
+					<h3 id="correction-heading" class="w-full">Stock correction</h3>
+					<label class="field">
+						SKU
+						<select class="input min-w-56" bind:value={correctionSku}>
+							<option value="" disabled>Choose a SKU</option>
+							{#each correctableStock as row (row.sku)}
+								<option value={row.sku}>{row.sku} – {row.name}</option>
+							{/each}
+						</select>
+					</label>
+					<label class="field">
+						Corrected quantity in Middelburg
+						<input
+							class="input num w-40"
+							type="number"
+							min="0"
+							step="1"
+							bind:value={correctionQuantity}
+							bind:this={correctionQuantityInput}
+							placeholder="e.g. 5"
+						/>
+					</label>
+					<button type="submit" class="btn-primary" disabled={isCorrecting}>{isCorrecting ? 'Saving…' : 'Save correction'}</button>
+					{#if correctionRow}
+						<p class="hint w-full">
+							Now <span class="tabular-nums">{correctionRow.quantity_on_hand}</span> in Middelburg,
+							<span class="tabular-nums">{correctionRow.quantity_reserved}</span> reserved, re-order point
+							<span class="tabular-nums">{correctionRow.reorder_point}</span>. The quantity cannot be lower than the reserved
+							stock.
+						</p>
+					{/if}
+				</form>
+			{/if}
+
+			{#if isLoading}
+				<div class="card overflow-hidden" aria-busy="true" aria-label="Loading stock">
+					<div class="h-9 border-b border-line bg-surface"></div>
+					{#each [1, 2, 3, 4] as row (row)}
+						<div class="flex gap-4 border-b border-line px-4 py-3 last:border-b-0">
+							<div class="h-3.5 w-20 rounded bg-line motion-safe:animate-pulse"></div>
+							<div class="h-3.5 flex-1 rounded bg-line motion-safe:animate-pulse"></div>
+							<div class="h-3.5 w-24 rounded bg-line motion-safe:animate-pulse"></div>
+						</div>
+					{/each}
+					<p class="sr-only">Loading stock…</p>
+				</div>
+			{:else if errorMessage}
+				<p class="notice-error" role="alert">
+					Could not load the warehouse: {errorMessage}. Is the API gateway running on {GATEWAY_URL}?
+				</p>
+			{:else if stock.length === 0}
+				<p class="notice-info">There are no products yet.</p>
+			{:else}
+				<div class="card max-h-[65vh] overflow-auto">
+					<table class="w-full border-collapse text-sm">
+						<caption class="sr-only">Stock per SKU and where it is</caption>
+						<thead class="sticky top-0 z-10 bg-surface text-xs text-ink-soft">
+							<tr class="border-b border-line">
+								<th scope="col" class="px-3 py-2 text-left font-semibold">SKU</th>
+								<th scope="col" class="px-3 py-2 text-left font-semibold">Name</th>
+								<th scope="col" class="num px-3 py-2 font-semibold">Price</th>
+								<th scope="col" class="num px-3 py-2 font-semibold">Hong Kong</th>
+								<th scope="col" class="num px-3 py-2 font-semibold">In transit</th>
+								<th scope="col" class="num px-3 py-2 font-semibold">Middelburg</th>
+								<th scope="col" class="num px-3 py-2 font-semibold">Total owned</th>
+								<th scope="col" class="num px-3 py-2 font-semibold">Reserved</th>
+								<th scope="col" class="num px-3 py-2 font-semibold">Available</th>
+								<th scope="col" class="num px-3 py-2 font-semibold">Reorder point</th>
+								<th scope="col" class="px-3 py-2 text-left font-semibold">Status</th>
+								<th scope="col" class="px-3 py-2 text-left font-semibold">On product list</th>
+								<th scope="col" class="px-3 py-2"><span class="sr-only">Correct</span></th>
 							</tr>
 						</thead>
 						<tbody>
-							{#each receiptLines as line (line.line_number)}
-								<tr>
-									<td>{line.line_number}</td>
-									<td>{line.sku}</td>
-									<td class="number">{line.requested_quantity}</td>
-									<td class="number">
-										<input
-											type="number"
-											min="0"
-											step="1"
-											bind:value={line.quantity}
-											aria-label="Received quantity of {line.sku}"
-										/>
+							{#each shownStock as row (row.sku)}
+								<tr class="border-b border-line last:border-b-0 hover:bg-surface">
+									<th
+										scope="row"
+										class="border-l-4 px-3 py-2 text-left font-mono text-xs font-semibold {row.below_reorder_point
+											? 'border-l-warning-edge'
+											: 'border-l-transparent'}"
+									>
+										{row.sku}
+									</th>
+									<td class="px-3 py-2 whitespace-nowrap">
+										{row.name}
+										<span class="hint ml-1">{[row.size, row.colour].filter(Boolean).join(' · ')}</span>
 									</td>
+									<td class="num px-3 py-2">{formatPrice(row.unit_price_cents)}</td>
+									{#each [['quantity_hong_kong', row.quantity_hong_kong], ['quantity_in_transit', row.quantity_in_transit], ['quantity_on_hand', row.quantity_on_hand]] as [field, value] (field)}
+										<td class="num px-3 py-2" class:flash={flashing[`${row.sku}:${field}`]}>{value}</td>
+									{/each}
+									<td class="num px-3 py-2 font-semibold" class:flash={flashing[`${row.sku}:quantity_owned`]}>
+										{row.quantity_owned}
+									</td>
+									<td class="num px-3 py-2" class:flash={flashing[`${row.sku}:quantity_reserved`]}>{row.quantity_reserved}</td>
+									<td class="num px-3 py-2 font-semibold" class:flash={flashing[`${row.sku}:available_quantity`]}>
+										{row.available_quantity}
+									</td>
+									<td class="num px-3 py-2 text-ink-soft" class:flash={flashing[`${row.sku}:reorder_point`]}>
+										{row.reorder_point}
+									</td>
+									<td class="px-3 py-2">
+										<div class="flex flex-wrap items-center gap-1.5">
+											{#if row.below_reorder_point}
+												<span class="badge-warning">{stockStatusLabel(row)}</span>
+											{:else}
+												<span class="badge-neutral">OK</span>
+											{/if}
+											{#if row.low_stock_alert_open}
+												<span class="hint">{lowStockAlertText(row)}</span>
+											{/if}
+										</div>
+									</td>
+									<td class="px-3 py-2">{row.on_product_list ? 'Yes' : 'No – not sold in the web shop'}</td>
+									<td class="px-3 py-2 text-right">
+										{#if row.on_product_list}
+											<button
+												type="button"
+												class="btn-quiet"
+												onclick={() => startCorrection(row)}
+												aria-label="Correct the stock of {row.sku}"
+											>
+												Correct
+											</button>
+										{/if}
+									</td>
+								</tr>
+							{:else}
+								<tr>
+									<td colspan="13" class="px-3 py-4 text-ink-soft">No SKU is below its reorder point.</td>
 								</tr>
 							{/each}
 						</tbody>
 					</table>
-					<p class="hint">
-						Change a quantity when more or less arrived than was ordered; the warehouse then saves a quantity mismatch
-						alert.
-					</p>
-				{/if}
-				<button type="submit" disabled={isReceiving || receiptLines.length === 0}>Register receipt</button>
+				</div>
 			{/if}
-		</form>
+		</section>
+	{/if}
 
-		{#if stock.length === 0}
-			<p>There are no products yet.</p>
-		{:else}
-			<table>
-				<thead>
-					<tr>
-						<th rowspan="2">SKU</th>
-						<th rowspan="2">Product</th>
-						<th rowspan="2">Size</th>
-						<th rowspan="2">Colour</th>
-						<th rowspan="2">Price</th>
-						<th colspan="4" class="group">Where the stock is (US-WH-03)</th>
-						<th colspan="2" class="group">Available to sell</th>
-						<th rowspan="2" class="number">Re-order point</th>
-						<th rowspan="2">Status</th>
-						<th rowspan="2">On product list</th>
-					</tr>
-					<tr>
-						<th class="number">Middelburg</th>
-						<th class="number">In transit</th>
-						<th class="number">Hong Kong</th>
-						<th class="number">Total owned</th>
-						<th class="number">Reserved</th>
-						<th class="number">Available</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each stock as row (row.sku)}
-						<tr class:low={row.below_reorder_point}>
-							<td>{row.sku}</td>
-							<td>{row.name}</td>
-							<td>{row.size ?? '-'}</td>
-							<td>{row.colour ?? '-'}</td>
-							<td>{formatPrice(row.unit_price_cents)}</td>
-							<td class="number">{row.quantity_on_hand}</td>
-							<td class="number">{row.quantity_in_transit}</td>
-							<td class="number">{row.quantity_hong_kong}</td>
-							<td class="number"><strong>{row.quantity_owned}</strong></td>
-							<td class="number">{row.quantity_reserved}</td>
-							<td class="number"><strong>{row.available_quantity}</strong></td>
-							<td class="number">{row.reorder_point}</td>
-							<td>
-								{#if row.below_reorder_point}
-									<span class="label-low">{stockStatusLabel(row)}</span>
-								{/if}
-								{#if row.low_stock_alert_open}
-									<span class="label-alerted">{lowStockAlertText(row)}</span>
-								{/if}
-							</td>
-							<td>{row.on_product_list ? 'Yes' : 'No – not sold in the web shop'}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-			<p class="hint">
-				Total owned = Middelburg + in transit + Hong Kong. Available = Middelburg − reserved; stock in transit or in Hong
-				Kong cannot be sold yet. SKUs whose available stock is below the re-order point are marked 'Below reorder point'.
-			</p>
-		{/if}
-
-		<h2>Orders with reserved stock</h2>
-		<p class="hint">Orders still to pick are at the top, oldest first.</p>
-
-		{#if orders.length === 0}
-			<p>There are no reservations yet.</p>
-		{:else}
-			<table>
-				<thead>
-					<tr>
-						<th>Order number</th>
-						<th>Lines</th>
-						<th>Status</th>
-						<th></th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each orders as order (order.order_number)}
-						<tr>
-							<td>{order.order_number}</td>
-							<td>
-								{#each order.lines as line (line.reservation_ref)}
-									<div class="line">
-										{line.line_number}. {line.sku} × {line.quantity} <small>({line.reservation_ref}, {line.status})</small>
-										{#if canRelease(line)}
-											<button
-												class="release"
-												onclick={() => handleRelease(line)}
-												disabled={busyReservationRef === line.reservation_ref}
-											>
-												Release
-											</button>
-										{/if}
-									</div>
+	{#if section === 'goods-receipt'}
+		<!-- 3. Goods receipt (US-WH-09) -->
+		<section id="goods-receipt" aria-labelledby="receipt-heading" class="grid gap-3">
+			<h2 id="receipt-heading">Goods receipt</h2>
+			{#if !isLoading && !errorMessage}
+				<form class="card grid gap-3 p-3" onsubmit={handleReceipt}>
+					{#if purchaseOrders.length === 0}
+						<p class="hint">There are no open purchase orders.</p>
+					{:else}
+						<label class="field max-w-xl">
+							Purchase order from Hong Kong
+							<select class="input" bind:value={receiptPoNumber} onchange={choosePurchaseOrder}>
+								<option value="" disabled>Choose a purchase order</option>
+								{#each purchaseOrders as order (order.po_number)}
+									<option value={order.po_number}>{purchaseOrderLabel(order)}</option>
 								{/each}
-							</td>
-							<td><span class:to-pick={canSendToPrint(order)}>{orderStatusLabel(order)}</span></td>
-							<td>
-								{#if canSendToPrint(order)}
-									<button
-										onclick={() => handleSendToPrint(order)}
-										disabled={busyOrderNumber === order.order_number}
-									>
-										Sent to print
-									</button>
-								{/if}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		{/if}
-
-		<h2>Returns</h2>
-		<form class="returns" onsubmit={handleFindReturnOrder}>
-			<label>
-				Order number of the returned products
-				<input bind:value={returnOrderNumber} placeholder="e.g. ORD-2026-000102" autocomplete="off" />
-			</label>
-			<button type="submit">Show lines</button>
-		</form>
-		{#if returnOrderShown && returnLines.length > 0}
-			<table class="return-lines">
-				<thead>
-					<tr>
-						<th>Line</th>
-						<th>SKU</th>
-						<th class="number">Shipped</th>
-						<th class="number">Already returned</th>
-						<th class="number">Returned now</th>
-						<th>Condition</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each returnLines as line (line.line_number)}
-						<tr>
-							<td>{line.line_number}</td>
-							<td>{line.sku}</td>
-							<td class="number">{line.quantity_shipped}</td>
-							<td class="number">{line.quantity_returned}</td>
-							{#if notReturnableReason(line)}
-								<td colspan="2" class="hint">{notReturnableReason(line)}</td>
-							{:else}
-								<td class="number">
-									<input
-										type="number"
-										min="0"
-										max={line.returnable_quantity}
-										step="1"
-										bind:value={line.quantity}
-										aria-label="Returned quantity of {line.sku}, line {line.line_number}"
-									/>
-								</td>
-								<td>
-									<select bind:value={line.condition} aria-label="Condition of {line.sku}, line {line.line_number}">
-										{#each Object.entries(RETURN_CONDITION_LABELS) as [value, label] (value)}
-											<option {value}>{label}</option>
-										{/each}
-									</select>
-								</td>
-							{/if}
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-			<p class="hint">
-				Sellable products go back on the shelf and into the available stock. Written-off products are only recorded. To
-				return some of a line as sellable and some as written off, register them one after the other.
-			</p>
-			<button onclick={handleRegisterReturn} disabled={isReturning}>Register return</button>
-		{/if}
+							</select>
+						</label>
+						{#if receiptLines.length > 0}
+							<table class="w-full max-w-xl border-collapse text-sm">
+								<caption class="sr-only">Ordered and received quantity per SKU</caption>
+								<thead class="text-xs text-ink-soft">
+									<tr class="border-b border-line">
+										<th scope="col" class="py-1.5 pr-3 text-left font-semibold">Line</th>
+										<th scope="col" class="py-1.5 pr-3 text-left font-semibold">SKU</th>
+										<th scope="col" class="num py-1.5 pr-3 font-semibold">Ordered</th>
+										<th scope="col" class="num py-1.5 font-semibold">Received</th>
+									</tr>
+								</thead>
+								<tbody>
+									{#each receiptLines as line (line.line_number)}
+										<tr class="border-b border-line last:border-b-0">
+											<td class="py-1.5 pr-3 tabular-nums">{line.line_number}</td>
+											<td class="py-1.5 pr-3 font-mono text-xs font-semibold">{line.sku}</td>
+											<td class="num py-1.5 pr-3">{line.requested_quantity}</td>
+											<td class="num py-1.5">
+												<input
+													class="input num w-24"
+													type="number"
+													min="0"
+													step="1"
+													bind:value={line.quantity}
+													aria-label="Received quantity of {line.sku}"
+												/>
+											</td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+							<p class="hint">
+								Change a quantity when more or less arrived than was ordered; the warehouse then saves a quantity mismatch
+								alert.
+							</p>
+						{/if}
+						<div>
+							<button type="submit" class="btn-primary" disabled={isReceiving || receiptLines.length === 0}>
+								{isReceiving ? 'Registering…' : 'Register receipt'}
+							</button>
+						</div>
+					{/if}
+				</form>
+			{/if}
+		</section>
 	{/if}
 </main>
-
-<style>
-	main {
-		font-family: system-ui, sans-serif;
-		max-width: 1100px;
-		margin: 2rem auto;
-		padding: 0 1rem;
-	}
-
-	table {
-		width: 100%;
-		border-collapse: collapse;
-	}
-
-	th,
-	td {
-		text-align: left;
-		padding: 0.5rem;
-		border-bottom: 1px solid #ddd;
-		vertical-align: top;
-	}
-
-	.number {
-		text-align: right;
-	}
-
-	th.group {
-		text-align: center;
-		border-bottom: 1px solid #999;
-	}
-
-	.line {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		margin-bottom: 0.25rem;
-	}
-
-	button.release {
-		font-size: 0.8rem;
-		padding: 0.1rem 0.5rem;
-	}
-
-	.low {
-		color: #b00020;
-		font-weight: 600;
-	}
-
-	.to-pick {
-		font-weight: 600;
-		color: #8a5300;
-	}
-
-	.label-alerted {
-		display: inline-block;
-		margin-left: 0.25rem;
-		color: #555;
-		font-size: 0.85rem;
-		white-space: nowrap;
-	}
-
-	.label-low {
-		background: #fdecea;
-		color: #b00020;
-		border-radius: 4px;
-		padding: 0.1rem 0.4rem;
-		white-space: nowrap;
-	}
-
-	.hint {
-		color: #555;
-		font-size: 0.9rem;
-	}
-
-	.operator {
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-		max-width: 20rem;
-		margin-bottom: 1rem;
-	}
-
-	input,
-	select {
-		padding: 0.4rem;
-		font: inherit;
-	}
-
-	.returns {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: 0.75rem;
-		margin-bottom: 1rem;
-	}
-
-	.returns label {
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-	}
-
-	.return-lines {
-		max-width: 48rem;
-		margin-bottom: 0.5rem;
-	}
-
-	.return-lines input {
-		width: 5rem;
-		text-align: right;
-	}
-
-	.receipt {
-		padding: 0.75rem 1rem;
-		margin-bottom: 1rem;
-		border: 1px solid #ddd;
-		border-radius: 4px;
-	}
-
-	.receipt h3 {
-		margin: 0 0 0.5rem;
-		font-size: 1rem;
-	}
-
-	.receipt label {
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-		max-width: 32rem;
-		margin-bottom: 0.5rem;
-	}
-
-	.receipt-lines {
-		max-width: 32rem;
-		margin-bottom: 0.5rem;
-	}
-
-	.receipt-lines input {
-		width: 6rem;
-		text-align: right;
-	}
-
-	.correction {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: 0.75rem;
-		padding: 0.75rem 1rem;
-		margin-bottom: 1rem;
-		border: 1px solid #ddd;
-		border-radius: 4px;
-	}
-
-	.correction h3 {
-		width: 100%;
-		margin: 0;
-		font-size: 1rem;
-	}
-
-	.correction label {
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-	}
-
-	.correction .hint {
-		width: 100%;
-		margin: 0;
-	}
-
-	.outcome {
-		padding: 0.75rem 1rem;
-		border-radius: 4px;
-	}
-
-	.success {
-		background: #e6f4ea;
-		color: #1e6b34;
-	}
-
-	.warning {
-		background: #fff4e5;
-		color: #8a5300;
-	}
-
-	.error {
-		color: #b00020;
-	}
-
-	.outcome.error {
-		background: #fdecea;
-	}
-</style>

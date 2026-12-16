@@ -90,3 +90,6 @@ button { cursor:pointer; }
 .ct-main section[aria-labelledby=task-heading] label { display:inline-flex;flex-direction:column;align-items:stretch;vertical-align:top;margin:0 12px 12px 0;gap:6px; }
 .ct-main .ct-current { background:#203c60;color:white; }
 @media (max-width:700px) { .ct-main section[aria-labelledby=task-heading] label { display:flex;margin:0 0 12px; } .ct-main input { max-width:100%; } .ct-main .alerts-box ul,.ct-main section[aria-labelledby=task-heading] ul { grid-template-columns:minmax(0,1fr); } }
+
+/* US-CT-32: the blue focus ring is hard to see on the dark side menu (1.9:1); a white ring has more than 15:1 there */
+.ct-nav :focus-visible { outline-color:#ffffff; }

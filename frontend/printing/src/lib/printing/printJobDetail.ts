@@ -1,5 +1,6 @@
 import { api, GATEWAY_URL } from '#lib/api.js';
 import type { PrintJob } from './printJobs';
+import type { Badge } from './statusBadge';
 
 // US-PR-04: one print job with everything the operator needs to print it
 export type PrintJobDetail = PrintJob & {
@@ -7,8 +8,32 @@ export type PrintJobDetail = PrintJob & {
 	size: string | null;
 	quantity: number;
 	text: string | null; // exactly as the customer entered it; null when there is no text
-	has_photo: boolean;
 };
+
+// #280: what the operator checks before "Printed / ready to ship", so a wrong print is not shipped
+export const PRINT_CHECKLIST = [
+	'Right product and size',
+	'Text is exactly as ordered',
+	'Photo is sharp and in the right place',
+	'No smudges or stains'
+];
+
+// The Printed button only works when every point of the checklist is ticked
+export function isChecklistDone(tickedPoints: string[]): boolean {
+	return PRINT_CHECKLIST.every((point) => tickedPoints.includes(point));
+}
+
+// #280: a photo with a short side below this many pixels looks blurry on a mug (agreed with the team: 600 px)
+export const MIN_PHOTO_SIDE_PX = 600;
+
+// The badge next to the photo: its size in pixels, amber when it is too small for a sharp print
+export function photoQualityBadge(width: number, height: number): Badge {
+	const size = `${width} × ${height} px`;
+	if (Math.min(width, height) < MIN_PHOTO_SIDE_PX) {
+		return { label: `Low resolution · ${size}`, tone: 'attention', icon: 'warning' };
+	}
+	return { label: `Good for print · ${size}`, tone: 'done', icon: 'check' };
+}
 
 // The photo as a local link that works for <img> and for the Download button, or a message why it is missing
 export type PhotoResult = { ok: true; url: string; contentType: string } | { ok: false; message: string };

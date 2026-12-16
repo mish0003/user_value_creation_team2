@@ -1,10 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   bookShipment,
-  sendPrintBreakdownEvent,
-  sendPrintRepairedEvent,
-  sendPrintedEvent,
-  sendPrintStartedEvent,
+  postEnvelope,
   NO_SIZE,
 } from '../src/services/partnerClients.js';
 
@@ -92,63 +89,33 @@ describe('bookShipment', () => {
   });
 });
 
-describe('sendPrintBreakdownEvent', () => {
-  it('sends print_breakdown with each affected order once, the print job ids and the repair time', async () => {
-    const fetchMock = fakeFetch(202, { data: { event_id: 1 } });
+describe('postEnvelope (#288, the outbox sender)', () => {
+  const message = '{"meta":{"message_id":"a"},"data":{}}';
 
-    await sendPrintBreakdownEvent(
-      [
-        { id: 2, orderNumber: 'ORD-2026-000102' },
-        { id: 3, orderNumber: 'ORD-2026-000102' },
-        { id: 4, orderNumber: 'ORD-2026-000104' },
-      ],
-      new Date('2026-12-03T14:00:00Z'),
-    );
+  it('sends the saved message exactly as it is, and gives null when it was delivered', async () => {
+    const fetchMock = fakeFetch(202, {});
 
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3006/api/events');
-    const body = sentBody(fetchMock);
-    expect(body.meta.message_type).toBe('print_breakdown');
-    expect(body.data).toEqual({
-      affected_order_numbers: ['ORD-2026-000102', 'ORD-2026-000104'],
-      affected_print_job_ids: [2, 3, 4],
-      expected_repair_at: '2026-12-03T14:00:00.000Z',
-    });
+    const error = await postEnvelope('http://controltower:3006/api/events', message);
+
+    expect(error).toBeNull();
+    expect(fetchMock.mock.calls[0][1].body).toBe(message);
   });
-});
 
-describe('sendPrintRepairedEvent', () => {
-  it('sends print_repaired with the repaired orders and the print job ids', async () => {
-    const fetchMock = fakeFetch(202, { data: { event_id: 2 } });
+  it('counts 409 as delivered: the control tower already has this message', async () => {
+    fakeFetch(409, { error: { message: 'duplicate' } });
 
-    await sendPrintRepairedEvent(['ORD-2026-000102'], [2, 3]);
-
-    const body = sentBody(fetchMock);
-    expect(body.meta.message_type).toBe('print_repaired');
-    expect(body.data).toEqual({ affected_order_numbers: ['ORD-2026-000102'], affected_print_job_ids: [2, 3] });
+    expect(await postEnvelope('http://controltower:3006/api/events', message)).toBeNull();
   });
-});
 
-describe('sendPrintStartedEvent', () => {
-  it('sends print_started with the order number and the print job id', async () => {
-    const fetchMock = fakeFetch(202, { data: { event_id: 1 } });
+  it('gives the reason when the control tower answers with an error', async () => {
+    fakeFetch(500, { error: { message: 'database locked' } });
 
-    await sendPrintStartedEvent(job);
-
-    const body = sentBody(fetchMock);
-    expect(body.meta.message_type).toBe('print_started');
-    expect(body.data).toEqual({ order_number: 'ORD-2026-000102', print_job_id: 3 });
+    expect(await postEnvelope('http://controltower:3006/api/events', message)).toBe('HTTP 500: database locked');
   });
-});
 
-describe('sendPrintedEvent', () => {
-  it('sends one printed event for the order with all its print job ids', async () => {
-    const fetchMock = fakeFetch(202, { data: { event_id: 1 } });
+  it('gives the reason instead of crashing when the control tower cannot be reached', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
 
-    await sendPrintedEvent([job, { ...job, id: 4 }]);
-
-    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3006/api/events');
-    const body = sentBody(fetchMock);
-    expect(body.meta.message_type).toBe('printed');
-    expect(body.data).toEqual({ order_number: 'ORD-2026-000102', print_job_ids: [3, 4] });
+    expect(await postEnvelope('http://controltower:3006/api/events', message)).toBe('fetch failed');
   });
 });

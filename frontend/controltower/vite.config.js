@@ -7,5 +7,7 @@ export default defineConfig({
   server: { port: 5176 },
   test: {
     include: ['src/**/*.{test,spec}.{js,ts}'],
+    // Vitest gives every .css file as an empty string; contrast.test.ts reads the colours in app.css (US-CT-32)
+    css: { include: [/app\.css/] },
   },
 });

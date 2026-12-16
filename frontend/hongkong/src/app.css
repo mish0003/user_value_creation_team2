@@ -1,0 +1,373 @@
+/* Hong Kong supplier portal: the look of an export manufacturer's supplier portal.
+   Hong Kong red for the brand, buttons and links, warm white "paper" behind white cards, and a little gold as accent.
+   Status colours stay the same on every page: amber still to dispatch, green dispatched, blue in transit, red in customs.
+   Only the Hong Kong frontend uses this file; the other partner frontends keep their own look.
+
+   The pages still have their own scoped styles. The rules below start with ".hk-app .hk-main" so they win over those,
+   which keeps this restyle out of the page files (and out of the way of the open customs and lead time PRs). */
+
+:root {
+	--hk-red: #c8102e;
+	--hk-red-dark: #9e0b24;
+	--hk-red-soft: #fdecef;
+	--hk-gold: #d4ad55;
+	--hk-gold-text: #7a5a12;
+	--hk-cream: #fff8e8;
+	--hk-ink: #221b17;
+	--hk-muted: #5e554e;
+	--hk-line: #ece3da;
+	--hk-field: #8f8379;
+	--hk-page: #faf6f1;
+	--hk-radius: 10px;
+	--hk-shadow: 0 1px 2px rgb(34 27 23 / 0.06), 0 4px 14px rgb(34 27 23 / 0.05);
+
+	font-family: system-ui, -apple-system, 'Segoe UI', 'PingFang HK', 'Noto Sans HK', 'Microsoft JhengHei', sans-serif;
+	color: var(--hk-ink);
+	background: var(--hk-page);
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	font-size: 15px;
+	line-height: 1.55;
+}
+
+a {
+	color: var(--hk-red);
+	text-underline-offset: 3px;
+}
+
+a:hover {
+	color: var(--hk-red-dark);
+}
+
+:focus-visible {
+	outline: 3px solid var(--hk-red);
+	outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+}
+
+/* Skip link: hidden until it gets the keyboard focus */
+.hk-skip {
+	position: absolute;
+	left: 1rem;
+	top: -4rem;
+	z-index: 100;
+	padding: 0.6rem 1rem;
+	border: 2px solid var(--hk-red);
+	border-radius: 8px;
+	background: #fff;
+	font-weight: 600;
+}
+
+.hk-skip:focus {
+	top: 1rem;
+}
+
+.hk-wrap {
+	width: min(1180px, 100% - 2.5rem);
+	margin-inline: auto;
+}
+
+/* Thin dark strip above the header: where the goods come from and go to */
+.hk-topbar {
+	background: var(--hk-ink);
+	color: #f3e9dc;
+	font-size: 12.5px;
+}
+
+.hk-topbar .hk-wrap {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 0.25rem 1.5rem;
+	padding-block: 0.4rem;
+}
+
+.hk-header {
+	position: sticky;
+	top: 0;
+	z-index: 30;
+	background: #fff;
+	border-bottom: 3px solid var(--hk-red);
+	box-shadow: var(--hk-shadow);
+}
+
+.hk-header .hk-wrap {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem 2rem;
+	min-height: 72px;
+	padding-block: 0.6rem;
+}
+
+.hk-brand {
+	display: flex;
+	align-items: center;
+	gap: 0.85rem;
+	color: var(--hk-ink);
+	text-decoration: none;
+}
+
+.hk-brand:hover {
+	color: var(--hk-ink);
+}
+
+.hk-logo {
+	flex: none;
+	width: 54px;
+	height: 36px;
+	filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.18));
+}
+
+.hk-brand-name {
+	display: grid;
+	line-height: 1.25;
+}
+
+.hk-brand-name strong {
+	font-size: 18px;
+	letter-spacing: 0.01em;
+}
+
+.hk-brand-name span {
+	color: var(--hk-muted);
+	font-size: 13px;
+}
+
+.hk-brand-name [lang] {
+	color: var(--hk-red);
+	font-weight: 600;
+	letter-spacing: 0.08em;
+}
+
+.hk-nav ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.hk-nav a {
+	display: block;
+	padding: 0.55rem 0.95rem;
+	border-radius: 8px;
+	color: var(--hk-ink);
+	font-size: 14px;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.hk-nav a:hover {
+	background: var(--hk-red-soft);
+	color: var(--hk-red-dark);
+}
+
+.hk-nav a[aria-current='page'] {
+	background: var(--hk-red);
+	color: #fff;
+}
+
+/* The footer stays at the bottom of the window, also on short pages */
+.hk-app {
+	display: flex;
+	flex-direction: column;
+	min-height: 100vh;
+}
+
+.hk-main {
+	flex: 1;
+	padding-block: 1.75rem 3rem;
+}
+
+.hk-main:focus {
+	outline: none;
+}
+
+.hk-footer {
+	border-top: 1px solid var(--hk-line);
+	background: #fff;
+	color: var(--hk-muted);
+	font-size: 13px;
+}
+
+.hk-footer .hk-wrap {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 0.5rem 1.5rem;
+	padding-block: 1.1rem;
+}
+
+/* ---------- Page content: wins over the scoped styles of the pages ---------- */
+
+/* The layout sets the width; the pages fill it */
+.hk-app .hk-main .page {
+	max-width: none;
+	margin: 0;
+	padding: 0;
+}
+
+.hk-app .hk-main h1 {
+	margin: 0 0 0.4rem;
+	font-size: 28px;
+	line-height: 1.2;
+	letter-spacing: -0.02em;
+}
+
+.hk-app .hk-main h2 {
+	margin: 1.75rem 0 0.75rem;
+	font-size: 19px;
+	letter-spacing: -0.01em;
+}
+
+.hk-app .hk-main table {
+	border-collapse: separate;
+	border-spacing: 0;
+	overflow: hidden;
+	background: #fff;
+	border: 1px solid var(--hk-line);
+	border-radius: var(--hk-radius);
+	box-shadow: var(--hk-shadow);
+	font-size: 14px;
+}
+
+.hk-app .hk-main th,
+.hk-app .hk-main td {
+	padding: 0.7rem 0.9rem;
+	border-bottom: 1px solid var(--hk-line);
+	vertical-align: top;
+}
+
+.hk-app .hk-main thead th {
+	background: var(--hk-cream);
+	color: var(--hk-gold-text);
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+	white-space: nowrap;
+}
+
+.hk-app .hk-main tbody tr:last-child > *,
+.hk-app .hk-main tfoot tr:last-child > * {
+	border-bottom: 0;
+}
+
+.hk-app .hk-main tbody tr:hover {
+	background: #fffcf6;
+}
+
+.hk-app button,
+.hk-app .hk-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem;
+	padding: 0.5rem 1rem;
+	border: 1px solid var(--hk-red);
+	border-radius: 8px;
+	background: var(--hk-red);
+	color: #fff;
+	font-size: 14px;
+	font-weight: 650;
+	line-height: 1.3;
+	text-decoration: none;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.hk-app button:hover:not(:disabled),
+.hk-app .hk-button:hover {
+	border-color: var(--hk-red-dark);
+	background: var(--hk-red-dark);
+	color: #fff;
+}
+
+.hk-app button:disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
+/* A quieter button next to the main one, e.g. "Dispatch fewer…" */
+.hk-app .hk-button.secondary {
+	background: #fff;
+	color: var(--hk-red);
+}
+
+.hk-app .hk-button.secondary:hover {
+	background: var(--hk-red-soft);
+	color: var(--hk-red-dark);
+}
+
+.hk-app input:not([type='checkbox']):not([type='radio']),
+.hk-app select,
+.hk-app textarea {
+	min-height: 40px;
+	padding: 0.5rem 0.7rem;
+	border: 1px solid var(--hk-field);
+	border-radius: 8px;
+	background: #fff;
+	color: var(--hk-ink);
+}
+
+.hk-app .hk-main label {
+	font-size: 14px;
+	font-weight: 600;
+}
+
+/* Status labels: the colours come from the pages, the pill shape from here */
+.hk-app .hk-main .status {
+	display: inline-block;
+	padding: 0.15rem 0.65rem;
+	border-radius: 999px;
+	font-size: 12.5px;
+	font-weight: 650;
+	white-space: nowrap;
+}
+
+.hk-app .hk-main .outcome,
+.hk-app .hk-main .notice {
+	padding: 0.65rem 0.9rem;
+	border-radius: 8px;
+}
+
+/* One shipment on the purchase order page (US-HK-04) */
+.hk-app .hk-main .shipment {
+	padding: 0.25rem 1.1rem 1rem;
+	background: #fff;
+	border: 1px solid var(--hk-line);
+	border-radius: var(--hk-radius);
+	box-shadow: var(--hk-shadow);
+}
+
+@media (max-width: 700px) {
+	.hk-header {
+		position: static;
+	}
+
+	.hk-app .hk-main h1 {
+		font-size: 24px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	* {
+		scroll-behavior: auto !important;
+		transition: none !important;
+	}
+}

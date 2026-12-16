@@ -63,7 +63,7 @@ export async function saveLeadTime(leadTimeDays: number, request: typeof fetch =
 	const setting: LeadTimeSetting = body.data;
 	return {
 		kind: 'success',
-		message: `Lead time saved: ${describeLeadTime(setting.lead_time_days)}. New purchase orders get a planned dispatch date ${setting.lead_time_days} days after they arrive.`,
+		message: `Lead time saved: ${describeLeadTime(setting.lead_time_days)}. New purchase orders get a planned dispatch date ${setting.lead_time_days} days after they arrive. Every dispatch from now on, also of purchase orders already waiting, gets an expected arrival ${setting.lead_time_days} days after the dispatch.`,
 		setting
 	};
 }

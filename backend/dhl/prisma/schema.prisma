@@ -54,3 +54,17 @@ model ShipmentLog {
 
   @@map("shipment_logs")
 }
+
+model OutboxMessage {
+  id           Int       @id @default(autoincrement())
+  target       String
+  messageType  String    @map("message_type")
+  payload      String
+  attempts     Int       @default(0)
+  lastError    String?   @map("last_error")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  sentAt       DateTime? @map("sent_at")
+  claimedUntil DateTime? @map("claimed_until")
+
+  @@map("outbox_messages")
+}
