@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DeliveryIndicator from '#lib/controltower/DeliveryIndicator.svelte';
   import { formatTimestamp } from '#lib/controltower/time.ts';
   import { page } from '$app/state';
   import { loadOrderDetail, type OrderDetail } from '#lib/controltower/orderDetail.ts';
@@ -53,6 +54,8 @@
       <dt>Customer type</dt><dd>{order.customer_type}</dd>
       <dt>Next update from</dt><dd>{order.responsible_partner ?? 'None — delivery complete'}</dd>
       <dt>Last update</dt><dd><time datetime={order.last_update_at}>{formatTimestamp(order.last_update_at)}</time></dd>
+      <dt>Delivery outcome</dt><dd><DeliveryIndicator {order} events={[]} /></dd>
+      <dt>Actual delivery</dt><dd>{formatTimestamp(order.delivered_at)}</dd>
       <dt>Delivery ETA</dt><dd>{formatTimestamp(order.eta)}</dd>
     </dl>
     <h2>Open exceptions</h2>

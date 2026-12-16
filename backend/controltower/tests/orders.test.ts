@@ -47,7 +47,7 @@ describe('Control Tower API', () => {
     expect(body.data.orders).toEqual([{
       order_number: order.orderNumber, customer_type: 'B2B', status: 'in_transit',
       open_exceptions: ['failed_delivery'], promised_delivery_date: '2026-11-30',
-      last_update_at: '2026-11-27T14:05:00.000Z', responsible_partner: 'dhl',
+      last_update_at: '2026-11-27T14:05:00.000Z', responsible_partner: 'dhl', eta:null, delivered_at:null,
     }]);
   });
 

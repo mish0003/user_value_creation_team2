@@ -3,7 +3,15 @@ import type { ControlTowerEvent } from './alerts';
 import { deliveryUrgency, type OrderAlert } from './orderAlerts';
 const DAY = 86400000;
 export const LATE_LEAD_TIME_FACTOR = 1.2;
-function day(value: string) { return Date.parse(value.slice(0, 10) + 'T00:00:00Z'); }
+function calendarDate(value: string): string {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return '';
+    const parts = new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+    const p = Object.fromEntries(parts.map(part=>[part.type,part.value]));
+    return `${p.year}-${p.month}-${p.day}`;
+}
+function day(value: string) { return Date.parse(calendarDate(value) + 'T00:00:00Z'); }
 // Match the webshop promise calendar: Monday–Friday, no public-holiday exclusions.
 export function workingDaysBetween(start: string, end: string): number {
     const a = day(start), b = day(end);
@@ -19,15 +27,15 @@ export function workingDaysBetween(start: string, end: string): number {
     return count;
 }
 function newest(events: ControlTowerEvent[], order: string, type: string) {
-    return events.filter(e => e.data.order_number === order && e.meta.message_type === type)
+    return events.filter(e => e.data.order_number === order && e.meta.message_type === type && e.meta.source === 'dhl' && (!e.data.leg || e.data.leg === 'print_to_customer'))
         .sort((a, b) => Date.parse(b.meta.sent_at) - Date.parse(a.meta.sent_at))[0];
 }
 export function deliveryTiming(order: OrderOverview, events: ControlTowerEvent[], now = new Date()) {
     const created = events.filter(e => e.meta.message_type === 'order_created' && e.data.order_number === order.order_number)
         .sort((a, b) => Date.parse(a.meta.sent_at) - Date.parse(b.meta.sent_at))[0];
-    const eta = newest(events, order.order_number, 'in_transit')?.data.eta;
-    const delivered = newest(events, order.order_number, 'delivered')?.data.delivered_at;
-    const today = now.toISOString().slice(0, 10);
+    const eta = order.eta ?? newest(events, order.order_number, 'in_transit')?.data.eta;
+    const delivered = order.delivered_at ?? newest(events, order.order_number, 'delivered')?.data.delivered_at;
+    const today = calendarDate(now.toISOString());
     const reference = order.status === 'delivered' && typeof delivered === 'string' ? delivered :
         typeof eta === 'string' && day(eta) > day(today) ? eta : today;
     const overdue = (order.status === 'delivered' ? day(reference) : day(today)) > day(order.promised_delivery_date);
@@ -36,7 +44,12 @@ export function deliveryTiming(order: OrderOverview, events: ControlTowerEvent[]
     const promisedDays = created ? workingDaysBetween(created.meta.sent_at, order.promised_delivery_date) : null;
     const elapsedDays = created ? workingDaysBetween(created.meta.sent_at, reference) : null;
     const lateAlert = promisedDays !== null && promisedDays > 0 && elapsedDays !== null && elapsedDays > promisedDays * LATE_LEAD_TIME_FACTOR;
-    return { health, lateAlert, promisedDays, elapsedDays, reference, urgency: deliveryUrgency(order.promised_delivery_date, reference) };
+    const outcome = order.status === 'delivered'
+        ? typeof delivered === 'string' && Number.isFinite(day(delivered))
+            ? day(delivered) > day(order.promised_delivery_date) ? 'Delivered late' : 'Delivered on time'
+            : 'Delivery time not supplied'
+        : forecastLate ? 'Projected delay' : overdue ? 'Overdue - awaiting delivery' : health;
+    return { outcome, health, lateAlert, promisedDays, elapsedDays, reference, urgency: deliveryUrgency(order.promised_delivery_date, reference) };
 }
 export function buildTimingAlerts(orders: OrderOverview[], events: ControlTowerEvent[], now = new Date()): OrderAlert[] {
     return orders.filter(order => order.status !== 'delivered' && !order.open_exceptions.includes('late_delivery')).flatMap(order => {

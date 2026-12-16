@@ -9,7 +9,7 @@ import type { OrderSummary } from '../types/index.js';
 
 export const ordersRouter = Router();
 
-function toOrderSummary(order: Order): OrderSummary {
+function toOrderSummary(order: Order & {eta?:string|null;deliveredAt?:string|null}): OrderSummary {
   const exceptions: unknown = JSON.parse(order.openExceptions);
   if (!Array.isArray(exceptions)
     || !exceptions.every((exception) => typeof exception === 'string')) {
@@ -24,6 +24,7 @@ function toOrderSummary(order: Order): OrderSummary {
     promised_delivery_date: order.promisedDeliveryDate,
     last_update_at: order.lastUpdateAt.toISOString(),
     responsible_partner: order.responsiblePartner,
+    eta: order.eta ?? null, delivered_at: order.deliveredAt ?? null,
   };
 }
 
@@ -59,7 +60,7 @@ ordersRouter.get('/:orderNumber', asyncHandler(async (req, res) => {
   }
   res.json({
     meta: createMeta('order_status'),
-    data: { ...toOrderSummary(result.order), last_event: result.lastEvent, eta: result.eta },
+    data: { ...toOrderSummary(result.order), last_event: result.lastEvent, eta: result.eta, delivered_at: result.deliveredAt ?? null },
   });
 }));
 
