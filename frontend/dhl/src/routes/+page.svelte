@@ -48,6 +48,7 @@
 
 	let shipments = $state<Shipment[]>([]);
 	let selectedLeg = $state('all');
+	let selectedStatus = $state('all');
 	let shortages = $state<ActiveShortage[]>([]);
 	let reportingShortage = $state(false);
 	let shortageDate = $state(new Date().toISOString().slice(0, 10));
@@ -58,15 +59,62 @@
 	let loadingDetailId = $state('');
 	let isLoading = $state(true);
 	let errorMessage = $state('');
+	let loadError = $state('');
 	let feedback = $state('');
 	let warning = $state('');
 	let busyId = $state('');
 	let openProblemsId = $state('');
 	let editEtaValue = $state('');
+	let mutationVersion = 0;
+
+	const LEG_FILTER_KEY = 'dhl-leg-filter';
+	const STATUS_FILTER_KEY = 'dhl-status-filter';
+	const REFRESH_INTERVAL_MS = 5000;
+
+	const LEG_OPTIONS = [
+		{ value: 'all', label: 'All legs' },
+		{ value: 'hk_to_warehouse', label: 'HK -> Warehouse' },
+		{ value: 'warehouse_to_printing', label: 'Warehouse -> Printing' },
+		{ value: 'print_to_customer', label: 'Printing -> Customer' },
+	];
+
+	const STATUS_OPTIONS = [
+		{ value: 'all', label: 'All statuses' },
+		{ value: 'booked', label: 'Booked' },
+		{ value: 'picked_up', label: 'Picked up' },
+		{ value: 'in_transit', label: 'In transit' },
+		{ value: 'delivered', label: 'Delivered' },
+		{ value: 'failed_delivery', label: 'Failed delivery' },
+		{ value: 'unknown', label: 'Unknown' },
+	];
+
+	function loadSavedFilter(key: string, validValues: string[]): string {
+		try {
+			const saved = localStorage.getItem(key);
+			if (saved && validValues.includes(saved)) {
+				return saved;
+			}
+		} catch {
+			// Ignore storage errors if localStorage is blocked
+		}
+		return 'all';
+	}
+
+	function saveFilter(key: string, value: string) {
+		try {
+			localStorage.setItem(key, value);
+		} catch {
+			// Ignore storage errors if localStorage is blocked
+		}
+	}
 
 	let openShipments = $derived(shipments.filter((s) => s.status !== 'delivered'));
 	let visibleShipments = $derived(
-		selectedLeg === 'all' ? shipments : shipments.filter((s) => s.leg === selectedLeg),
+		shipments.filter((s) => {
+			const matchesLeg = selectedLeg === 'all' || s.leg === selectedLeg;
+			const matchesStatus = selectedStatus === 'all' || s.status === selectedStatus;
+			return matchesLeg && matchesStatus;
+		}),
 	);
 
 	function toggleShortageShipment(shipmentId: string) {
@@ -132,14 +180,44 @@
 		return `${addr.recipient_name}, ${addr.street} ${addr.house_number}, ${addr.postal_code} ${addr.city} (${addr.country})`;
 	}
 
-	async function loadShipments() {
+	async function loadShipments(isBackground = false) {
+		const version = mutationVersion;
 		try {
 			const body = await api('/dhl/api/shipments');
+			if (isBackground && (busyId || reportingShortage || version !== mutationVersion)) {
+				return;
+			}
 			shipments = body.data.shipments;
+			loadError = '';
 		} catch (error) {
-			errorMessage = error instanceof Error ? error.message : 'Could not load shipments';
+			loadError = error instanceof Error ? error.message : 'Could not load shipments';
 		} finally {
 			isLoading = false;
+		}
+	}
+
+	async function refreshSelectedShipment() {
+		const openId = selectedShipment?.shipment_id;
+		if (!openId) return;
+		const version = mutationVersion;
+		try {
+			const body = await api(`/dhl/api/shipments/${openId}`);
+			if (
+				busyId ||
+				reportingShortage ||
+				version !== mutationVersion ||
+				selectedShipment?.shipment_id !== openId
+			) {
+				return;
+			}
+			const updated: ShipmentDetail = body.data.shipment;
+			const prevEtaInput = toLocalDateTimeInput(selectedShipment.eta);
+			selectedShipment = updated;
+			if (editEtaValue === prevEtaInput) {
+				editEtaValue = toLocalDateTimeInput(updated.eta);
+			}
+		} catch {
+			// Ignore background detail errors; loadShipments already handles connection errors
 		}
 	}
 
@@ -163,6 +241,7 @@
 
 	async function saveEta(shipmentId: string) {
 		if (!editEtaValue) return;
+		mutationVersion += 1;
 		busyId = shipmentId;
 		feedback = '';
 		warning = '';
@@ -197,6 +276,7 @@
 		status: string,
 		options?: { customIso?: string; reason?: string; nextAttemptDate?: string },
 	) {
+		mutationVersion += 1;
 		busyId = shipmentId;
 		openProblemsId = '';
 		feedback = '';
@@ -253,6 +333,7 @@
 
 	async function reportShortage() {
 		if (!shortageDate || selectedShortageIds.length === 0) return;
+		mutationVersion += 1;
 		reportingShortage = true;
 		feedback = '';
 		warning = '';
@@ -288,6 +369,7 @@
 	}
 
 	async function endShortage(date: string) {
+		mutationVersion += 1;
 		reportingShortage = true;
 		feedback = '';
 		warning = '';
@@ -323,9 +405,28 @@
 	}
 
 	onMount(() => {
+		selectedLeg = loadSavedFilter(
+			LEG_FILTER_KEY,
+			LEG_OPTIONS.map((o) => o.value),
+		);
+		selectedStatus = loadSavedFilter(
+			STATUS_FILTER_KEY,
+			STATUS_OPTIONS.map((o) => o.value),
+		);
 		endShortageEta = toLocalDateTimeInput(new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString());
+
 		loadShipments();
 		loadShortages();
+
+		const refreshTimer = setInterval(() => {
+			if (!busyId && !reportingShortage) {
+				loadShipments(true);
+				loadShortages();
+				refreshSelectedShipment();
+			}
+		}, REFRESH_INTERVAL_MS);
+
+		return () => clearInterval(refreshTimer);
 	});
 </script>
 
@@ -344,26 +445,46 @@
 	{#if warning}
 		<p class="warning">{warning}</p>
 	{/if}
-	{#if errorMessage}
-		<p class="error">{errorMessage}</p>
+	{#if errorMessage || loadError}
+		<p class="error">{errorMessage || loadError}</p>
 	{/if}
 
 	<div class="page-layout">
 		<div class="shipments-column">
-			<div class="leg-filter">
-				<label for="leg-filter">Leg:</label>
-				<select id="leg-filter" bind:value={selectedLeg}>
-					<option value="all">All legs</option>
-					<option value="hk_to_warehouse">HK -> Warehouse</option>
-					<option value="warehouse_to_printing">Warehouse -> Printing</option>
-					<option value="print_to_customer">Printing -> Customer</option>
-				</select>
+			<div class="filters">
+				<div class="filter-group">
+					<label for="leg-filter">Leg:</label>
+					<select
+						id="leg-filter"
+						bind:value={selectedLeg}
+						onchange={() => saveFilter(LEG_FILTER_KEY, selectedLeg)}
+					>
+						{#each LEG_OPTIONS as option}
+							<option value={option.value}>{option.label}</option>
+						{/each}
+					</select>
+				</div>
+
+				<div class="filter-group">
+					<label for="status-filter">Status:</label>
+					<select
+						id="status-filter"
+						bind:value={selectedStatus}
+						onchange={() => saveFilter(STATUS_FILTER_KEY, selectedStatus)}
+					>
+						{#each STATUS_OPTIONS as option}
+							<option value={option.value}>{option.label}</option>
+						{/each}
+					</select>
+				</div>
 			</div>
 
 			{#if isLoading}
 				<p>Loading shipments...</p>
-			{:else if visibleShipments.length === 0}
+			{:else if shipments.length === 0}
 				<p>No shipments yet.</p>
+			{:else if visibleShipments.length === 0}
+				<p>No shipments match the selected filters.</p>
 			{:else}
 				<table>
 			<thead>
@@ -755,15 +876,22 @@
 		margin-bottom: 1.5rem;
 	}
 
-	.leg-filter {
+	.filters {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 1rem;
 		margin-bottom: 0.75rem;
 		font-size: 0.9rem;
 	}
 
-	.leg-filter select {
+	.filter-group {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.filter-group select {
 		padding: 0.3rem 0.5rem;
 		border: 1px solid #d1d5db;
 		border-radius: 4px;
