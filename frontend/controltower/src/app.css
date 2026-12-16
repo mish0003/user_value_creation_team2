@@ -86,7 +86,7 @@ button { cursor:pointer; }
 .ct-main .dashboard-metrics dd { margin:3px 0 0;font-size:23px;font-weight:650; }
 .ct-main .weekly-summary { margin-bottom:18px; }
 .ct-main .weekly-summary p { margin:6px 0;font-size:12px; }
-.weekly-metrics { grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0; }
+.weekly-metrics { grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:0; }
 .ct-main .weekly-metrics dd { font-size:20px; }
 .supply-overview { margin-bottom:18px; }
 .supply-routes { display:flex;gap:16px;flex-wrap:wrap;margin:8px 0; }

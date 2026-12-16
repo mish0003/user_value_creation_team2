@@ -113,6 +113,7 @@
           <div><dt>On-time delivery</dt><dd>{formatMetric('on_time_delivery_rate',latestWeek.on_time_delivery_rate)}</dd></div>
           <div><dt>Average order cycle</dt><dd>{formatMetric('cycle_time_hours',latestWeek.cycle_time_hours)}</dd></div>
           <div><dt>Average print turnaround</dt><dd>{formatMetric('print_turnaround_hours',latestWeek.print_turnaround_hours)}</dd></div>
+          <div><dt>Stock shortage reports</dt><dd>{formatMetric('stock_shortages',latestWeek.stock_shortages)}</dd></div>
         </dl>
       {:else}<p>No reportable deliveries or print events yet.</p>{/if}
     </section>
