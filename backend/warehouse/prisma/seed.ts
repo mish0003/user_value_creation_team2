@@ -13,6 +13,7 @@ async function main() {
   // Start from empty tables, so the demo data is the same on every run.
   // Alerts, movements, purchase order lines and reservations first, because they point to inventory.
   // No low-stock alert is seeded: SKU03MP starts below its reorder point, so its first stock check opens one.
+  await prisma.outboxMessage.deleteMany(); // messages about the old demo data must not be sent after a reseed
   await prisma.warehouseAlert.deleteMany();
   await prisma.stockMovement.deleteMany();
   await prisma.replenishmentOrderLine.deleteMany();

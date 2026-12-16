@@ -3,7 +3,8 @@ import { AppError } from '../lib/errors.js';
 import { calculateAvailableQuantity, findShortages } from '../lib/stock.js';
 import { formatReservationRef } from '../lib/reservations.js';
 import { onlyProductList } from '../lib/productList.js';
-import { sendBlanksShipmentBooking, sendSentToPrintEvent } from './partnerClients.js';
+import { outboxEntry, outboxService } from './OutboxService.js';
+import type { BlanksShipmentBooking, SentToPrintData } from './partnerClients.js';
 import { bookingProductType, bookingSize, bookingWeightKg, type PickedBlank } from '../lib/blanksShipment.js';
 
 export interface OrderLineInput {
@@ -18,6 +19,7 @@ export interface SentToPrintResult {
   dhlBooked: boolean; // DHL will bring the blanks to printing, and tells printing when they are delivered
   dhlShipmentId?: string | null;
   dhlError?: string;
+  dhlRetrying: boolean; // the booking waits in the outbox; false when there is no booking to send (no weight)
   controlTowerNotified: boolean;
   controlTowerError?: string;
 }
@@ -28,11 +30,6 @@ const withSku = { stock: { select: { sku: true } } };
 // Prisma's error code for a unique constraint violation
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2002';
-}
-
-function reasonOf(result: PromiseSettledResult<unknown>): string | undefined {
-  if (result.status === 'fulfilled') return undefined;
-  return result.reason instanceof Error ? result.reason.message : 'unknown error';
 }
 
 export class ReservationService {
@@ -156,12 +153,13 @@ export class ReservationService {
   // The 'Sent to print' button (WH-09, T17).
   // 1. In one transaction: every reserved line of the order becomes picked, a SHIPMENT movement is written,
   //    and quantity_on_hand and quantity_reserved go down by the same amount (warehouse ERD, "Reservations").
-  // 2. Then DHL gets one booking for the order's blanks, from the warehouse to printing (leg warehouse_to_printing),
-  //    and the control tower gets sent_to_print. When DHL delivers the parcel, DHL tells printing the blanks are
-  //    ready; the warehouse no longer calls printing itself.
-  //    When a partner cannot be reached, the blanks stay picked and the page shows a warning.
+  //    In the same transaction the outbox gets one DHL booking for the order's blanks, from the warehouse to printing
+  //    (leg warehouse_to_printing), and sent_to_print for the control tower (S3-13). When DHL delivers the parcel,
+  //    DHL tells printing the blanks are ready; the warehouse no longer calls printing itself.
+  // 2. Then both messages are sent. When a partner cannot be reached, the blanks stay picked, the page shows a
+  //    warning and the outbox keeps sending the message until it arrives.
   async sendOrderToPrint(orderNumber: string, operatorId: string | null): Promise<SentToPrintResult> {
-    const picked = await prisma.$transaction(async (tx) => {
+    const { outgoing, dhlProblem } = await prisma.$transaction(async (tx) => {
       const lines = await tx.reservation.findMany({ where: { orderNumber } });
       if (lines.length === 0) {
         throw new AppError(404, 'NOT_FOUND', `Order ${orderNumber} has no reservations`);
@@ -201,7 +199,7 @@ export class ReservationService {
 
       // What DHL needs to know about the parcel: the products, sizes and weights of the picked blanks
       const products = await tx.inventory.findMany({ where: { id: { in: toPick.map((line) => line.stockId) } } });
-      return toPick.map((line): PickedBlank => {
+      const picked = toPick.map((line): PickedBlank => {
         const product = products.find((p) => p.id === line.stockId);
         return {
           productName: product?.productName ?? 'Blank',
@@ -210,39 +208,43 @@ export class ReservationService {
           weightGrams: product?.weightGrams ?? 0,
         };
       });
+
+      // One DHL booking for the order's blanks. DHL knows the addresses of the warehouse_to_printing leg itself;
+      // the weight comes from the products. A product without a weight is reported instead of guessed,
+      // because DHL refuses a booking without one, so then no booking is saved.
+      const weightKg = bookingWeightKg(picked);
+      const booking: BlanksShipmentBooking | null = weightKg === null ? null : {
+        order_number: orderNumber,
+        leg: 'warehouse_to_printing',
+        product_type: bookingProductType(picked),
+        size: bookingSize(picked),
+        weight_kg: weightKg,
+      };
+      const dhlMessage = booking ? await tx.outboxMessage.create({ data: outboxEntry('dhl', 'create_booking', booking) }) : null;
+      const sentToPrint: SentToPrintData = { order_number: orderNumber };
+      const controlTowerMessage = await tx.outboxMessage.create({ data: outboxEntry('controltower', 'sent_to_print', sentToPrint) });
+
+      return {
+        outgoing: { dhl: dhlMessage, controlTower: controlTowerMessage },
+        dhlProblem: booking ? null : 'the weight of a product in this order is not set',
+      };
     });
 
-    // DHL and the control tower are told at the same time; one failing does not stop the other
-    const [dhl, controlTower] = await Promise.allSettled([
-      this.bookBlanksShipment(orderNumber, picked),
-      sendSentToPrintEvent(orderNumber),
-    ]);
+    // DHL and the control tower are separate partners: one failing does not stop the other
+    const deliveries = await outboxService.deliver(outgoing.dhl ? [outgoing.dhl, outgoing.controlTower] : [outgoing.controlTower]);
+    const dhl = outgoing.dhl ? deliveries.find((delivery) => delivery.id === outgoing.dhl!.id) : undefined;
+    const controlTower = deliveries.find((delivery) => delivery.id === outgoing.controlTower.id);
+    const shipmentId = (dhl?.answer as { shipment_id?: unknown } | null)?.shipment_id;
 
     return {
       reservations: await this.getReservations(orderNumber),
-      dhlBooked: dhl.status === 'fulfilled',
-      dhlShipmentId: dhl.status === 'fulfilled' ? dhl.value : undefined,
-      dhlError: reasonOf(dhl),
-      controlTowerNotified: controlTower.status === 'fulfilled',
-      controlTowerError: reasonOf(controlTower),
+      dhlBooked: dhl?.delivered === true,
+      dhlShipmentId: typeof shipmentId === 'string' ? shipmentId : null,
+      dhlError: dhl ? (dhl.delivered ? undefined : dhl.error ?? 'unknown error') : dhlProblem ?? undefined,
+      dhlRetrying: dhl !== undefined && !dhl.delivered,
+      controlTowerNotified: controlTower?.delivered === true,
+      controlTowerError: controlTower?.delivered ? undefined : controlTower?.error ?? 'unknown error',
     };
-  }
-
-  // One DHL booking for the order's blanks. DHL knows the addresses of the warehouse_to_printing leg itself;
-  // the weight comes from the products. A product without a weight is reported instead of guessed,
-  // because DHL refuses a booking without one.
-  private async bookBlanksShipment(orderNumber: string, picked: PickedBlank[]): Promise<string | null> {
-    const weightKg = bookingWeightKg(picked);
-    if (weightKg === null) {
-      throw new Error('the weight of a product in this order is not set, so DHL was not booked');
-    }
-    return sendBlanksShipmentBooking({
-      order_number: orderNumber,
-      leg: 'warehouse_to_printing',
-      product_type: bookingProductType(picked),
-      size: bookingSize(picked),
-      weight_kg: weightKg,
-    });
   }
 }
 

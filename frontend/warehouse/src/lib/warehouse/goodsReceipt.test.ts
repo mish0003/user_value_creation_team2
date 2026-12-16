@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
+	createPurchaseOrder,
+	orderQuantityError,
+	purchaseOrderCreatedOutcome,
 	purchaseOrderLabel,
 	receiptLinesFor,
 	receiptLinesError,
@@ -46,6 +49,12 @@ describe('purchaseOrderLabel', () => {
 
 	it('says when DHL delivered it at the warehouse', () => {
 		expect(purchaseOrderLabel({ ...order, status: 'ARRIVED' })).toBe('PO-2026-000045: 200 × SKU02LW, 100 × SKU01SB (arrived)');
+	});
+
+	it('says when Hong Kong has not received a purchase order made by hand yet', () => {
+		expect(purchaseOrderLabel({ ...order, status: 'PENDING' })).toBe(
+			'PO-2026-000045: 200 × SKU02LW, 100 × SKU01SB (waiting for Hong Kong)'
+		);
 	});
 
 	it('says when the shipment is in transit', () => {
@@ -145,5 +154,65 @@ describe('receiveGoods', () => {
 		const outcome = await receiveGoods('PO-2026-000045', receiptLinesFor(order), '');
 
 		expect(outcome).toEqual({ kind: 'error', message: 'Purchase order PO-2026-000045 was already received' });
+	});
+});
+
+// S3-12: a purchase order made by hand for one SKU
+describe('orderQuantityError', () => {
+	it('accepts a whole number of 1 or more', () => {
+		expect(orderQuantityError(150)).toBeNull();
+		expect(orderQuantityError(1)).toBeNull();
+	});
+
+	it('refuses an empty field, 0, a negative number or a fraction', () => {
+		for (const quantity of [null, 0, -5, 2.5]) {
+			expect(orderQuantityError(quantity)).toBe('The quantity to order must be a whole number of 1 or more.');
+		}
+	});
+});
+
+describe('purchaseOrderCreatedOutcome', () => {
+	const created = {
+		purchase_order: { ...order, po_number: 'PO-2026-000047', status: 'SENT_TO_SUPPLIER', lines: [{ line_number: 1, sku: 'SKU03MP', requested_quantity: 150, received_quantity: null }] },
+		hong_kong_notified: true,
+		warning: null
+	};
+
+	it('says it was sent to Hong Kong and where to find it', () => {
+		expect(purchaseOrderCreatedOutcome(created)).toEqual({
+			kind: 'success',
+			message: 'PO-2026-000047 for 150 × SKU03MP is sent to Hong Kong. It shows under Goods receipt.'
+		});
+	});
+
+	it('warns while Hong Kong has not received it yet', () => {
+		const waiting = { ...created, hong_kong_notified: false, warning: 'Hong Kong has not received it yet (fetch failed); the warehouse keeps trying' };
+
+		expect(purchaseOrderCreatedOutcome(waiting)).toEqual({
+			kind: 'warning',
+			message: 'PO-2026-000047 for 150 × SKU03MP is saved. Hong Kong has not received it yet (fetch failed); the warehouse keeps trying.'
+		});
+	});
+});
+
+describe('createPurchaseOrder', () => {
+	it('posts the SKU and the quantity', async () => {
+		const created = { purchase_order: { ...order, po_number: 'PO-2026-000047' }, hong_kong_notified: true, warning: null };
+		const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: created }), { status: 201 }));
+		vi.stubGlobal('fetch', fetchMock);
+
+		const outcome = await createPurchaseOrder('SKU03MP', 150);
+
+		expect(fetchMock.mock.calls[0][0]).toMatch(/\/warehouse\/api\/purchase-orders$/);
+		expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+		expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ data: { sku: 'SKU03MP', quantity: 150 } });
+		expect(outcome.kind).toBe('success');
+	});
+
+	it('shows the warehouse error when the purchase order is refused', async () => {
+		const refused = { error: { code: 'NOT_FOUND', message: 'SKU SKU09XX is not on the product list' } };
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(refused), { status: 404 })));
+
+		expect(await createPurchaseOrder('SKU09XX', 5)).toEqual({ kind: 'error', message: 'SKU SKU09XX is not on the product list' });
 	});
 });

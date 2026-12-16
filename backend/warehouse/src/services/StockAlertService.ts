@@ -1,14 +1,15 @@
 import { prisma } from '../lib/prisma.js';
 import { calculateAvailableQuantity } from '../lib/stock.js';
 import { decideLowStockAction, lowStockMessage, type LowStockAction } from '../lib/lowStock.js';
-import { sendLowStockEvent, sendLowStockResolvedEvent } from './partnerClients.js';
+import { outboxEntry, outboxService } from './OutboxService.js';
+import type { LowStockData, LowStockResolvedData } from './partnerClients.js';
 
 // What happened for one SKU, so the caller and the tests can see it
 export interface LowStockCheckResult {
   stockId: number;
   sku: string;
   action: LowStockAction;
-  controlTowerNotified?: boolean; // only set when a message was sent
+  controlTowerNotified?: boolean; // only set when there is a message; false while the outbox still retries it
   controlTowerError?: string;
 }
 
@@ -21,9 +22,9 @@ export interface LowStockCheckOptions {
 export class StockAlertService {
   // Low-stock check (WH-05, US-WH-07), run after every change that can lower or raise the available stock.
   // Deciding and saving the alert happen in one transaction, so two orders at the same moment open only one alert.
-  // The message to the control tower is sent after the transaction: low_stock when an alert is opened or updated,
-  // low_stock_resolved when it is resolved. If the control tower cannot be reached, the alert keeps its new state
-  // (the change is recorded) and the error is logged; the message is not sent again.
+  // The message to the control tower is saved in the outbox in the same transaction (S3-13): low_stock when an
+  // alert is opened or updated, low_stock_resolved when it is resolved. It is sent right after the transaction;
+  // if the control tower cannot be reached, the outbox keeps sending it until it arrives.
   async checkLowStock(stockIds: number[], options: LowStockCheckOptions = {}): Promise<LowStockCheckResult[]> {
     const results: LowStockCheckResult[] = [];
 
@@ -57,31 +58,31 @@ export class StockAlertService {
           });
         }
 
-        return { product, available, action };
+        let outgoing = null;
+        if (action === 'resolve_alert') {
+          const data: LowStockResolvedData = { sku: product.sku, available_quantity: available, reorder_point: product.reorderPoint };
+          outgoing = await tx.outboxMessage.create({ data: outboxEntry('controltower', 'low_stock_resolved', data) });
+        } else if (action !== 'none') {
+          const data: LowStockData = {
+            sku: product.sku,
+            available_quantity: available,
+            reorder_point: product.reorderPoint,
+            reorder_quantity: product.reorderQuantity,
+          };
+          outgoing = await tx.outboxMessage.create({ data: outboxEntry('controltower', 'low_stock', data) });
+        }
+
+        return { product, action, outgoing };
       });
 
       if (!decision) continue;
-      const { product, available, action } = decision;
+      const { product, action, outgoing } = decision;
       const result: LowStockCheckResult = { stockId, sku: product.sku, action };
 
-      if (action !== 'none') {
-        try {
-          if (action === 'resolve_alert') {
-            await sendLowStockResolvedEvent({ sku: product.sku, available_quantity: available, reorder_point: product.reorderPoint });
-          } else {
-            await sendLowStockEvent({
-              sku: product.sku,
-              available_quantity: available,
-              reorder_point: product.reorderPoint,
-              reorder_quantity: product.reorderQuantity,
-            });
-          }
-          result.controlTowerNotified = true;
-        } catch (error) {
-          result.controlTowerNotified = false;
-          result.controlTowerError = error instanceof Error ? error.message : 'unknown error';
-          console.error(`[warehouse] stock message for ${product.sku} not delivered: ${result.controlTowerError}`);
-        }
+      if (outgoing) {
+        const [delivery] = await outboxService.deliver([outgoing]);
+        result.controlTowerNotified = delivery.delivered;
+        if (!delivery.delivered) result.controlTowerError = delivery.error ?? 'unknown error';
       }
       results.push(result);
     }
