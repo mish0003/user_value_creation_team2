@@ -29,7 +29,7 @@
 		type PurchaseOrder,
 		type ReceiptLine
 	} from '#lib/warehouse/goodsReceipt.js';
-	import { changedStockCells, loadOperatorName, saveOperatorName } from '#lib/warehouse/ui.js';
+	import { changedStockCells, loadOperatorName, matchesStockSearch, saveOperatorName } from '#lib/warehouse/ui.js';
 	import Toast from '#lib/warehouse/Toast.svelte';
 	import ConfirmAction from '#lib/warehouse/ConfirmAction.svelte';
 
@@ -94,7 +94,11 @@
 
 	// Stock table: only the SKUs below their reorder point, when the toggle is on
 	let onlyBelowReorderPoint = $state(false);
-	let shownStock = $derived(onlyBelowReorderPoint ? stock.filter((row) => row.below_reorder_point) : stock);
+	// Stock search (S3-15): part of the SKU or name, so a product is found without scrolling
+	let stockSearch = $state('');
+	let shownStock = $derived(
+		stock.filter((row) => (!onlyBelowReorderPoint || row.below_reorder_point) && matchesStockSearch(row, stockSearch))
+	);
 	// The stock cells whose number just changed ("SKU:field"), so they light up for about a second
 	let flashing = $state<Record<string, boolean>>({});
 	let correctionQuantityInput = $state<HTMLInputElement | null>(null);
@@ -489,10 +493,20 @@
 		<section id="stock" aria-labelledby="stock-heading" class="grid gap-3">
 			<div class="flex flex-wrap items-end justify-between gap-3">
 				<h2 id="stock-heading">Stock</h2>
-				<label class="flex items-center gap-2 text-sm">
-					<input type="checkbox" class="size-4 accent-accent" bind:checked={onlyBelowReorderPoint} />
-					Only below reorder point
-				</label>
+				<div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+					<input
+						type="search"
+						class="input w-64"
+						placeholder="Search SKU or name"
+						aria-label="Search stock by SKU or name"
+						bind:value={stockSearch}
+						onkeydown={(event) => event.key === 'Escape' && (stockSearch = '')}
+					/>
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" class="size-4 accent-accent" bind:checked={onlyBelowReorderPoint} />
+						Only below reorder point
+					</label>
+				</div>
 			</div>
 
 			{#if isLoading}
@@ -618,7 +632,11 @@
 								{/if}
 							{:else}
 								<tr>
-									<td colspan="12" class="px-3 py-4 text-ink-soft">No SKU is below its reorder point.</td>
+									<td colspan="12" class="px-3 py-4 text-ink-soft">
+										{stockSearch.trim()
+											? `No product matches "${stockSearch.trim()}"${onlyBelowReorderPoint ? ' below its reorder point' : ''}.`
+											: 'No SKU is below its reorder point.'}
+									</td>
 								</tr>
 							{/each}
 						</tbody>
