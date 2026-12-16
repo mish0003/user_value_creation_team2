@@ -113,26 +113,6 @@
 	@apply text-right tabular-nums;
 }
 
-@utility badge {
-	@apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold whitespace-nowrap;
-}
-
-@utility badge-warning {
-	@apply badge border-warning-edge/40 bg-warning-soft text-warning;
-}
-
-@utility badge-success {
-	@apply badge border-success/25 bg-success-soft text-success;
-}
-
-@utility badge-neutral {
-	@apply badge border-line-strong bg-surface text-ink-soft;
-}
-
-@utility badge-accent {
-	@apply badge border-accent/30 bg-accent-soft text-accent-dark;
-}
-
 @utility notice {
 	@apply rounded-md border px-3.5 py-2.5 text-sm;
 }

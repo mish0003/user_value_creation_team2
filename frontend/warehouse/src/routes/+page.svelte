@@ -108,8 +108,6 @@
 	let correctionQuantity = $state<number | null>(null);
 	let isCorrecting = $state(false);
 	// Only SKUs on the product list can be corrected, like they are the only ones that can be reserved
-	let correctableStock = $derived(stock.filter((row) => row.on_product_list));
-	let correctionRow = $derived(stock.find((row) => row.sku === correctionSku));
 
 	// Goods receipt form (US-WH-09): the open purchase orders to Hong Kong and the quantities that arrived
 	let purchaseOrders = $state<PurchaseOrder[]>([]);
@@ -201,18 +199,30 @@
 			const corrected = replaceStockRow(stock, result.row);
 			highlightChanges(stock, corrected);
 			stock = corrected;
-			correctionQuantity = null;
+			await closeCorrection();
 		}
 		await refresh();
 	}
 
-	// "Correct" on a stock row: fills in the correction form's SKU and puts the cursor in the quantity field
-	async function startCorrection(row: StockRow) {
-		correctionSku = row.sku;
+	// "Correct" on a stock row: opens the correction form under that row and puts the cursor in the quantity field.
+	// Pressing it again (it then reads "Close") closes the form.
+	async function toggleCorrection(row: StockRow) {
 		correctionQuantity = null;
+		if (correctionSku === row.sku) {
+			await closeCorrection();
+			return;
+		}
+		correctionSku = row.sku;
 		await tick();
 		correctionQuantityInput?.focus();
-		correctionQuantityInput?.scrollIntoView({ block: 'center' });
+	}
+
+	async function closeCorrection() {
+		const sku = correctionSku;
+		correctionSku = '';
+		correctionQuantity = null;
+		await tick();
+		document.getElementById(`correct-${sku}`)?.focus();
 	}
 
 	// The operator name is remembered in this browser (there is no login in the warehouse)
@@ -478,53 +488,12 @@
 		<!-- 1. Stock (US-WH-02, US-WH-03, US-WH-15) -->
 		<section id="stock" aria-labelledby="stock-heading" class="grid gap-3">
 			<div class="flex flex-wrap items-end justify-between gap-3">
-				<div>
-					<h2 id="stock-heading">Stock</h2>
-					<p class="hint">
-						Total owned = Hong Kong + in transit + Middelburg. Available = Middelburg − reserved; only that can be sold.
-					</p>
-				</div>
+				<h2 id="stock-heading">Stock</h2>
 				<label class="flex items-center gap-2 text-sm">
 					<input type="checkbox" class="size-4 accent-accent" bind:checked={onlyBelowReorderPoint} />
 					Only below reorder point
 				</label>
 			</div>
-
-			{#if !isLoading && !errorMessage}
-				<form class="card flex flex-wrap items-end gap-3 p-3" onsubmit={handleCorrection} aria-labelledby="correction-heading">
-					<h3 id="correction-heading" class="w-full">Stock correction</h3>
-					<label class="field">
-						SKU
-						<select class="input min-w-56" bind:value={correctionSku}>
-							<option value="" disabled>Choose a SKU</option>
-							{#each correctableStock as row (row.sku)}
-								<option value={row.sku}>{row.sku} – {row.name}</option>
-							{/each}
-						</select>
-					</label>
-					<label class="field">
-						Corrected quantity in Middelburg
-						<input
-							class="input num w-40"
-							type="number"
-							min="0"
-							step="1"
-							bind:value={correctionQuantity}
-							bind:this={correctionQuantityInput}
-							placeholder="e.g. 5"
-						/>
-					</label>
-					<button type="submit" class="btn-primary" disabled={isCorrecting}>{isCorrecting ? 'Saving…' : 'Save correction'}</button>
-					{#if correctionRow}
-						<p class="hint w-full">
-							Now <span class="tabular-nums">{correctionRow.quantity_on_hand}</span> in Middelburg,
-							<span class="tabular-nums">{correctionRow.quantity_reserved}</span> reserved, re-order point
-							<span class="tabular-nums">{correctionRow.reorder_point}</span>. The quantity cannot be lower than the reserved
-							stock.
-						</p>
-					{/if}
-				</form>
-			{/if}
 
 			{#if isLoading}
 				<div class="card overflow-hidden" aria-busy="true" aria-label="Loading stock">
@@ -556,26 +525,19 @@
 								<th scope="col" class="num px-3 py-2 font-semibold">Hong Kong</th>
 								<th scope="col" class="num px-3 py-2 font-semibold">In transit</th>
 								<th scope="col" class="num px-3 py-2 font-semibold">Middelburg</th>
-								<th scope="col" class="num px-3 py-2 font-semibold">Total owned</th>
+								<th scope="col" class="num px-3 py-2 font-semibold" title="Hong Kong + in transit + Middelburg">Total owned</th>
 								<th scope="col" class="num px-3 py-2 font-semibold">Reserved</th>
-								<th scope="col" class="num px-3 py-2 font-semibold">Available</th>
+								<th scope="col" class="num px-3 py-2 font-semibold" title="Middelburg − reserved; only this can be sold">Available</th>
 								<th scope="col" class="num px-3 py-2 font-semibold">Reorder point</th>
 								<th scope="col" class="px-3 py-2 text-left font-semibold">Status</th>
-								<th scope="col" class="px-3 py-2 text-left font-semibold">On product list</th>
 								<th scope="col" class="px-3 py-2"><span class="sr-only">Correct</span></th>
 							</tr>
 						</thead>
 						<tbody>
 							{#each shownStock as row (row.sku)}
-								<tr class="border-b border-line last:border-b-0 hover:bg-surface">
-									<th
-										scope="row"
-										class="border-l-4 px-3 py-2 text-left font-mono text-xs font-semibold {row.below_reorder_point
-											? 'border-l-warning-edge'
-											: 'border-l-transparent'}"
-									>
-										{row.sku}
-									</th>
+								{@const isOpen = correctionSku === row.sku}
+								<tr class="border-b border-line last:border-b-0 hover:bg-surface {isOpen ? 'border-b-0 bg-surface' : ''}">
+									<th scope="row" class="px-3 py-2 text-left font-semibold whitespace-nowrap">{row.sku}</th>
 									<td class="px-3 py-2 whitespace-nowrap">
 										{row.name}
 										<span class="hint ml-1">{[row.size, row.colour].filter(Boolean).join(' · ')}</span>
@@ -595,34 +557,68 @@
 										{row.reorder_point}
 									</td>
 									<td class="px-3 py-2">
-										<div class="flex flex-wrap items-center gap-1.5">
-											{#if row.below_reorder_point}
-												<span class="badge-warning">{stockStatusLabel(row)}</span>
-											{:else}
-												<span class="badge-neutral">OK</span>
-											{/if}
-											{#if row.low_stock_alert_open}
-												<span class="hint">{lowStockAlertText(row)}</span>
-											{/if}
-										</div>
+										{#if row.below_reorder_point}
+											<span class="font-semibold whitespace-nowrap text-warning">{stockStatusLabel(row)}</span>
+										{/if}
+										{#if row.low_stock_alert_open}
+											<span class="hint block">{lowStockAlertText(row)}</span>
+										{/if}
+										{#if !row.on_product_list}
+											<span class="hint block">Not sold in the web shop</span>
+										{/if}
 									</td>
-									<td class="px-3 py-2">{row.on_product_list ? 'Yes' : 'No – not sold in the web shop'}</td>
 									<td class="px-3 py-2 text-right">
 										{#if row.on_product_list}
 											<button
 												type="button"
+												id="correct-{row.sku}"
 												class="btn-quiet"
-												onclick={() => startCorrection(row)}
-												aria-label="Correct the stock of {row.sku}"
+												aria-expanded={isOpen}
+												onclick={() => toggleCorrection(row)}
+												aria-label="{isOpen ? 'Close' : 'Correct'} the stock of {row.sku}"
 											>
-												Correct
+												{isOpen ? 'Close' : 'Correct'}
 											</button>
 										{/if}
 									</td>
 								</tr>
+								{#if isOpen}
+									<tr class="border-b border-line bg-surface last:border-b-0">
+										<td colspan="12" class="px-3 pb-3">
+											<form
+												class="flex flex-wrap items-end gap-3 border-t border-line pt-3"
+												onsubmit={handleCorrection}
+												aria-label="Correct the stock of {row.sku}"
+											>
+												<label class="field">
+													Counted quantity in Middelburg
+													<input
+														class="input num w-40"
+														type="number"
+														min="0"
+														step="1"
+														bind:value={correctionQuantity}
+														bind:this={correctionQuantityInput}
+														onkeydown={(event) => event.key === 'Escape' && closeCorrection()}
+														placeholder="e.g. 5"
+													/>
+												</label>
+												<button type="button" class="btn-secondary" onclick={closeCorrection}>Cancel</button>
+												<button type="submit" class="btn-primary" disabled={isCorrecting}>
+													{isCorrecting ? 'Saving…' : 'Save correction'}
+												</button>
+												<p class="hint basis-full">
+													Now <span class="tabular-nums">{row.quantity_on_hand}</span> in Middelburg,
+													<span class="tabular-nums">{row.quantity_reserved}</span> reserved. The quantity cannot be lower than
+													the reserved stock.
+												</p>
+											</form>
+										</td>
+									</tr>
+								{/if}
 							{:else}
 								<tr>
-									<td colspan="13" class="px-3 py-4 text-ink-soft">No SKU is below its reorder point.</td>
+									<td colspan="12" class="px-3 py-4 text-ink-soft">No SKU is below its reorder point.</td>
 								</tr>
 							{/each}
 						</tbody>
@@ -665,7 +661,7 @@
 									{#each receiptLines as line (line.line_number)}
 										<tr class="border-b border-line last:border-b-0">
 											<td class="py-1.5 pr-3 tabular-nums">{line.line_number}</td>
-											<td class="py-1.5 pr-3 font-mono text-xs font-semibold">{line.sku}</td>
+											<td class="py-1.5 pr-3 font-semibold">{line.sku}</td>
 											<td class="num py-1.5 pr-3">{line.requested_quantity}</td>
 											<td class="num py-1.5">
 												<input
