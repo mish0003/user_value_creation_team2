@@ -10,7 +10,7 @@ services:
   webshop:
     <<: *partner
     build: ./webshop
-    environment: { <<: *partner-env, PORT: 3001 }
+    environment: { <<: *partner-env, PORT: 3001, JWT_SECRET: dev-secret-change-in-production, WAREHOUSE_URL: http://warehouse:3002/api, PRINTING_URL: http://printing:3004/api, CONTROLTOWER_URL: http://controltower:3006/api, UPLOADS_DIR: /data/uploads, PHOTO_BASE_URL: http://webshop:3001/api/uploads }
     volumes: [webshop-data:/data]
     ports: ["3001:3001"]
 
@@ -24,14 +24,14 @@ services:
   hongkong:
     <<: *partner
     build: ./hongkong
-    environment: { <<: *partner-env, PORT: 3003 }
+    environment: { <<: *partner-env, PORT: 3003, CONTROLTOWER_URL: http://controltower:3006/api }
     volumes: [hongkong-data:/data]
     ports: ["3003:3003"]
 
   printing:
     <<: *partner
     build: ./printing
-    environment: { <<: *partner-env, PORT: 3004 }
+    environment: { <<: *partner-env, PORT: 3004, DHL_URL: http://dhl:3005/api, CONTROLTOWER_URL: http://controltower:3006/api }
     volumes: [printing-data:/data]
     ports: ["3004:3004"]
 
@@ -53,14 +53,13 @@ services:
     build: ./api-gateway
     environment:
       PORT: 3000
-      AUTH_SERVICE_URL: http://auth-service:3007
       WEBSHOP_URL: http://webshop:3001
       WAREHOUSE_URL: http://warehouse:3002
       HONGKONG_URL: http://hongkong:3003
       PRINTING_URL: http://printing:3004
       DHL_URL: http://dhl:3005
       CONTROLTOWER_URL: http://controltower:3006
-    depends_on: [auth-service, webshop, warehouse, hongkong, printing, dhl, controltower]
+    depends_on: [webshop, warehouse, hongkong, printing, dhl, controltower]
     ports: ["3000:3000"]
 
 volumes:

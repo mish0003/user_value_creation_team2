@@ -1,7 +1,7 @@
 {
   "name": "hongkong",
   "version": "1.0.0",
-  "description": "hongkong service (GIFTS-4-U control tower) \u2013 based on the template car-service",
+  "description": "Hong Kong supplier service (GIFTS-4-U control tower)",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
@@ -14,11 +14,13 @@
     "prisma:studio": "prisma studio",
     "prisma:seed": "tsx prisma/seed.ts",
     "type-check": "tsc --noEmit",
-    "test:api": "node test-api.js"
+    "test:api": "node test-api.js",
+    "test": "vitest run"
   },
   "keywords": [
-    "cars",
-    "auction",
+    "gifts-4-u",
+    "hongkong",
+    "purchase-orders",
     "express"
   ],
   "author": "Team 2",
@@ -39,6 +41,10 @@
     "@types/node": "^24.19.0",
     "prisma": "^7.0.0",
     "tsx": "^4.23.0",
-    "typescript": "^5.3.3"
+    "typescript": "^5.3.3",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true
   }
 }

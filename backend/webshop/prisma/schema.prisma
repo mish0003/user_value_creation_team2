@@ -22,11 +22,34 @@ model User {
   lastName     String   @map("last_name")
   accountType  String   @map("account_type") // personal | business
   companyName  String?  @map("company_name") // only filled when account_type = business
+
+  // Optional address from the registration form (US-WS-01). It fills in the order form; every order still stores its own address.
+  street       String?
+  houseNumber  String?  @map("house_number")
+  postalCode   String?  @map("postal_code")
+  city         String?
+  country      String? // 2-letter code, e.g. NL
   createdAt    DateTime @default(now()) @map("created_at")
 
-  orders Order[]
+  orders   Order[]
+  sessions Session[]
+  photos   PhotoUpload[]
 
   @@map("users")
+}
+
+// One login (US-WS-02). The id is the "jti" claim inside the customer's JWT. Logging out deletes the row,
+// so the token stops working at once, even though the JWT itself is still valid until it expires.
+model Session {
+  id        String   @id // UUID, the jti claim of the JWT
+  userId    Int      @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  expiresAt DateTime @map("expires_at") // the same as the exp claim of the JWT
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
 }
 
 model Order {
@@ -64,7 +87,7 @@ model OrderItem {
   unitPriceCents      Int       @map("unit_price_cents") // price copied from the warehouse at order time
   reservationRef      String?   @map("reservation_ref") // from the warehouse reservation, e.g. RES-000881
 
-  // Personalisation is optional
+  // Personalisation is optional (US-WS-05). photo_path is the file name of a photo in photo_uploads.
   photoPath           String?   @map("photo_path")
   photoWidthPx        Int?      @map("photo_width_px")
   photoHeightPx       Int?      @map("photo_height_px")
@@ -77,6 +100,31 @@ model OrderItem {
   // One row per order line
   @@unique([orderId, lineNumber])
   @@map("order_items")
+}
+
+// A photo a customer uploaded for an order line (US-WS-05). The file is in UPLOADS_DIR under file_name;
+// printing downloads it with GET /api/uploads/{file_name} (contracts.md, section 5.6).
+// Only the customer who uploaded a photo can put it on an order.
+model PhotoUpload {
+  fileName    String   @id @map("file_name") // random UUID + .jpg or .png
+  userId      Int      @map("user_id")
+  contentType String   @map("content_type") // image/jpeg or image/png
+  sizeBytes   Int      @map("size_bytes")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("photo_uploads")
+}
+
+// The last order number handed out per year (US-WS-09). Claiming the next number is one atomic UPDATE,
+// so two orders placed at the same moment never get the same order number.
+model OrderNumberCounter {
+  year       Int @id
+  lastNumber Int @map("last_number")
+
+  @@map("order_number_counters")
 }
 
 model Return {
@@ -103,6 +151,9 @@ model OutboxMessage {
   lastError   String?   @map("last_error")
   createdAt   DateTime  @default(now()) @map("created_at")
   sentAt      DateTime? @map("sent_at") // null until the message was delivered
+  // While a web shop process sends the message, it holds a claim until this time (US-WS-15), so no other sender
+  // picks it up at the same moment. A claim that runs out (the process stopped) makes the message free again.
+  claimedUntil DateTime? @map("claimed_until")
 
   order Order? @relation(fields: [orderId], references: [id])
 

@@ -14,10 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: find
-        # Every backend/<service>/ and frontend/ with a package.json becomes one job.
+        # Every backend/<service>/ and frontend/<partner>/ with a package.json becomes one job.
         # Adding, removing or renaming a service needs no change to this file.
         run: |
-          services=$( { find backend -mindepth 2 -maxdepth 2 -name package.json; ls frontend/package.json 2>/dev/null; } \
+          services=$( { find backend -mindepth 2 -maxdepth 2 -name package.json; find frontend -mindepth 2 -maxdepth 2 -name package.json; } \
             | xargs -r -n1 dirname | sort \
             | jq -R '{dir: ., name: gsub("/"; "-")}' | jq -cs .)
           echo "services=$services" >> "$GITHUB_OUTPUT"

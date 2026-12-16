@@ -5,16 +5,22 @@ import type { AddressInfo } from 'node:net';
 // Replace the real service with a fake one, so the test does not need the SQLite database.
 // vi.hoisted makes the fake function exist before vi.mock runs.
 const { getPrintJobs } = vi.hoisted(() => ({ getPrintJobs: vi.fn() }));
-vi.mock('../src/services/index.js', () => ({ printJobService: { getPrintJobs } }));
+vi.mock('../src/services/index.js', () => ({ printJobService: { getPrintJobs, getStatusLabels: async () => ({ ready_to_print: 'Ready to print', started: 'Started', machine_breakdown: 'Machine breakdown' }) } }));
 
 import { app } from '../src/app.js';
 
 // One fake print job, shaped like a row from the database
 const fakePrintJob = {
   id: 2,
+  printNumber: 'PRN-000002',
   orderNumber: 'ORD-2026-000102',
   lineNumber: 1,
+  sku: 'SKU02LW',
   status: 'ready_to_print',
+  shipmentId: null,
+  expectedRepairAt: null,
+  photoUrl: null,
+  photoFileName: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg',
   updatedAt: new Date('2026-11-27T14:05:00Z'),
 };
 
@@ -50,12 +56,37 @@ describe('GET /api/print-jobs', () => {
     expect(body.data.print_jobs).toEqual([
       {
         print_job_id: 2,
+        print_number: 'PRN-000002',
         order_number: 'ORD-2026-000102',
         line_number: 1,
+        sku: 'SKU02LW',
         status: 'ready_to_print',
+        status_label: 'Ready to print', // from the status table (#280)
+        shipment_id: null,
+        expected_repair_at: null,
+        photo_file_name: '5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg', // US-PR-10
+        has_photo: false,
         updated_at: '2026-11-27T14:05:00.000Z',
       },
     ]);
+  });
+
+  it('says if the customer added a photo, so the queue can show it small (#280)', async () => {
+    const withPhoto = { ...fakePrintJob, photoUrl: 'http://webshop:3001/api/uploads/5bbb8629-1c2d-4e5f-8a9b-0c1d2e3f4a5b.jpg' };
+    getPrintJobs.mockResolvedValue([withPhoto, fakePrintJob]);
+
+    const body = await (await fetch(`${baseUrl}/api/print-jobs`)).json();
+
+    expect(body.data.print_jobs[0].has_photo).toBe(true);
+    expect(body.data.print_jobs[1].has_photo).toBe(false); // only text: the queue shows an Aa tile
+  });
+
+  it('shows the status code itself when the status table has no label for it (#280)', async () => {
+    getPrintJobs.mockResolvedValue([{ ...fakePrintJob, status: 'printed' }]); // not in the fake labels
+
+    const body = await (await fetch(`${baseUrl}/api/print-jobs`)).json();
+
+    expect(body.data.print_jobs[0].status_label).toBe('printed');
   });
 
   it('passes the order_number filter to the service', async () => {

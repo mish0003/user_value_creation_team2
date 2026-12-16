@@ -14,13 +14,17 @@ datasource db {
 // Field names are camelCase in the code; @map keeps the snake_case column names from the ERD and contracts.md.
 model PrintJob {
   id               Int       @id @default(autoincrement())
+  printNumber      String    @unique @map("print_number") // printing's own number, e.g. PRN-000004 (PRN- + id)
   orderNumber      String    @map("order_number") // e.g. ORD-2026-000123
   lineNumber       Int       @map("line_number")
   sku              String
   productType      String    @map("product_type") // e.g. Mug
-  size             String
+  size             String? // null for a product without a size; the DHL booking then sends "one size"
   quantity         Int
   photoUrl         String?   @map("photo_url") // null when the customer added no photo
+  // US-PR-10: the photo file that was used for this order line, e.g. 5bbb8629-….jpg (the last part of photo_url).
+  // Stored on its own, so a mixed-up order can be traced back to the exact photo file.
+  photoFileName    String?   @map("photo_file_name")
   text             String? // null when the customer added no text
 
   // Delivery address, needed for the DHL booking
@@ -31,9 +35,13 @@ model PrintJob {
   city             String
   country          String
 
-  // waiting_for_blanks | ready_to_print | started | printed | machine_breakdown
-  status           String    @default("waiting_for_blanks")
+  // Foreign key to print_job_statuses.code, so only an allowed status can be stored (teacher feedback, 1 Dec)
+  status           String         @default("waiting_for_blanks")
+  statusInfo       PrintJobStatus @relation("CurrentStatus", fields: [status], references: [code])
   expectedRepairAt DateTime? @map("expected_repair_at") // only filled during a machine breakdown
+  // The status before a machine breakdown, so the repair (US-PR-08) can put the job back. Null when not broken.
+  statusBeforeBreakdown     String?         @map("status_before_breakdown")
+  statusBeforeBreakdownInfo PrintJobStatus? @relation("StatusBeforeBreakdown", fields: [statusBeforeBreakdown], references: [code])
   shipmentId       String?   @map("shipment_id") // from the DHL booking (e.g. SHP-000312); null until the booking succeeded
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
@@ -41,4 +49,36 @@ model PrintJob {
   // One print job per order line
   @@unique([orderNumber, lineNumber])
   @@map("print_jobs")
+}
+
+// The allowed print job statuses, kept in one place (printing ERD, #222).
+// The code is the key, so the API, the events and contracts.md keep the same status values.
+model PrintJobStatus {
+  code      String     @id // e.g. ready_to_print
+  label     String // readable name for the page, e.g. Ready to print
+  sortOrder Int        @map("sort_order") // the normal order of the steps
+  // Two links from print_jobs to this table: the current status, and the status before a breakdown
+  printJobs                PrintJob[] @relation("CurrentStatus")
+  printJobsBeforeBreakdown PrintJob[] @relation("StatusBeforeBreakdown")
+
+  @@map("print_job_statuses")
+}
+
+// #288: messages to the control tower, saved first and sent afterwards (the outbox, like in the web shop).
+// When the control tower is down, the message stays here and is sent again later with the same meta.message_id,
+// so no event is lost and the control tower does not get out of sync (client feedback, 14 Dec).
+model OutboxMessage {
+  id          Int       @id @default(autoincrement())
+  target      String // controltower (the only target for now)
+  messageType String    @map("message_type") // print_started | printed | print_breakdown | print_repaired
+  payload     String // the full JSON message, including meta.message_id
+  attempts    Int       @default(0) // how many times we tried to send it
+  lastError   String?   @map("last_error") // why the last try failed; null when it worked
+  createdAt   DateTime  @default(now()) @map("created_at")
+  sentAt      DateTime? @map("sent_at") // null until the control tower has the message
+  // While the message is being sent, it is "claimed" until this time, so it is never sent twice at the same moment.
+  // When the claim runs out (the service stopped while sending), the message is free to be sent again. Same as the web shop.
+  claimedUntil DateTime? @map("claimed_until")
+
+  @@map("outbox_messages")
 }

@@ -10,15 +10,133 @@ datasource db {
   provider = "sqlite"
 }
 
-model Car {
-  id        String   @id @default(uuid())
-  make      String
-  model     String
-  year      Int
-  color     String
-  mileage   Int
-  price     Float
-  createdAt DateTime @default(now()) @map("created_at")
+// Tables from the warehouse ERD (products/ERD/entity-relationship-diagram-warehouse).
+// Field names are camelCase in the code; @map keeps the snake_case column names from the ERD and contracts.md.
 
-  @@map("cars")
+// One row per SKU
+model Inventory {
+  id                Int      @id @default(autoincrement())
+  sku               String   @unique // e.g. SKU02LW = 02 Mug, L large, W white
+  productName       String   @map("product_name") // e.g. Mug; sent as "name" in GET /api/products
+  size              String? // null for products without a size
+  colour            String? // null for products without a colour
+  unitPriceCents    Int      @map("unit_price_cents") // whole euro cents, e.g. 1295 = €12.95
+  weightGrams       Int      @default(0) @map("weight_grams") // one blank, for the DHL booking to printing; 0 = not known yet
+  // On the client's fixed product list (WH-01, WH-13)? Only these SKUs are sold in the web shop and can be reserved.
+  // A new product starts off the list, so it never reaches the shop by accident.
+  onProductList     Boolean  @default(false) @map("on_product_list")
+
+  // Stock per location (WH-02). Quantity owned = on hand + in transit + Hong Kong.
+  quantityOnHand    Int      @default(0) @map("quantity_on_hand") // in the Middelburg warehouse
+  quantityReserved  Int      @default(0) @map("quantity_reserved") // on hand, but promised to an order
+  quantityInTransit Int      @default(0) @map("quantity_in_transit") // dispatched by Hong Kong, not yet received
+  quantityHongKong  Int      @default(0) @map("quantity_hong_kong") // ordered, still at the supplier
+
+  reorderPoint      Int      @map("reorder_point") // re-order when available stock drops below this (WH-06)
+  reorderQuantity   Int      @map("reorder_quantity") // how many to order from Hong Kong
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  reservations      Reservation[]
+  stockMovements    StockMovement[]
+  alerts            WarehouseAlert[]
+  replenishmentLines ReplenishmentOrderLine[]
+
+  @@map("inventory")
+}
+
+// One row per order line that has stock set aside (WH-04).
+// Status: reserved -> picked (blanks sent to print), or reserved -> released (stock given back).
+model Reservation {
+  id             Int       @id @default(autoincrement()) @map("reservation_id")
+  reservationRef String    @unique @map("reservation_ref") // e.g. RES-000881, returned to the web shop
+  orderNumber    String    @map("order_number") // e.g. ORD-2026-000123, from the web shop (no foreign key across services)
+  lineNumber     Int       @map("line_number") // position of the product in the order, starting at 1
+  stockId        Int       @map("stock_id")
+  stock          Inventory @relation(fields: [stockId], references: [id])
+  quantity       Int
+  status         String    @default("reserved") // reserved, picked or released (contracts.md)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  returns        WarehouseReturn[]
+
+  @@unique([orderNumber, lineNumber]) // one reservation per order line
+  @@map("reservations")
+}
+
+// Every change to quantity_on_hand, so the stock on hand can always be explained.
+model StockMovement {
+  id                 Int                 @id @default(autoincrement()) @map("movement_id")
+  stockId            Int                 @map("stock_id")
+  stock              Inventory           @relation(fields: [stockId], references: [id])
+  replenishmentId    Int?                @map("replenishment_id") // set for a RECEIPT from a purchase order (US-WH-09)
+  replenishmentOrder ReplenishmentOrder? @relation(fields: [replenishmentId], references: [id])
+  movementType   String    @map("movement_type") // RECEIPT, SHIPMENT, ADJUSTMENT or RETURN
+  quantityChange Int       @map("quantity_change") // negative when stock leaves, e.g. -2
+  orderNumber    String?   @map("order_number") // set when the movement belongs to an order
+  timestamp      DateTime  @default(now())
+  operatorId     String?   @map("operator_id") // free-text name of the warehouse user; the warehouse has no login
+
+  @@map("stock_movements")
+}
+
+// A purchase order to the Hong Kong supplier (WH-06, WH-08). po_number is the warehouse's own key, sent to Hong Kong.
+// Status: PENDING -> SENT_TO_SUPPLIER -> IN_TRANSIT -> RECEIVED (the goods receipt, US-WH-09).
+model ReplenishmentOrder {
+  id               Int      @id @default(autoincrement()) @map("replenishment_id")
+  poNumber         String   @unique @map("po_number") // e.g. PO-2026-000045
+  triggerType      String   @map("trigger_type") // AUTO_ROP (nightly job) or MANUAL_OVERRIDE (supervisor)
+  status           String // PENDING, SENT_TO_SUPPLIER, IN_TRANSIT, ARRIVED (delivered by DHL) or RECEIVED
+  createdAt        DateTime @default(now()) @map("created_at")
+  expectedDelivery String?  @map("expected_delivery") // YYYY-MM-DD, when known
+
+  lines          ReplenishmentOrderLine[]
+  stockMovements StockMovement[]
+
+  @@map("replenishment_orders")
+}
+
+// One SKU on a purchase order. received_quantity stays empty until the goods arrive (US-WH-09).
+model ReplenishmentOrderLine {
+  id                 Int                @id @default(autoincrement()) @map("line_id")
+  replenishmentId    Int                @map("replenishment_id")
+  replenishmentOrder ReplenishmentOrder @relation(fields: [replenishmentId], references: [id])
+  lineNumber         Int                @map("line_number") // position on the purchase order, starting at 1
+  stockId            Int                @map("stock_id")
+  stock              Inventory          @relation(fields: [stockId], references: [id])
+  requestedQuantity  Int                @map("requested_quantity")
+  receivedQuantity   Int?               @map("received_quantity")
+
+  @@unique([replenishmentId, lineNumber]) // one line per position on a purchase order
+  @@map("replenishment_order_lines")
+}
+
+// A product that came back from a customer, registered on the warehouse page (WH-11, US-WH-11).
+// It belongs to the order line it was shipped on (a picked reservation), so no more can come back than was shipped.
+// SELLABLE goes back on the shelf (a RETURN stock movement raises the stock on hand); WRITTEN_OFF is only recorded.
+model WarehouseReturn {
+  id            Int         @id @default(autoincrement()) @map("return_id")
+  reservationId Int         @map("reservation_id")
+  reservation   Reservation @relation(fields: [reservationId], references: [id])
+  quantity      Int
+  condition     String // SELLABLE or WRITTEN_OFF
+  operatorId    String?     @map("operator_id") // free-text name of the warehouse user; the warehouse has no login
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  @@map("warehouse_returns")
+}
+
+// Problems the warehouse reports, e.g. a SKU whose available stock dropped below its reorder point (WH-05, US-WH-07).
+// An open LOW_STOCK alert means the control tower was already told about this drop, so it is not told again;
+// the alert is resolved when the available stock is back at or above the reorder point.
+model WarehouseAlert {
+  id         Int        @id @default(autoincrement()) @map("alert_id")
+  stockId    Int?       @map("stock_id") // null for a system-wide alert without a SKU
+  stock      Inventory? @relation(fields: [stockId], references: [id])
+  alertType  String     @map("alert_type") // STOCKOUT, LOW_STOCK, QUANTITY_MISMATCH or QUALITY_ISSUE
+  severity   String // INFO, WARNING or CRITICAL
+  message    String
+  isResolved Boolean    @default(false) @map("is_resolved")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  @@map("warehouse_alerts")
 }

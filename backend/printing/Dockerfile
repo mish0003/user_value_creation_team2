@@ -30,8 +30,10 @@ COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/dist ./dist
 # prisma/seed.ts imports the generated client source
 COPY --from=build /app/src/generated ./src/generated
+# prisma/seed.ts also imports src/lib/printNumber.ts (the PRN- number of the demo print jobs)
+COPY --from=build /app/src/lib ./src/lib
 COPY entrypoint.sh ./
-RUN chmod +x entrypoint.sh && mkdir -p /data
+RUN sed -i 's/\r$//' entrypoint.sh && chmod +x entrypoint.sh && mkdir -p /data
 
 EXPOSE 3004
 ENTRYPOINT ["./entrypoint.sh"]

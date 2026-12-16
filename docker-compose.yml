@@ -1,0 +1,132 @@
+# Starts all services + API gateway + frontend:
+#   docker compose up --build
+
+x-partner: &partner
+  environment: &partner-env
+    DATABASE_URL: file:/data/database.sqlite
+    SEED_DATABASE: "true"
+
+services:
+  webshop:
+    <<: *partner
+    build: ./backend/webshop
+    environment: { <<: *partner-env, PORT: 3001, JWT_SECRET: dev-secret-change-in-production, WAREHOUSE_URL: http://warehouse:3002/api, PRINTING_URL: http://printing:3004/api, CONTROLTOWER_URL: http://controltower:3006/api, UPLOADS_DIR: /data/uploads, PHOTO_BASE_URL: http://webshop:3001/api/uploads }
+    volumes: [webshop-data:/data]
+    ports: ["3001:3001"]
+
+  warehouse:
+    <<: *partner
+    build: ./backend/warehouse
+    environment: { <<: *partner-env, PORT: 3002, CONTROLTOWER_URL: http://controltower:3006/api, DHL_URL: http://dhl:3005/api }
+    volumes: [warehouse-data:/data]
+    ports: ["3002:3002"]
+
+  hongkong:
+    <<: *partner
+    build: ./backend/hongkong
+    environment: { <<: *partner-env, PORT: 3003, CONTROLTOWER_URL: http://controltower:3006/api, DHL_URL: http://dhl:3005 }
+    volumes: [hongkong-data:/data]
+    ports: ["3003:3003"]
+
+  printing:
+    <<: *partner
+    build: ./backend/printing
+    environment: { <<: *partner-env, PORT: 3004, DHL_URL: http://dhl:3005/api, CONTROLTOWER_URL: http://controltower:3006/api }
+    volumes: [printing-data:/data]
+    ports: ["3004:3004"]
+
+  dhl:
+    <<: *partner
+    build: ./backend/dhl
+    environment: { <<: *partner-env, PORT: 3005, CONTROLTOWER_URL: http://controltower:3006, PRINTING_URL: http://printing:3004 }
+    volumes: [dhl-data:/data]
+    ports: ["3005:3005"]
+
+  controltower:
+    <<: *partner
+    build: ./backend/controltower
+    environment: { <<: *partner-env, PORT: 3006, DHL_URL: http://dhl:3005/api }
+    volumes: [controltower-data:/data]
+    ports: ["3006:3006"]
+
+  api-gateway:
+    build: ./backend/api-gateway
+    environment:
+      PORT: 3000
+      WEBSHOP_URL: http://webshop:3001
+      WAREHOUSE_URL: http://warehouse:3002
+      HONGKONG_URL: http://hongkong:3003
+      PRINTING_URL: http://printing:3004
+      DHL_URL: http://dhl:3005
+      CONTROLTOWER_URL: http://controltower:3006
+    depends_on: [webshop, warehouse, hongkong, printing, dhl, controltower]
+    ports: ["3000:3000"]
+
+  frontend-webshop:
+    build:
+      context: ./frontend/webshop
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5171:5171"]
+
+  frontend-warehouse:
+    build:
+      context: ./frontend/warehouse
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5172:5172"]
+
+  frontend-hongkong:
+    build:
+      context: ./frontend/hongkong
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5173:5173"]
+
+  frontend-printing:
+    build:
+      context: ./frontend/printing
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5174:5174"]
+
+  frontend-dhl:
+    build:
+      context: ./frontend/dhl
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5175:5175"]
+
+  frontend-controltower:
+    build:
+      context: ./frontend/controltower
+      args:
+        VITE_GATEWAY_URL: http://localhost:3000
+    depends_on: [api-gateway]
+    ports: ["5176:5176"]
+
+  proxy:
+    image: caddy:2-alpine
+    volumes:
+      - ./frontend/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - frontend-webshop
+      - frontend-warehouse
+      - frontend-hongkong
+      - frontend-printing
+      - frontend-dhl
+      - frontend-controltower
+    ports: ["80:80"]
+
+volumes:
+  webshop-data:
+  warehouse-data:
+  hongkong-data:
+  printing-data:
+  dhl-data:
+  controltower-data:

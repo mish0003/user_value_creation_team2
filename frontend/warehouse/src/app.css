@@ -1,0 +1,159 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/ibm-plex-sans';
+
+/* Warehouse design tokens: a compact work tool for warehouse staff.
+   Bottle green for the top bar and the main buttons, white tables on light grey, and dark red only for
+   shortages and errors. Only the warehouse uses these; the other partner frontends keep their own look. */
+@theme {
+	--font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+
+	--color-ink: #1b2523;
+	--color-ink-soft: #51605b;
+	--color-line: #cbd2cf;
+	--color-line-strong: #85928d;
+	--color-page: #f2f4f3;
+	--color-surface: #f7f9f8;
+
+	--color-accent: #1f4d46;
+	--color-accent-dark: #163832;
+	--color-accent-soft: #dfe9e6;
+
+	--color-danger: #a3341f;
+	--color-danger-soft: #ffffff;
+	--color-warning: #a3341f;
+	--color-warning-soft: #ffffff;
+	--color-warning-edge: #a3341f;
+	--color-success: #1f4d46;
+	--color-success-soft: #ffffff;
+
+	--color-flash: #dfe9e6;
+
+	--radius-card: 0.25rem;
+
+	--animate-flash: flash 1.2s ease-out;
+
+	@keyframes flash {
+		0%,
+		40% {
+			background-color: var(--color-flash);
+		}
+		100% {
+			background-color: transparent;
+		}
+	}
+}
+
+@layer base {
+	html {
+		@apply bg-page font-sans text-[14px] text-ink antialiased;
+	}
+
+	a {
+		@apply font-medium text-accent underline-offset-4 hover:text-accent-dark hover:underline;
+	}
+
+	h1 {
+		@apply text-base font-semibold;
+	}
+
+	h2 {
+		@apply text-xl font-semibold;
+	}
+
+	h3 {
+		@apply text-sm font-semibold;
+	}
+
+	:focus-visible {
+		@apply outline-2 outline-offset-2 outline-accent;
+	}
+
+	/* Anchor links land below the sticky header and section bar */
+	section[id] {
+		@apply scroll-mt-28;
+	}
+}
+
+/* Shared building blocks */
+@utility btn {
+	@apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap no-underline transition-colors hover:no-underline disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@utility btn-primary {
+	@apply btn bg-accent text-white hover:bg-accent-dark;
+}
+
+@utility btn-secondary {
+	@apply btn border border-line-strong bg-white text-ink hover:border-ink-soft hover:bg-surface;
+}
+
+/* A quiet button for actions next to data, e.g. Release on one order line */
+@utility btn-quiet {
+	@apply btn border border-line-strong bg-white px-2.5 py-1 text-ink hover:bg-page;
+}
+
+@utility field {
+	@apply grid gap-1 text-xs font-semibold text-ink-soft;
+}
+
+@utility input {
+	@apply rounded-md border border-line-strong bg-white px-2.5 py-1.5 text-sm font-normal text-ink placeholder:text-ink-soft hover:border-ink-soft focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none disabled:bg-surface disabled:text-ink-soft;
+}
+
+@utility card {
+	@apply rounded-card border border-line bg-white;
+}
+
+@utility hint {
+	@apply text-xs font-normal text-ink-soft;
+}
+
+/* Every number lines up in columns */
+@utility num {
+	@apply text-right tabular-nums;
+}
+
+@utility badge {
+	@apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold whitespace-nowrap;
+}
+
+@utility badge-warning {
+	@apply badge border-warning-edge/40 bg-warning-soft text-warning;
+}
+
+@utility badge-success {
+	@apply badge border-success/25 bg-success-soft text-success;
+}
+
+@utility badge-neutral {
+	@apply badge border-line-strong bg-surface text-ink-soft;
+}
+
+@utility badge-accent {
+	@apply badge border-accent/30 bg-accent-soft text-accent-dark;
+}
+
+@utility notice {
+	@apply rounded-md border px-3.5 py-2.5 text-sm;
+}
+
+@utility notice-success {
+	@apply notice border-success/25 bg-success-soft text-success;
+}
+
+@utility notice-warning {
+	@apply notice border-warning-edge/40 bg-warning-soft text-warning;
+}
+
+@utility notice-error {
+	@apply notice border-danger/25 bg-danger-soft text-danger;
+}
+
+@utility notice-info {
+	@apply notice border-line bg-surface text-ink;
+}
+
+/* A number that just changed lights up for about a second (not when reduced motion is asked for) */
+@utility flash {
+	@apply motion-safe:animate-flash;
+}
