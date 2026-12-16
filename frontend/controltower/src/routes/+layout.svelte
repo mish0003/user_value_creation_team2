@@ -6,8 +6,7 @@
 
 <a class="skip-link" href="#main-content">Skip to main content</a>
 <nav class="ct-nav" aria-label="Control tower">
-  <div class="ct-brand"><span class="ct-mark" aria-hidden="true">CT</span><div>GIFTS-4-U<small>Control Tower</small></div></div>
-  <span class="ct-nav-label">Workspace</span>
+  <div class="ct-brand">GIFTS-4-U<small>Control Tower</small></div>
   <a href="/" class:ct-current={page.url.pathname === '/'} aria-current={page.url.pathname === '/' ? 'page' : undefined}>Dashboard</a>
   <a href="/history" class:ct-current={page.url.pathname === '/history'} aria-current={page.url.pathname === '/history' ? 'page' : undefined}>Completed orders</a>
   <a href="/reorder-settings" class:ct-current={page.url.pathname === '/reorder-settings'} aria-current={page.url.pathname === '/reorder-settings' ? 'page' : undefined}>Reorder settings</a>

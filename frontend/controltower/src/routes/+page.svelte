@@ -1,203 +1,191 @@
 <script lang="ts">
-  import { formatTimestamp } from '#lib/controltower/time.ts';
   import { onMount } from 'svelte';
-  // US-CT-25: partner events appear within 5 seconds, without reloading the page
+  import { formatTimestamp } from '#lib/controltower/time.ts';
+  import { formatPlanningDate } from '#lib/controltower/capacityPlanning.ts';
   import { DASHBOARD_REFRESH_MS } from '#lib/controltower/liveRefresh.ts';
-  // US-CT-05: one alert per Hong Kong shipment held in customs
   import { buildCustomsAlerts } from '#lib/controltower/customsHolds.ts';
   import { buildTimingAlerts } from '#lib/controltower/deliveryTiming.ts';
   import DeliveryIndicator from '#lib/controltower/DeliveryIndicator.svelte';
-  import { loadOrders, type OrderOverview } from '#lib/controltower/orders.ts';
-  import {
-    formatEventDetails,
-    getEventReference,
-    getEventOrderNumbers,
-    loadEvents,
-    type ControlTowerEvent,
-  } from '#lib/controltower/alerts.ts';
-
+  import type { OrderOverview } from '#lib/controltower/orders.ts';
+  import { formatEventDetails, getEventReference, getEventOrderNumbers, type ControlTowerEvent } from '#lib/controltower/alerts.ts';
   import { buildOrderAlerts } from '#lib/controltower/orderAlerts.ts';
   import { buildStockAlerts } from '#lib/controltower/stockAlerts.ts';
-  // US-CT-08: alert when a partner misses the next status update of an order
   import { buildMissedUpdateAlerts } from '#lib/controltower/missedUpdates.ts';
+  import { loadDashboard, loadDashboardKpis, operationalSummary, supplyOverview, orderMatchesPartner, problemMatchesPartner } from '#lib/controltower/dashboard.ts';
+  import { loadRole, saveRole, type Role } from '#lib/controltower/role.ts';
+  import { formatMetric, type Report } from '#lib/controltower/management.ts';
   import OrderSearch from '#lib/controltower/OrderSearch.svelte';
-
   import TaskList from '#lib/controltower/TaskList.svelte';
   import { comparePriority } from '#lib/controltower/priority.ts';
   import { ALL_PARTNERS, filterEventsByPartner, partnerLabel, partnerOptions } from '#lib/controltower/feedFilter.ts';
 
   let checkedAt = $state(new Date());
-  let orders = $state<OrderOverview[]>([]);
-  let events = $state<ControlTowerEvent[]>([]);
-  let isLoading = $state(true);
-  let unavailable = $state(false);
-  let refreshing = $state(false);
-
-  let alerts = $derived([...buildOrderAlerts(orders, events, checkedAt), ...buildTimingAlerts(orders, events, checkedAt), ...buildMissedUpdateAlerts(orders, checkedAt)]);
-  // US-CT-03: low-stock alerts per SKU, from the warehouse's low_stock and goods_received events
-  let stockAlerts = $derived(buildStockAlerts(events));
-  // US-CT-07: the activity log shows the messages of one partner, or of all partners
-  let feedPartner = $state(ALL_PARTNERS);
-  let shownEvents = $derived(filterEventsByPartner(events, feedPartner));
+  let orders = $state<OrderOverview[]>([]), events = $state<ControlTowerEvent[]>([]);
+  let isLoading = $state(true), unavailable = $state(false), feedUnavailable = $state(false), refreshing = $state(false);
+  let role = $state<Role>('operator'), report = $state<Report|null>(null), kpiUnavailable = $state(false), kpiRefreshing = $state(false);
+  let kpiRevision = 0;
+  let selectedPartner = $state('all'), view = $state('orders'), feedPartner = $state(ALL_PARTNERS);
+  let taskSummary = $state<{count:number;unavailable:boolean}|null>(null);
 
   let sortedAlerts = $derived([
-    ...stockAlerts.map(a => ({...a,reference:a.sku,customer_type:null})),
-    ...buildCustomsAlerts(events, checkedAt),
-    ...alerts.map(a => ({...a,reference:a.order_number,customer_type:orders.find(o=>o.order_number===a.order_number)?.customer_type??null}))
+    ...buildStockAlerts(events).map(alert => ({...alert,reference:alert.sku,customer_type:null})),
+    ...buildCustomsAlerts(events,checkedAt),
+    ...[...buildOrderAlerts(orders,events,checkedAt),...buildTimingAlerts(orders,events,checkedAt),...buildMissedUpdateAlerts(orders,checkedAt)]
+      .map(alert => ({...alert,reference:alert.order_number,customer_type:orders.find(order=>order.order_number===alert.order_number)?.customer_type??null})),
   ].sort(comparePriority));
+  let stages = $derived(supplyOverview(orders,sortedAlerts));
+  let summary = $derived(operationalSummary(orders,events,checkedAt));
+  let shownProblems = $derived(sortedAlerts.filter(problem=>problemMatchesPartner(problem,selectedPartner)));
+  let shownOrders = $derived(orders.filter(order=>orderMatchesPartner(order,selectedPartner)));
+  let shownEvents = $derived(filterEventsByPartner(events,feedPartner));
+  let latestWeek = $derived(report?.weeks[0]??null);
+  let partial = $derived(unavailable || feedUnavailable);
 
+  async function refreshKpis(force = false) {
+    if (kpiRefreshing && !force) return;
+    const revision = ++kpiRevision, selectedRole = role;
+    kpiRefreshing = true;
+    const result = await loadDashboardKpis(selectedRole);
+    if (revision === kpiRevision && role === selectedRole) {
+      report=result.report; kpiUnavailable=result.unavailable; kpiRefreshing=false;
+    }
+  }
   async function refresh() {
     if (refreshing) return;
     refreshing = true;
+    void refreshKpis();
     try {
-      const [orderResult, eventList] = await Promise.all([loadOrders(), loadEvents()]);
-      orders = orderResult.orders;
-      unavailable = orderResult.unavailable;
-      events = eventList;
+      const snapshot = await loadDashboard();
+      unavailable = snapshot.orders.unavailable;
+      feedUnavailable = snapshot.feed.unavailable;
+      // Keep the last received records during an outage, with an explicit stale-data notice.
+      if (!unavailable) orders = snapshot.orders.orders;
+      if (!feedUnavailable) events = snapshot.feed.events;
       checkedAt = new Date();
-    } finally {
-      isLoading = false;
-      refreshing = false;
-    }
+    } finally { isLoading = false; refreshing = false; }
   }
-
+  function updateTaskSummary(summary: {count:number;unavailable:boolean}) { taskSummary=summary; }
+  function changeRole() { saveRole(role); report=null; kpiUnavailable=false; void refreshKpis(true); }
+  function choosePartner(partner: string) { selectedPartner = selectedPartner===partner?'all':partner; }
+  function label(value: string) { return value.replaceAll('_',' '); }
   onMount(() => {
-    void refresh();
-    const timer = setInterval(() => { void refresh(); }, DASHBOARD_REFRESH_MS);
-    return () => clearInterval(timer);
+    role=loadRole(); void refresh();
+    const timer=setInterval(()=>void refresh(),DASHBOARD_REFRESH_MS);
+    return ()=>clearInterval(timer);
   });
-
-  function label(value: string) {
-    return value.replaceAll('_', ' ');
-  }
 </script>
 
-<svelte:head><title>Control Tower — order overview</title></svelte:head>
+<svelte:head><title>Control Tower - Dashboard</title></svelte:head>
 <section class="dashboard">
-  <header>
-    <div><p class="eyebrow">Operations workspace</p><h1>Control Tower</h1><p class="page-description">Orders, exceptions and partner updates in one place.</p></div>
-    <button onclick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh orders'}</button>
+  <header class="dashboard-header">
+    <h1>Control Tower</h1>
+    <div class="dashboard-controls">
+      <label>Role <select bind:value={role} onchange={changeRole}><option value="operator">Operator</option><option value="supervisor">Supervisor</option></select></label>
+      <button onclick={refresh} disabled={refreshing}>{refreshing?'Refreshing…':'Refresh'}</button>
+    </div>
   </header>
-  <div class="overview-stats" aria-label="Current overview">
-    <div><span>Open orders</span><strong>{isLoading || unavailable ? '—' : orders.length}</strong><small>Across all partners</small></div>
-    <div><span>Open alerts</span><strong>{isLoading || unavailable ? '—' : sortedAlerts.length}</strong><small>Exceptions needing attention</small></div>
-    <div><span>High urgency</span><strong>{isLoading || unavailable ? '—' : sortedAlerts.filter(alert => alert.urgency === 'High').length}</strong><small>Prioritise these follow-ups</small></div>
-  </div>
-  <div class="search-panel"><OrderSearch {orders} /></div>
+  {#if partial}<p role="alert">{unavailable?'Order overview is unavailable. ':''}{feedUnavailable?'Partner events are unavailable. ':''}Showing any previously received records. Counts requiring missing data are unavailable.</p>{/if}
 
-  {#if sortedAlerts.length > 0}
-    <div class="alerts-box" aria-labelledby="alert-heading">
-      <h2 id="alert-heading">Open alerts ({sortedAlerts.length})</h2>
-      <ul>
-        {#each sortedAlerts as alert, i (`${alert.reference}:${i}`)}
-          <li><strong class="alert-reference">{alert.reference}</strong><dl><dt>Issue</dt><dd>{alert.issue}</dd><dt>Urgency</dt><dd><span class="urgency" class:high={alert.urgency === 'High'}>{alert.urgency}</span></dd><dt>Responsible party</dt><dd>{alert.responsible_party}</dd><dt>Suggested next action</dt><dd>{alert.next_action}</dd></dl></li>
-        {/each}
-      </ul>
-    </div>
+  <dl class="dashboard-metrics" aria-label="Operational KPIs">
+    <div><dt>Open orders</dt><dd>{isLoading||unavailable?'Not available':summary.open}</dd></div>
+    <div><dt>Open problems</dt><dd>{isLoading||partial?'Not available':sortedAlerts.length}</dd></div>
+    <div><dt>High urgency</dt><dd>{isLoading||partial?'Not available':sortedAlerts.filter(alert=>alert.urgency==='High').length}</dd></div>
+    <div><dt>At risk</dt><dd>{isLoading||partial?'Not available':summary.atRisk}</dd></div>
+    <div><dt>Overdue open orders</dt><dd>{isLoading||unavailable?'Not available':summary.overdue}</dd></div>
+  </dl>
+
+  {#if role==='supervisor'}
+    <section class="weekly-summary" aria-labelledby="weekly-heading">
+      <div class="section-heading"><h2 id="weekly-heading">Weekly KPIs</h2><a href="/management">All KPIs and source orders</a></div>
+      {#if kpiUnavailable}<p role="alert">Weekly KPIs are unavailable. Try Refresh.</p>
+      {:else if kpiRefreshing&&!report}<p role="status">Loading weekly KPIs…</p>
+      {:else if latestWeek}
+        <p>Week of {formatPlanningDate(latestWeek.week)} (UTC)</p>
+        <dl class="dashboard-metrics weekly-metrics">
+          <div><dt>On-time delivery</dt><dd>{formatMetric('on_time_delivery_rate',latestWeek.on_time_delivery_rate)}</dd></div>
+          <div><dt>Average order cycle</dt><dd>{formatMetric('cycle_time_hours',latestWeek.cycle_time_hours)}</dd></div>
+          <div><dt>Average print turnaround</dt><dd>{formatMetric('print_turnaround_hours',latestWeek.print_turnaround_hours)}</dd></div>
+        </dl>
+      {:else}<p>No reportable deliveries or print events yet.</p>{/if}
+    </section>
   {/if}
 
-  <TaskList />
-
-  <h2>Open orders</h2>
-  <p>Delivered orders move to <a href="/history">Completed orders</a>.</p>
-  {#if isLoading}
-    <p>Loading orders…</p>
-  {:else if unavailable}
-    <p role="alert" class="error">Order information is currently unavailable. Check the API connection and try Refresh orders.</p>
-  {:else if orders.length === 0}
-    <p>No open orders. Delivered orders are available in the history.</p>
-  {:else}
-    <div class="table-scroll">
-      <table>
-        <caption>Current order progress and responsible partners</caption>
-        <thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Exceptions</th><th>Promised date</th><th>Last update</th><th>Partner</th></tr></thead>
-        <tbody>
-          {#each orders as order (order.order_number)}
-            <tr class:failed-row={order.open_exceptions.includes('failed_delivery')}>
-              <th scope="row"><a href={`/orders/${encodeURIComponent(order.order_number)}`}>{order.order_number}</a></th>
-              <td><span class="customer-tag">{order.customer_type}</span></td>
-              <td><span class="order-status">{label(order.status)}</span> <DeliveryIndicator {order} {events} now={checkedAt} /></td>
-              <td class:exception={order.open_exceptions.length > 0}>{order.open_exceptions.map(label).join(', ') || 'None'}</td>
-              <td>{order.promised_delivery_date}</td>
-              <td><time datetime={order.last_update_at}>{formatTimestamp(order.last_update_at)}</time></td>
-              <td>{order.responsible_partner ?? 'Unassigned'}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+  <section class="supply-overview" aria-labelledby="supply-heading">
+    <div class="section-heading"><h2 id="supply-heading">Supply chain</h2><button aria-pressed={selectedPartner==='all'} onclick={()=>selectedPartner='all'}>All partners</button></div>
+    <div class="supply-routes">
+      <p><strong>Customer orders:</strong> Web shop → Warehouse → DHL → Printing → DHL → Customer</p>
+      <p><strong>Replenishment:</strong> Hong Kong supplier → DHL → Warehouse</p>
     </div>
-  {/if}
+    <div class="partner-overview">
+      {#each stages as stage(stage.key)}
+        <button class:selected={selectedPartner===stage.key} aria-pressed={selectedPartner===stage.key} onclick={()=>choosePartner(stage.key)}>
+          <strong>{stage.label}</strong>
+          <span>Awaiting update: {isLoading||unavailable?'Not available':stage.orders}</span>
+          <span class:has-problems={stage.problems>0}>Problems: {isLoading||partial?'Not available':stage.problems}</span>
+        </button>
+      {/each}
+    </div>
+  </section>
 
-  <h2>Activity log</h2>
-  <p>Times shown in Europe/Amsterdam.</p>
-  {#if events.length === 0}
-    <p>No events received yet.</p>
-  {:else}
-    <label class="feed-filter">
-      Partner
-      <select bind:value={feedPartner}>
-        {#each partnerOptions(events) as option (option.value)}
-          <option value={option.value}>{option.label}</option>
-        {/each}
-      </select>
-    </label>
-    {#if shownEvents.length === 0}
-      <p>No messages from {partnerLabel(feedPartner)} yet.</p>
+  <section class="problem-overview" aria-labelledby="problem-heading">
+    <div class="section-heading"><h2 id="problem-heading">Current problems{selectedPartner!=='all'?` - ${stages.find(stage=>stage.key===selectedPartner)?.label??selectedPartner}`:''}</h2><button onclick={()=>view='tasks'}>Open tasks</button></div>
+    {#if isLoading}<p role="status">Loading current problems…</p>
+    {:else if !shownProblems.length}<p>{partial?'Problem information is incomplete.':'No current problems for this selection.'}</p>
     {:else}
-    <div class="table-scroll">
-      <table>
-        <caption>Incoming events from {feedPartner === ALL_PARTNERS ? 'all partners' : partnerLabel(feedPartner)} (newest first)</caption>
-        <thead><tr><th>Time</th><th>Source</th><th>Event</th><th>Order / PO</th><th>Details</th></tr></thead>
-        <tbody>
-          {#each shownEvents as ev, i (ev.meta.message_id ?? i)}
-            <tr>
-              <td><time datetime={ev.meta.sent_at}>{formatTimestamp(ev.meta.sent_at)}</time></td>
-              <td>{partnerLabel(ev.meta.source)}</td>
-              <td>{label(ev.meta.message_type)}</td>
-              <td>
-                <!-- US-CT-33: a message about an order links to that order; other messages show their own reference -->
-                {#each getEventOrderNumbers(ev) as orderNumber, index (orderNumber)}
-                  {#if index > 0}, {/if}<a href={`/orders/${encodeURIComponent(orderNumber)}`}>{orderNumber}</a>
-                {:else}
-                  {getEventReference(ev)}
-                {/each}
-              </td>
-              <td>{formatEventDetails(ev)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+      <div class="table-scroll compact-table"><table>
+        <caption class="visually-hidden">Current problems, highest urgency first; equal urgency gives B2B priority</caption>
+        <thead><tr><th>Reference</th><th>Issue</th><th>Urgency</th><th>Responsible party</th><th>Next action</th></tr></thead>
+        <tbody>{#each shownProblems as problem,i(`${problem.reference}:${i}`)}<tr>
+          <th scope="row">{#if /^ORD-\d{4}-\d{6}$/.test(problem.reference)}<a href={`/orders/${encodeURIComponent(problem.reference)}`}>{problem.reference}</a>{:else}{problem.reference}{/if}</th>
+          <td>{problem.issue}</td><td>{problem.urgency}</td><td>{problem.responsible_party}</td><td>{problem.next_action}</td>
+        </tr>{/each}</tbody>
+      </table></div>
     {/if}
-  {/if}
-</section>
+  </section>
 
-<style>
-  header { flex-wrap:wrap; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-  button { padding: 0.5rem 0.75rem; font: inherit; cursor: pointer; }
-  button:disabled { cursor: wait; }
-  /* US-CT-07: partner filter above the activity log */
-  .feed-filter { display: inline-flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
-  .feed-filter select { padding: 0.25rem 0.5rem; font: inherit; }
-  .alerts-box {
-    margin: 1rem 0;
-    padding: 0.75rem 1rem;
-    border: 1px solid #b00020;
-    background: #fff5f5;
-  }
-  .alerts-box h2 { margin: 0 0 0.5rem; color: #b00020; font-size: 1.05rem; }
-  .alerts-box ul { margin: 0; padding-left: 1.2rem; }
-  .alerts-box li { margin-bottom: 0.4rem; }
-  .alerts-box dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; }
-  .alerts-box dt { font-weight: 600; }
-  .alerts-box dd { margin: 0; }
-  @media (max-width:600px) { .alerts-box dl { grid-template-columns:1fr; } }
-  .failed-row { background: #fff5f5; }
-  .table-scroll { overflow-x: auto; margin-bottom: 1.5rem; }
-  table { width: 100%; border-collapse: collapse; }
-  caption { text-align: left; padding-bottom: 0.75rem; }
-  th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #ddd; }
-  tbody th { white-space: nowrap; }
-  .error, .exception { color: #b00020; }
-  .exception { font-weight: 600; }
-</style>
+  <nav class="dashboard-views" aria-label="Dashboard views">
+    <button aria-pressed={view==='orders'} aria-controls="orders-view" onclick={()=>view='orders'}>Open orders</button>
+    <button aria-pressed={view==='tasks'} aria-controls="tasks-view" onclick={()=>view='tasks'}>Tasks{taskSummary?(taskSummary.unavailable?' (unavailable)':` (${taskSummary.count})`):''}</button>
+    <button aria-pressed={view==='activity'} aria-controls="activity-view" onclick={()=>view='activity'}>Activity log</button>
+  </nav>
+
+  <section id="orders-view" hidden={view!=='orders'} aria-labelledby="orders-heading">
+    <div class="section-heading"><h2 id="orders-heading">Open orders ({isLoading||unavailable?'Not available':shownOrders.length})</h2><a href="/history">Completed orders</a></div>
+    <OrderSearch {orders}/>
+    {#if isLoading}<p role="status">Loading orders…</p>
+    {:else if !shownOrders.length}<p>{unavailable?'Order information is unavailable.':'No open orders for this selection.'}</p>
+    {:else}
+      <div class="table-scroll compact-table"><table>
+        <caption class="visually-hidden">Open orders and the partner expected to provide their next update</caption>
+        <thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Delivery outlook</th><th>Exceptions</th><th>Promised date</th><th>Last update</th><th>Next update from</th></tr></thead>
+        <tbody>{#each shownOrders as order(order.order_number)}<tr>
+          <th scope="row"><a href={`/orders/${encodeURIComponent(order.order_number)}`}>{order.order_number}</a></th>
+          <td>{order.customer_type}</td><td>{label(order.status)}</td><td><DeliveryIndicator {order} {events} now={checkedAt}/></td>
+          <td>{order.open_exceptions.map(label).join(', ')||'None'}</td><td>{formatPlanningDate(order.promised_delivery_date)}</td>
+          <td><time datetime={order.last_update_at}>{formatTimestamp(order.last_update_at)}</time></td><td>{order.responsible_partner?partnerLabel(order.responsible_partner):'Unassigned'}</td>
+        </tr>{/each}</tbody>
+      </table></div>
+    {/if}
+  </section>
+  <section id="tasks-view" hidden={view!=='tasks'}>
+    <TaskList onSummary={updateTaskSummary}/>
+  </section>
+  <section id="activity-view" hidden={view!=='activity'} aria-labelledby="activity-heading">
+    <div class="section-heading"><h2 id="activity-heading">Activity log</h2><label>Partner <select bind:value={feedPartner}>{#each partnerOptions(events) as option(option.value)}<option value={option.value}>{option.label}</option>{/each}</select></label></div>
+    {#if feedUnavailable}<p role="alert">The partner feed is unavailable. Previously received messages may be shown.</p>{/if}
+    <p class="time-basis">Times shown in Europe/Amsterdam.</p>
+    {#if isLoading}<p role="status">Loading activity…</p>
+    {:else if !shownEvents.length}<p>{feedUnavailable?'Messages are unavailable.':`No messages from ${feedPartner===ALL_PARTNERS?'partners':partnerLabel(feedPartner)} yet.`}</p>
+    {:else}
+      <div class="table-scroll compact-table"><table>
+        <caption class="visually-hidden">Partner events, latest received first</caption>
+        <thead><tr><th>Time</th><th>Source</th><th>Event</th><th>Order / PO</th><th>Details</th></tr></thead>
+        <tbody>{#each shownEvents as event,i(event.meta.message_id??i)}<tr>
+          <td><time datetime={event.meta.sent_at}>{formatTimestamp(event.meta.sent_at)}</time></td><td>{partnerLabel(event.meta.source)}</td><td>{label(event.meta.message_type)}</td>
+          <td>{#each getEventOrderNumbers(event) as number,index(number)}{#if index>0}, {/if}<a href={`/orders/${encodeURIComponent(number)}`}>{number}</a>{:else}{getEventReference(event)}{/each}</td>
+          <td>{formatEventDetails(event)}</td>
+        </tr>{/each}</tbody>
+      </table></div>
+    {/if}
+  </section>
+</section>

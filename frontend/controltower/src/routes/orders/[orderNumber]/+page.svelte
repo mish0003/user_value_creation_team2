@@ -51,7 +51,7 @@
       <dt>Status</dt><dd>{label(order.status)}</dd>
       <dt>Promised delivery date</dt><dd>{order.promised_delivery_date}</dd>
       <dt>Customer type</dt><dd>{order.customer_type}</dd>
-      <dt>Next update from</dt><dd>{order.responsible_partner ?? 'None — delivery complete'}</dd>
+      <dt>Next update from</dt><dd>{order.responsible_partner ?? 'None - delivery complete'}</dd>
       <dt>Last update</dt><dd><time datetime={order.last_update_at}>{formatTimestamp(order.last_update_at)}</time></dd>
       <dt>Delivery ETA</dt><dd>{formatTimestamp(order.eta)}</dd>
     </dl>

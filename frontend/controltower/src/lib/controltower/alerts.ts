@@ -128,16 +128,25 @@ export function buildFailedDeliveryAlerts(
   return alerts.sort((a, b) => (a.customer_type === b.customer_type ? 0 : a.customer_type === 'B2B' ? -1 : 1));
 }
 
-export async function loadEvents(requester: ApiRequester = api): Promise<ControlTowerEvent[]> {
+export async function loadEventFeed(requester: ApiRequester = api) {
   try {
-    const payload = await requester('/controltower/api/events', {
-      signal: AbortSignal.timeout(5000),
-    });
+    const payload = await requester('/controltower/api/events', { signal: AbortSignal.timeout(5000) });
     const body = payload as { data?: { events?: unknown } } | null;
-    return Array.isArray(body?.data?.events) ? (body.data.events as ControlTowerEvent[]) : [];
+    const events = body?.data?.events;
+    if (!Array.isArray(events) || !events.every((event) => event && typeof event === 'object'
+      && typeof event.meta?.message_type === 'string' && typeof event.meta?.source === 'string'
+      && typeof event.meta?.sent_at === 'string' && event.data && typeof event.data === 'object')) {
+      throw new Error('Invalid event feed');
+    }
+    return { events: events as ControlTowerEvent[], unavailable: false };
   } catch {
-    return [];
+    return { events: [] as ControlTowerEvent[], unavailable: true };
   }
+}
+
+// Keep the existing array-only loader for callers that do not display feed health.
+export async function loadEvents(requester: ApiRequester = api): Promise<ControlTowerEvent[]> {
+  return (await loadEventFeed(requester)).events;
 }
 
 export async function loadFailedDeliveryEvents(requester: ApiRequester = api): Promise<ControlTowerEvent[]> {
