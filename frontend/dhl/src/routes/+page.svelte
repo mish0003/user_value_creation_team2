@@ -3,6 +3,15 @@
 	import { api } from '#lib/api.js';
 	import DhlLogo from '#lib/dhl/DhlLogo.svelte';
 	import SplitStatusButton from '#lib/dhl/SplitStatusButton.svelte';
+	import {
+		LEG_OPTIONS,
+		PROGRESS_STEPS,
+		STATUS_OPTIONS,
+		formatLabel,
+		getStepBarClass,
+		getStepLabel,
+		getStepLabelClass,
+	} from '#lib/dhl/shipments.js';
 
 	type Address = {
 		recipient_name: string;
@@ -72,24 +81,6 @@
 	const LEG_FILTER_KEY = 'dhl-leg-filter';
 	const STATUS_FILTER_KEY = 'dhl-status-filter';
 	const REFRESH_INTERVAL_MS = 5000;
-	const PROGRESS_STEPS = ['Booked', 'Picked up', 'In transit', 'Delivered'];
-
-	const LEG_OPTIONS = [
-		{ value: 'all', label: 'All legs' },
-		{ value: 'hk_to_warehouse', label: 'HK > Warehouse' },
-		{ value: 'warehouse_to_printing', label: 'Warehouse > Printing' },
-		{ value: 'print_to_customer', label: 'Printing > Customer' },
-	];
-
-	const STATUS_OPTIONS = [
-		{ value: 'all', label: 'All statuses' },
-		{ value: 'booked', label: 'Booked' },
-		{ value: 'picked_up', label: 'Picked up' },
-		{ value: 'in_transit', label: 'In transit' },
-		{ value: 'delivered', label: 'Delivered' },
-		{ value: 'failed_delivery', label: 'Failed delivery' },
-		{ value: 'unknown', label: 'Unknown' },
-	];
 
 	function loadSavedFilter(key: string, validValues: string[]): string {
 		try {
@@ -125,35 +116,6 @@
 		}),
 	);
 
-	function getProgressStep(status: string): number {
-		if (status === 'booked') return 1;
-		if (status === 'picked_up') return 2;
-		if (status === 'in_transit' || status === 'failed_delivery' || status === 'unknown') return 3;
-		if (status === 'delivered') return 4;
-		return 1;
-	}
-
-	function getStepBarClass(status: string, stepIndex: number): string {
-		const isProblem = status === 'failed_delivery' || status === 'unknown';
-		if (isProblem && stepIndex === 2) return 'bg-[#D40511]';
-		if (status === 'delivered') return 'bg-[#16A34A]';
-		if (stepIndex + 1 <= getProgressStep(status)) return 'bg-[#FFCC00]';
-		return 'bg-gray-200';
-	}
-
-	function getStepLabel(status: string, label: string, stepIndex: number): string {
-		if (status === 'failed_delivery' && stepIndex === 2) return 'Delivery failed';
-		if (status === 'unknown' && stepIndex === 2) return 'Package lost';
-		return label;
-	}
-
-	function getStepLabelClass(status: string, stepIndex: number): string {
-		const isProblem = status === 'failed_delivery' || status === 'unknown';
-		if (isProblem && stepIndex === 2) return 'font-bold text-[#D40511]';
-		if (stepIndex + 1 <= getProgressStep(status)) return 'font-bold text-gray-900';
-		return 'text-gray-400';
-	}
-
 	function toggleShortageShipment(shipmentId: string) {
 		if (selectedShortageIds.includes(shipmentId)) {
 			selectedShortageIds = selectedShortageIds.filter((id) => id !== shipmentId);
@@ -188,18 +150,6 @@
 	function formatDate(iso: string | null): string {
 		if (!iso) return '-';
 		return new Date(iso).toLocaleString('nl-NL', { dateStyle: 'short', timeStyle: 'short' });
-	}
-
-	function formatLabel(value: string): string {
-		const labels: Record<string, string> = {
-			hk_to_warehouse: 'HK > Warehouse',
-			warehouse_to_printing: 'Warehouse > Printing',
-			print_to_customer: 'Printing > Customer',
-			eta_updated: 'ETA updated',
-		};
-		if (labels[value]) return labels[value];
-		const spaced = value.replaceAll('_', ' ');
-		return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 	}
 
 	function formatAddress(addr: Address): string {
