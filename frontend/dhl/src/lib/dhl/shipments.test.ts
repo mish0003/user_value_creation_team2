@@ -25,11 +25,11 @@ describe('DHL shipment helpers', () => {
 	});
 
 	it('highlights step 3 in red for failed delivery and package lost', () => {
-		expect(getStepBarClass('failed_delivery', 2)).toBe('bg-[#D40511]');
+		expect(getStepBarClass('failed_delivery', 2)).toBe('bg-[#d50029]');
 		expect(getStepLabel('failed_delivery', 'In transit', 2)).toBe('Delivery failed');
-		expect(getStepLabelClass('failed_delivery', 2)).toContain('text-[#D40511]');
+		expect(getStepLabelClass('failed_delivery', 2)).toContain('text-[#d50029]');
 
-		expect(getStepBarClass('unknown', 2)).toBe('bg-[#D40511]');
+		expect(getStepBarClass('unknown', 2)).toBe('bg-[#d50029]');
 		expect(getStepLabel('unknown', 'In transit', 2)).toBe('Package lost');
 	});
 

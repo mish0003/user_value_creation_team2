@@ -27,7 +27,7 @@ export function getProgressStep(status: string): number {
 
 export function getStepBarClass(status: string, stepIndex: number): string {
 	const isProblem = status === 'failed_delivery' || status === 'unknown';
-	if (isProblem && stepIndex === 2) return 'bg-[#D40511]';
+	if (isProblem && stepIndex === 2) return 'bg-[#d50029]';
 	if (status === 'delivered') return 'bg-[#16A34A]';
 	if (stepIndex + 1 <= getProgressStep(status)) return 'bg-[#FFCC00]';
 	return 'bg-gray-200';
@@ -41,7 +41,7 @@ export function getStepLabel(status: string, label: string, stepIndex: number): 
 
 export function getStepLabelClass(status: string, stepIndex: number): string {
 	const isProblem = status === 'failed_delivery' || status === 'unknown';
-	if (isProblem && stepIndex === 2) return 'font-bold text-[#D40511]';
+	if (isProblem && stepIndex === 2) return 'font-bold text-[#d50029]';
 	if (stepIndex + 1 <= getProgressStep(status)) return 'font-bold text-gray-900';
 	return 'text-gray-400';
 }

@@ -513,7 +513,7 @@
 									<button
 										type="button"
 										onclick={() => openDetail(shipment.shipment_id)}
-										class="text-base font-extrabold text-[#D40511] underline cursor-pointer bg-transparent border-0 p-0"
+										class="text-base font-extrabold text-[#d50029] underline cursor-pointer bg-transparent border-0 p-0"
 									>
 										{shipment.shipment_id}
 									</button>
@@ -578,7 +578,7 @@
 											onclick={() =>
 												(openProblemsId =
 													openProblemsId === shipment.shipment_id ? '' : shipment.shipment_id)}
-											class="px-3 py-1.5 rounded bg-[#D40511] text-white font-bold hover:bg-[#b0040e] disabled:opacity-50 cursor-pointer"
+											class="px-3 py-1.5 rounded bg-[#d50029] text-white font-bold hover:bg-[#b30022] disabled:opacity-50 cursor-pointer"
 										>
 											Report problem ▾
 										</button>
@@ -740,7 +740,7 @@
 					class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-gray-50 cursor-pointer"
 				>
 					<span class="text-sm font-bold text-[#1A1A1A]">
-						Capacity shortages{#if shortages.length > 0} ({shortages.length} active){/if}
+						Capacity shortages{#if shortages.length > 0}{' '}({shortages.length} active){/if}
 					</span>
 					<span class="text-gray-500 text-xs">{shortagePanelOpen ? '▴' : '▾'}</span>
 				</button>
@@ -788,6 +788,7 @@
 														type="checkbox"
 														checked={selectedShortageIds.includes(s.shipment_id)}
 														onchange={() => toggleShortageShipment(s.shipment_id)}
+														class="accent-[#d50029]"
 													/>
 													<span>{s.shipment_id} ({s.order_number})</span>
 												</label>
@@ -801,7 +802,7 @@
 								type="button"
 								disabled={reportingShortage || !shortageDate || selectedShortageIds.length === 0}
 								onclick={reportShortage}
-								class="w-full py-2 rounded bg-[#D40511] text-white font-bold hover:bg-[#b0040e] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+								class="w-full py-2 rounded bg-[#d50029] text-white font-bold hover:bg-[#b30022] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
 							>
 								Report capacity shortage
 							</button>
@@ -809,7 +810,7 @@
 
 						{#if shortages.length > 0}
 							<div class="pt-4 border-t border-gray-100 space-y-3">
-								<div class="font-semibold text-[#1A1A1A]">Active shortages</div>
+								<div class="text-sm font-bold text-[#1A1A1A]">Active shortages</div>
 								<ul class="space-y-4">
 									{#each shortages as shortage}
 										<li class="space-y-3 pb-4 border-b border-gray-100 last:border-b-0 last:pb-0">
@@ -845,7 +846,7 @@
 												onclick={() => endShortage(shortage.capacity_date)}
 												class="w-full py-1.5 rounded border border-gray-300 bg-white text-[#1A1A1A] font-medium hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
 											>
-												End shortage
+												Confirm new ETA & end shortage
 											</button>
 										</li>
 									{/each}
