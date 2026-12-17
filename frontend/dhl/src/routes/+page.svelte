@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
 	import DhlLogo from '#lib/dhl/DhlLogo.svelte';
+	import SplitStatusButton from '#lib/dhl/SplitStatusButton.svelte';
 
 	type Address = {
 		recipient_name: string;
@@ -171,17 +172,6 @@
 		const d = new Date(iso);
 		const pad = (n: number) => String(n).padStart(2, '0');
 		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-	}
-
-	function openNativePicker(button: HTMLButtonElement) {
-		const input = button.previousElementSibling as HTMLInputElement | null;
-		if (!input) return;
-		input.value = toLocalDateTimeInput(new Date().toISOString());
-		if (typeof input.showPicker === 'function') {
-			input.showPicker();
-		} else {
-			input.click();
-		}
 	}
 
 	function openDatePicker(button: HTMLButtonElement, defaultDate: string) {
@@ -582,107 +572,35 @@
 								<div class="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs">
 									<div class="flex flex-wrap gap-2">
 										{#if shipment.status === 'booked'}
-											<span class="inline-flex relative rounded overflow-hidden border border-gray-300 bg-white">
-												<button
-													type="button"
-													disabled={busyId === shipment.shipment_id}
-													onclick={() => setStatus(shipment.shipment_id, 'picked_up')}
-													class="px-3 py-1.5 bg-white text-[#1A1A1A] font-medium hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
-												>
-													Picked up
-												</button>
-												<input
-													type="datetime-local"
-													class="sr-only"
-													tabindex="-1"
-													aria-hidden="true"
-													onchange={(e) => {
-														if (e.currentTarget.value) {
-															setStatus(shipment.shipment_id, 'picked_up', {
-																customIso: new Date(e.currentTarget.value).toISOString(),
-															});
-														}
-													}}
-												/>
-												<button
-													type="button"
-													title="Pick a custom date/time for Picked up"
-													disabled={busyId === shipment.shipment_id}
-													onclick={(e) => openNativePicker(e.currentTarget)}
-													class="px-2 py-1.5 bg-white border-l border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
-												>
-													▾
-												</button>
-											</span>
+											<SplitStatusButton
+												label="Picked up"
+												pickerTitle="Pick a custom date/time for Picked up"
+												disabled={busyId === shipment.shipment_id}
+												onSelectNow={() => setStatus(shipment.shipment_id, 'picked_up')}
+												onSelectCustom={(customIso) =>
+													setStatus(shipment.shipment_id, 'picked_up', { customIso })}
+											/>
 										{/if}
 
 										{#if shipment.status === 'booked' || shipment.status === 'picked_up' || shipment.status === 'failed_delivery' || shipment.status === 'unknown'}
-											<span class="inline-flex relative rounded overflow-hidden border border-gray-300 bg-white">
-												<button
-													type="button"
-													disabled={busyId === shipment.shipment_id}
-													onclick={() => setStatus(shipment.shipment_id, 'in_transit')}
-													class="px-3 py-1.5 bg-white text-[#1A1A1A] font-medium hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
-												>
-													In transit
-												</button>
-												<input
-													type="datetime-local"
-													class="sr-only"
-													tabindex="-1"
-													aria-hidden="true"
-													onchange={(e) => {
-														if (e.currentTarget.value) {
-															setStatus(shipment.shipment_id, 'in_transit', {
-																customIso: new Date(e.currentTarget.value).toISOString(),
-															});
-														}
-													}}
-												/>
-												<button
-													type="button"
-													title="Pick a custom ETA date/time for In transit"
-													disabled={busyId === shipment.shipment_id}
-													onclick={(e) => openNativePicker(e.currentTarget)}
-													class="px-2 py-1.5 bg-white border-l border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
-												>
-													▾
-												</button>
-											</span>
+											<SplitStatusButton
+												label="In transit"
+												pickerTitle="Pick a custom ETA date/time for In transit"
+												disabled={busyId === shipment.shipment_id}
+												onSelectNow={() => setStatus(shipment.shipment_id, 'in_transit')}
+												onSelectCustom={(customIso) =>
+													setStatus(shipment.shipment_id, 'in_transit', { customIso })}
+											/>
 										{/if}
 
-										<span class="inline-flex relative rounded overflow-hidden border border-gray-300 bg-white">
-											<button
-												type="button"
-												disabled={busyId === shipment.shipment_id}
-												onclick={() => setStatus(shipment.shipment_id, 'delivered')}
-												class="px-3 py-1.5 bg-white text-[#1A1A1A] font-medium hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
-											>
-												Delivered
-											</button>
-											<input
-												type="datetime-local"
-												class="sr-only"
-												tabindex="-1"
-												aria-hidden="true"
-												onchange={(e) => {
-													if (e.currentTarget.value) {
-														setStatus(shipment.shipment_id, 'delivered', {
-															customIso: new Date(e.currentTarget.value).toISOString(),
-														});
-													}
-												}}
-											/>
-											<button
-												type="button"
-												title="Pick a custom date/time for Delivered"
-												disabled={busyId === shipment.shipment_id}
-												onclick={(e) => openNativePicker(e.currentTarget)}
-												class="px-2 py-1.5 bg-white border-l border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
-											>
-												▾
-											</button>
-										</span>
+										<SplitStatusButton
+											label="Delivered"
+											pickerTitle="Pick a custom date/time for Delivered"
+											disabled={busyId === shipment.shipment_id}
+											onSelectNow={() => setStatus(shipment.shipment_id, 'delivered')}
+											onSelectCustom={(customIso) =>
+												setStatus(shipment.shipment_id, 'delivered', { customIso })}
+										/>
 									</div>
 
 									<div class="relative">
