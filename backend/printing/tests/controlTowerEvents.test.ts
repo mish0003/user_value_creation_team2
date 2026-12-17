@@ -7,7 +7,6 @@ vi.mock('../src/services/OutboxService.js', () => ({ outboxService: { save } }))
 
 import {
   savePrintBreakdownEvent,
-  savePrintedEvent,
   savePrintRepairedEvent,
   savePrintStartedEvent,
 } from '../src/services/controlTowerEvents.js';
@@ -61,13 +60,4 @@ describe('savePrintRepairedEvent', () => {
   });
 });
 
-describe('savePrintedEvent', () => {
-  it('saves one printed event for the order with all its print job ids', async () => {
-    await savePrintedEvent([
-      { id: 3, orderNumber: 'ORD-2026-000102' },
-      { id: 4, orderNumber: 'ORD-2026-000102' },
-    ], transaction);
-
-    expect(save).toHaveBeenCalledWith('printed', { order_number: 'ORD-2026-000102', print_job_ids: [3, 4] }, transaction);
-  });
-});
+// S3-19: the "printed" event is saved in OutboxService (after the DHL booking); see outbox.test.ts

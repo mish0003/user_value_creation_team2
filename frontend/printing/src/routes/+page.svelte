@@ -6,6 +6,7 @@
 		loadPrintJobs,
 		markPrinted,
 		canMarkPrinted,
+		isWaitingForDhlBooking,
 		isWaitingForOtherJobs,
 		startPrinting,
 		canStartPrinting,
@@ -374,16 +375,19 @@
 								>
 									Start printing
 								</button>
-							{:else if canMarkPrinted(printJob, printJobs)}
+							{:else if canMarkPrinted(printJob)}
 								<button
 									onclick={() => runAction(printJob, markPrinted)}
 									disabled={busyPrintJobId === printJob.print_job_id}
 								>
-									{printJob.status === 'printed' ? 'Retry DHL booking' : 'Printed / ready to ship'}
+									Printed / ready to ship
 								</button>
 							{:else if isWaitingForOtherJobs(printJob, printJobs)}
 								<!-- US-PR-09: DHL is booked once, when the last job of this order is printed -->
 								<span class="muted">Waiting for other jobs of this order</span>
+							{:else if isWaitingForDhlBooking(printJob, printJobs)}
+								<!-- S3-19: DHL was not reachable; the booking is sent again automatically -->
+								<span class="muted">Waiting for DHL booking (sent automatically)</span>
 							{/if}
 						</span>
 					</div>

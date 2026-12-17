@@ -55,7 +55,7 @@ export async function postToPrinting(path: string, data?: object): Promise<PostR
 
 	const body = await response.json().catch(() => null);
 	if (!response.ok) {
-		// e.g. 502 BOOKING_FAILED (DHL not reachable) or 409 INVALID_STATUS
+		// e.g. 409 INVALID_STATUS or 404 NOT_FOUND
 		return { ok: false, message: body?.error?.message ?? `${response.status} ${response.statusText}` };
 	}
 	return { ok: true, data: body?.data };
@@ -78,8 +78,9 @@ export async function markPrinted(printJob: PrintJob): Promise<MarkPrintedOutcom
 		};
 	}
 
-	if (!result.data.control_tower_notified) {
-		// E3: the booking worked, but the control tower was not reachable
+	if (!result.data.dhl_booked || !result.data.control_tower_notified) {
+		// E2: DHL was not reachable, or E3: the booking worked but the control tower was not reachable.
+		// Both are sent again automatically (S3-19, #288); the backend says which one in the warning.
 		return { kind: 'warning', message: result.data.warning };
 	}
 	return {
@@ -297,16 +298,19 @@ export function isWaitingForOtherJobs(printJob: PrintJob, allPrintJobs: PrintJob
 	);
 }
 
-// The button is only useful for a job that is being printed, or a printed order whose DHL booking failed (E2 retry)
-export function canMarkPrinted(printJob: PrintJob, allPrintJobs: PrintJob[] = []): boolean {
-	if (printJob.status === 'started') {
-		return true;
-	}
+// S3-19: the whole order is printed, but DHL has not confirmed the booking yet (DHL was not reachable, E2).
+// Nothing to click: the outbox sends the booking again by itself until DHL has it.
+export function isWaitingForDhlBooking(printJob: PrintJob, allPrintJobs: PrintJob[]): boolean {
 	return (
 		printJob.status === 'printed' &&
 		printJob.shipment_id === null &&
 		!isWaitingForOtherJobs(printJob, allPrintJobs)
 	);
+}
+
+// The button is only useful for a job that is being printed (S3-19: a failed DHL booking is retried automatically)
+export function canMarkPrinted(printJob: PrintJob): boolean {
+	return printJob.status === 'started';
 }
 
 // US-PR-07: a broken machine delays every job that is not printed yet

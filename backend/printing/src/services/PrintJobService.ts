@@ -5,10 +5,9 @@ import { oneAtATimePerOrder } from '../lib/orderLock.js';
 import { toPrintNumber } from '../lib/printNumber.js';
 import { toPhotoFileName } from '../lib/photoFileName.js';
 import { STATUSES_A_BREAKDOWN_CAN_AFFECT } from '../types/index.js';
-import { bookShipment } from './partnerClients.js';
+import { bookingData } from './partnerClients.js';
 import {
   savePrintBreakdownEvent,
-  savePrintedEvent,
   savePrintRepairedEvent,
   savePrintStartedEvent,
 } from './controlTowerEvents.js';
@@ -37,8 +36,9 @@ const STATUS_AFTER_REPAIR_IF_UNKNOWN = 'ready_to_print';
 // The result of "Printed / ready to ship" (US-PR-06 + US-PR-09)
 export interface PrintedResult {
   printJob: PrintJobRow;
-  // How many jobs of the order still have to be printed. 0 = the whole order was booked at DHL.
+  // How many jobs of the order still have to be printed. 0 = the whole order goes to DHL as one package.
   jobsStillToPrint: number;
+  dhlBooked: boolean; // S3-19: false = DHL not reachable now; the outbox books it automatically later
   controlTowerNotified: boolean; // false = not reachable now; the outbox sends the event later (#288)
 }
 
@@ -312,11 +312,8 @@ export class PrintJobService {
       throw new AppError(404, 'NOT_FOUND', `Print job ${printJobId} does not exist`);
     }
 
-    // E2 retry: the job is already printed, but the DHL booking failed last time
-    const isBookingRetry = job.status === 'printed' && job.shipmentId === null;
-
     // BR1: only a job that is being printed can be marked as printed
-    if (job.status !== 'started' && !isBookingRetry) {
+    if (job.status !== 'started') {
       throw new AppError(
         409,
         'INVALID_STATUS',
@@ -324,49 +321,40 @@ export class PrintJobService {
       );
     }
 
-    // Step 6: the product is printed, so save that first. It stays printed even if DHL fails (E2).
-    const printedJob = isBookingRetry
-      ? job
-      : await prisma.printJob.update({ where: { id: printJobId }, data: { status: 'printed' } });
+    // Step 6: the product is printed. S3-19: when it is the last job of the order, the DHL booking is saved
+    // in the outbox in the same transaction, so "printed" and "book DHL" are saved together or not at all.
+    const { printedJob, jobsStillToPrint, booking } = await prisma.$transaction(async (tx) => {
+      const printed = await tx.printJob.update({ where: { id: printJobId }, data: { status: 'printed' } });
 
-    // US-PR-09: are all print jobs of this order printed now? If not, wait: nothing goes to DHL yet.
-    const orderJobs = await prisma.printJob.findMany({
-      where: { orderNumber: printedJob.orderNumber },
-      orderBy: { lineNumber: 'asc' },
-    });
-    const jobsStillToPrint = orderJobs.filter((orderJob) => orderJob.status !== 'printed').length;
-    if (jobsStillToPrint > 0) {
-      return { printJob: printedJob, jobsStillToPrint, controlTowerNotified: false };
-    }
-
-    // The whole order is printed: one package with every job that has no shipment yet
-    const jobsToShip = orderJobs.filter((orderJob) => orderJob.shipmentId === null);
-
-    // Steps 7–8: book ONE shipment at DHL for the whole order
-    let shipmentId: string;
-    try {
-      shipmentId = await bookShipment(jobsToShip);
-    } catch (error) {
-      // E2: no booking, so no "printed" event either (BR4). The operator can click again to retry.
-      const reason = error instanceof Error ? error.message : 'unknown error';
-      throw new AppError(502, 'BOOKING_FAILED', `The order is printed, but the DHL booking failed: ${reason}`);
-    }
-
-    // Every job of the package gets the same shipment number, and the "printed" event is saved in the same
-    // transaction (review #289). If saving fails, the jobs keep no shipment number, so the operator can click again.
-    const message = await prisma.$transaction(async (tx) => {
-      await tx.printJob.updateMany({
-        where: { id: { in: jobsToShip.map((jobToShip) => jobToShip.id) } },
-        data: { shipmentId },
+      // US-PR-09: are all print jobs of this order printed now? If not, wait: nothing goes to DHL yet.
+      const orderJobs = await tx.printJob.findMany({
+        where: { orderNumber: printed.orderNumber },
+        orderBy: { lineNumber: 'asc' },
       });
-      return savePrintedEvent(jobsToShip, tx);
-    });
-    const bookedJob = { ...printedJob, shipmentId };
+      const stillToPrint = orderJobs.filter((orderJob) => orderJob.status !== 'printed').length;
+      if (stillToPrint > 0) {
+        return { printedJob: printed, jobsStillToPrint: stillToPrint, booking: null };
+      }
 
-    // Step 9: tell the control tower once for the whole order, only after the booking succeeded (BR4)
-    // E3: if the control tower is down, the booking is kept. #288: the outbox sends the event again later.
-    const controlTowerNotified = await outboxService.deliverNow(message);
-    return { printJob: bookedJob, jobsStillToPrint: 0, controlTowerNotified };
+      // Steps 7–8: ONE booking for the whole order, with every job that has no shipment yet
+      const jobsToShip = orderJobs.filter((orderJob) => orderJob.shipmentId === null);
+      const saved = await outboxService.save('create_booking', bookingData(jobsToShip), tx, 'dhl');
+      return { printedJob: printed, jobsStillToPrint: 0, booking: saved };
+    });
+
+    if (booking === null) {
+      return { printJob: printedJob, jobsStillToPrint, dhlBooked: false, controlTowerNotified: false };
+    }
+
+    // Send the booking right away. E2: if DHL is down, the job stays printed and the outbox books it later
+    // by itself; the "printed" event for the control tower follows only after the booking (BR4, see OutboxService).
+    const result = await outboxService.deliverBookingNow(booking);
+    return {
+      printJob: { ...printedJob, shipmentId: result.shipmentId },
+      jobsStillToPrint: 0,
+      dhlBooked: result.shipmentId !== null,
+      controlTowerNotified: result.controlTowerNotified,
+    };
   }
 }
 
