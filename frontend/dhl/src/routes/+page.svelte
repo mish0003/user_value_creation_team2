@@ -809,30 +809,35 @@
 						</div>
 
 						{#if shortages.length > 0}
-							<div class="pt-4 border-t border-gray-100 space-y-3">
-								<div class="text-sm font-bold text-[#1A1A1A]">Active shortages</div>
+							<div class="pt-2 space-y-3">
+								<div class="text-sm font-bold text-[#1A1A1A] pb-3 border-b border-gray-100">
+									Active shortages
+								</div>
 								<ul class="space-y-4">
 									{#each shortages as shortage}
 										<li class="space-y-3 pb-4 border-b border-gray-100 last:border-b-0 last:pb-0">
 											<div class="space-y-0.5">
-												<div class="font-semibold text-[#1A1A1A]">{shortage.capacity_date}</div>
-												<div class="text-gray-600">{shortage.reason}</div>
+												<div class="text-sm font-bold text-[#1A1A1A]">{shortage.capacity_date}</div>
+												<div class="text-gray-600">
+													<span class="font-semibold text-[#1A1A1A]">Reason:</span> {shortage.reason}
+												</div>
 											</div>
 
 											<div class="space-y-1">
 												<div class="font-semibold text-[#1A1A1A]">Affected shipments:</div>
 												<ul class="space-y-1">
 													{#each shortage.affected_shipments as affected}
-														<li class="flex items-center justify-between py-1 border-b border-gray-100 last:border-b-0">
-															<span class="text-gray-700">{affected.shipment_id}</span>
-															<span class="text-gray-600">{affected.order_number}</span>
+														<li class="py-0.5 text-gray-600">
+															{affected.shipment_id} / {affected.order_number}
 														</li>
 													{/each}
 												</ul>
 											</div>
 
-											<label class="block space-y-1">
-												<span class="font-semibold text-[#1A1A1A]">New ETA for affected shipments</span>
+											<label class="block">
+												<span class="block font-semibold text-[#1A1A1A] mb-1.5">
+													New ETA for affected shipments
+												</span>
 												<input
 													type="datetime-local"
 													bind:value={endShortageEta}
