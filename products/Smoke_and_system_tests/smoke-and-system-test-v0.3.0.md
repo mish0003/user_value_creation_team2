@@ -1,0 +1,130 @@
+# Smoke test and system test: release v0.3.0 (S3-21)
+
+## Goal
+
+Before we release v0.3.0, we check on **one laptop** with `docker compose up` that:
+
+- the whole system starts and every part answers (**smoke test**, CIN Release 1.4), and
+- the full order flow and every demo problem work from start to end (**system test**, CIN Release 2.4).
+
+The release only goes out when every test in this checklist has the result **Pass**. A **Fail** gets a GitHub issue; after the fix, the test is run again.
+
+## Test run
+
+| | |
+|---|---|
+| **Version** | v0.3.0 (commit: …) |
+| **Date** | … |
+| **Tester(s)** | … |
+| **Laptop / OS** | … |
+| **Docker Desktop version** | … |
+
+## Setup
+
+1. Check out the release commit on `dev` and pull.
+2. Start Docker Desktop.
+3. In the root of the repo run: `docker compose down -v` (fresh databases), then `docker compose up -d --build`.
+4. Wait about one minute, until every container has started.
+
+Every service starts with its demo data (seed). Use a fresh start for each full test run.
+
+| App | Frontend | Backend |
+|---|---|---|
+| Web shop | http://localhost:5171 (or http://webshop.localhost) | http://localhost:3001 |
+| Warehouse | http://localhost:5172 (or http://warehouse.localhost) | http://localhost:3002 |
+| Hong Kong supplier | http://localhost:5173 (or http://hongkong.localhost) | http://localhost:3003 |
+| Print shop (PRINTZ) | http://localhost:5174 (or http://printing.localhost) | http://localhost:3004 |
+| DHL | http://localhost:5175 (or http://dhl.localhost) | http://localhost:3005 |
+| Control tower | http://localhost:5176 (or http://controltower.localhost) | http://localhost:3006 |
+| API gateway | (no page) | http://localhost:3000 |
+
+---
+
+## Part 1: Smoke test (about 5 minutes)
+
+The smoke test answers one question: *does the new version start and does every part answer?* If one of these fails, stop: the system test makes no sense yet.
+
+| # | Test | How | Expected result | Result | Notes |
+|---|---|---|---|---|---|
+| S1 | All containers run | `docker compose ps` | 14 containers with status **Up**: 6 backends, 6 frontends, `api-gateway` and `proxy`. None is restarting | | |
+| S2 | Every backend is healthy | Open `/health` on ports 3001 to 3006 | Each answers **200** | | |
+| S3 | The gateway is healthy | Open http://localhost:3000/health | **200**, and it lists the 6 services | | |
+| S4 | The gateway forwards to every service | Open `http://localhost:3000/<service>/health` for webshop, warehouse, hongkong, printing, dhl and controltower | Each answers **200** | | |
+| S5 | Every frontend loads | Open ports 5171 to 5176 | Each page loads without an error message | | |
+| S6 | Every frontend gets data from its backend | Look at each start page | Web shop: products with stock. Warehouse: orders and stock. Hong Kong: purchase orders. Printing: print queue. DHL: shipments. Control tower: open orders and alerts | | |
+| S7 | The proxy names work | Open http://controltower.localhost and http://printing.localhost | Same pages as on the port numbers | | |
+| S8 | The unit tests pass in the pipeline | CI runs on pull requests, not on pushes to `dev`. Open the last merged pull request of the release on GitHub | **CI passed** for all services | | |
+
+---
+
+## Part 2: System test
+
+The system test follows the order through all partners, like a real customer and real staff. After each step, check the **control tower** (dashboard and the order page), because every step must be visible there.
+
+Write down the order numbers you create; you need them in the next tests.
+
+### 2.1 The full order flow (happy flow)
+
+| # | Test | Steps | Expected result | Result | Notes |
+|---|---|---|---|---|---|
+| F1 | Customer places an order | Web shop: log in as `fiona@example.com` (password `gifts4u-demo`), add a mug and a T-shirt to the order, upload a photo for the mug and write a text for the T-shirt, place the order | Confirmation with an order number `ORD-…`. Control tower: the order is in the open orders with status *Received Reserved* | | |
+| F2 | Stock is reserved | Warehouse: open the Orders tab | The order is in *Orders to pick*. Stock tab: the reserved quantity went up | | |
+| F3 | Print jobs arrive | Printing: open the print queue | Right after F1: one print job per order line, with status *Waiting for blanks* | | |
+| F4 | Warehouse sends the blanks to print | Warehouse: press **Sent to print** for the order | The order moves to *Finished in the warehouse*. DHL: a new shipment on the leg *Warehouse → Printing*. Control tower: status *Sent to print* | | |
+| F5 | Blanks are delivered to the print shop | DHL: press **Delivered** on the *Warehouse → Printing* shipment | Printing: the jobs of the order become *Ready to print*. Control tower: status stays *Sent to print* (this leg does not go to the customer) | | |
+| F6 | Photo and text are correct | Printing: open each print job | The mug shows the uploaded photo; the T-shirt shows the text | | |
+| F7 | Printing starts | Printing: press **Start printing** on each job | Status *Started*. Control tower: a *print started* event per job in the activity log (the order status stays *Sent to print*) | | |
+| F8 | Printed / ready to ship | Printing: press **Printed / ready to ship** on each job and tick the 4-point check | After the last job: one DHL shipment on the leg *Printing → Customer* for the whole order. Control tower: status *Printed Ready*, and only **one** *printed* event | | |
+| F9 | DHL delivers the order | DHL: press **Picked up**, then **In transit**, then **Delivered** on the *Printing → Customer* shipment | Control tower: the status follows each step; after *Delivered* the order is in **Completed orders** | | |
+| F10 | One order, one history | Control tower: open the order page, then the activity log on the dashboard | The order page shows the last partner event. The activity log shows every event of F1 to F9 for this order, in the right order | | |
+
+### 2.2 The demo problems
+
+Scenario A (Christmas rush) and scenario B (problems in the chain) from the client, plus the customs problem that was added in Sprint 3.
+
+| # | Problem | Steps | Expected result | Result | Notes |
+|---|---|---|---|---|---|
+| P1 | Low stock | Web shop: order **16 × stuffed animal (white, M)**: 25 in stock, re-order point 10. (The T-shirt is already low in the demo data.) | Warehouse: the SKU shows *Below reorder point*. Control tower: a **low stock** alert and a reorder task for the warehouse | | |
+| P2 | Reorder at Hong Kong and goods receipt | Hong Kong: press **Dispatch** on PO-2026-000046 (150 × T-shirt, demo data). DHL: deliver the *HK → Warehouse* shipment. Warehouse: **Goods receipt** of PO-2026-000046. (When #319 is merged: first order a new purchase order with the **Order** button in the warehouse.) | DHL books the *HK → Warehouse* shipment. Control tower: *po dispatched* in the activity log; after the goods receipt the T-shirt low-stock alert **closes** | | |
+| P3 | Out of stock (rejected demand) | Web shop: order more of a product than is in stock, for example 500 mugs | The customer sees that the product is no longer available. Control tower: a **rejected demand** alert | | |
+| P4 | B2B priority | After P3, log in as the business customer `orders@zeelandevents.example` (password `gifts4u-demo`) and also order more than is in stock | Control tower: both rejected-demand tasks have the same urgency, and the **B2B** task is above the B2C task | | |
+| P5 | Customs hold | Hong Kong: dispatch PO-2026-000045, open it, place it **on customs hold**; later **release** it | Control tower dashboard: an open alert *Shipment held in customs*, which closes after the release | | |
+| P6 | Print machine breakdown | Use a job of an order from this test run (the control tower does not know the demo print jobs). Printing: tick the job, set the expected repair time, press **Report machine breakdown** | Printing: red breakdown banner. Control tower: a **print breakdown** exception on the order | | |
+| P7 | Machine repaired | Printing: tick the same job, press **Machine repaired** | The job goes back to its old status. Control tower: the breakdown exception closes | | |
+| P8 | DHL capacity shortage | DHL: choose a date and the affected shipments, press **Report capacity shortage** | Control tower: a **capacity shortage** alert with the affected orders | | |
+| P9 | Failed delivery | DHL: on a *Printing → Customer* shipment choose **Problems → Failed delivery** (customer not home), with a next attempt date | Control tower: a **failed delivery** alert; the promised date moves to the next attempt when that is later | | |
+| P10 | Package lost | DHL: choose **Problems → Unknown status (package lost)** | Control tower: a **shipment unknown** exception on the order | | |
+| P11 | No update in time | Control tower: look at demo order ORD-2026-000123 | An alert *No status update from Warehouse for … hours*, urgency High, with the responsible partner and a next action | | |
+| P12 | Projected delay vs. delivered late | Control tower: look at an order that will be late, and at one that was delivered late (needs #305) | Two different labels: *Projected delay* and *Delivered late* | | |
+| P13 | A partner is down for a moment (outbox) | Get a job to *Started* first. Then `docker compose stop controltower`. Printing: press **Printed / ready to ship**. Then `docker compose start controltower` and wait 30 seconds | Printing works while the control tower is down and says it will tell the control tower automatically. After the restart the order becomes *Printed Ready* and the *printed* event is there **once** (outbox retry) | | |
+
+---
+
+## Result
+
+| | |
+|---|---|
+| **Smoke test** | … of 8 Pass |
+| **System test** | … of 23 Pass |
+| **Issues found** | (GitHub issue numbers) |
+| **Release v0.3.0 approved** | Yes or No, with name and date |
+
+Screenshots of the important steps are saved in `products/Smoke_and_system_tests/evidence-v0.3.0/`.
+
+---
+
+## Dry run, 17 December 2026
+
+A first run on `dev` (commit `c245d60`) to find problems before the code freeze on 19 December. The steps were done with the same API calls the buttons make; the real run on 20 December is done by clicking through the apps.
+
+| Part | Result |
+|---|---|
+| Smoke test S1 to S8 | 8 of 8 Pass |
+| Order flow F1 to F10 | 10 of 10 Pass |
+| Demo problems P1 to P11, P13 | 12 of 12 Pass |
+| P12 | Not tested: *projected delay* and *delivered late* are in #305, not on `dev` yet |
+
+Findings for the team (no blockers):
+
+- The warehouse does not hear when Hong Kong dispatches a purchase order or when DHL delivers it: the purchase order stays *SENT_TO_SUPPLIER* until the goods receipt is done by hand. The goods receipt itself works.
+- The demo data of the services does not match: printing and the warehouse have demo orders (for example ORD-2026-000101 and ORD-2026-000102) that the control tower does not know. Problems on those orders never show in the control tower, so use orders from the test run for the demo problems.
