@@ -53,6 +53,7 @@
 	let reportingShortage = $state(false);
 	let shortageDate = $state(new Date().toISOString().slice(0, 10));
 	let selectedShortageIds = $state<string[]>([]);
+	let shortagePanelOpen = $state(false);
 	let shortageDropdownOpen = $state(false);
 	let endShortageEta = $state('');
 	let selectedShipment = $state<ShipmentDetail | null>(null);
@@ -845,99 +846,125 @@
 				{/if}
 			</div>
 
-			<aside class="bg-white rounded shadow-sm border border-gray-200 p-5 space-y-4 text-xs lg:sticky lg:top-4">
-				<h2 class="text-sm font-bold text-[#1A1A1A] pb-3 border-b border-gray-100">
-					Capacity shortages
-				</h2>
+			<aside class="bg-white rounded shadow-sm border border-gray-200 text-xs overflow-hidden lg:sticky lg:top-4">
+				<button
+					type="button"
+					onclick={() => (shortagePanelOpen = !shortagePanelOpen)}
+					aria-expanded={shortagePanelOpen}
+					class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-gray-50 cursor-pointer"
+				>
+					<span class="text-sm font-bold text-[#1A1A1A]">
+						Capacity shortages{#if shortages.length > 0} ({shortages.length} active){/if}
+					</span>
+					<span class="text-gray-500 text-xs">{shortagePanelOpen ? '▴' : '▾'}</span>
+				</button>
 
-				<div class="space-y-3">
-					<label class="block space-y-1">
-						<span class="font-semibold text-[#1A1A1A]">Shortage date</span>
-						<input
-							type="date"
-							bind:value={shortageDate}
-							class="w-full border border-gray-300 rounded px-3 py-1.5 bg-white text-[#1A1A1A]"
-						/>
-					</label>
+				{#if shortagePanelOpen}
+					<div class="px-5 pb-5 pt-4 border-t border-gray-100 space-y-5">
+						<div class="space-y-3">
+							<div class="font-semibold text-[#1A1A1A]">Report a shortage</div>
 
-					<div class="space-y-1">
-						<span class="font-semibold text-[#1A1A1A] block">Affected shipments</span>
-						{#if openShipments.length === 0}
-							<p class="text-gray-600">No open shipments available.</p>
-						{:else}
-							<button
-								type="button"
-								onclick={() => (shortageDropdownOpen = !shortageDropdownOpen)}
-								class="w-full flex items-center justify-between border border-gray-300 rounded px-3 py-1.5 bg-white text-[#1A1A1A] hover:bg-gray-50 cursor-pointer"
-							>
-								<span>
-									{#if selectedShortageIds.length === 0}
-										Select shipments
-									{:else}
-										{selectedShortageIds.length} shipment(s) selected
-									{/if}
-								</span>
-								<span class="text-gray-500">▾</span>
-							</button>
+							<label class="block space-y-1">
+								<span class="text-gray-600">Shortage date</span>
+								<input
+									type="date"
+									bind:value={shortageDate}
+									class="w-full border border-gray-300 rounded px-3 py-1.5 bg-white text-[#1A1A1A]"
+								/>
+							</label>
 
-							{#if shortageDropdownOpen}
-								<div class="border border-gray-200 rounded p-2 max-h-44 overflow-y-auto space-y-1 bg-white">
-									{#each openShipments as s (s.shipment_id)}
-										<label class="flex items-center gap-2 text-gray-700 hover:bg-gray-50 px-1.5 py-1 rounded cursor-pointer">
-											<input
-												type="checkbox"
-												checked={selectedShortageIds.includes(s.shipment_id)}
-												onchange={() => toggleShortageShipment(s.shipment_id)}
-											/>
-											<span>{s.shipment_id} ({s.order_number})</span>
-										</label>
-									{/each}
-								</div>
-							{/if}
-						{/if}
-					</div>
-
-					<button
-						type="button"
-						disabled={reportingShortage || !shortageDate || selectedShortageIds.length === 0}
-						onclick={reportShortage}
-						class="w-full py-2 rounded bg-[#D40511] text-white font-bold hover:bg-[#b0040e] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-					>
-						Report capacity shortage
-					</button>
-				</div>
-
-				{#if shortages.length > 0}
-					<div class="pt-4 border-t border-gray-100 space-y-3">
-						<h3 class="font-semibold text-[#1A1A1A]">Active shortages</h3>
-						<ul class="space-y-3">
-							{#each shortages as shortage}
-								<li class="space-y-2 pb-3 border-b border-gray-100 last:border-b-0 last:pb-0">
-									<div>
-										<strong>{shortage.capacity_date}:</strong> {shortage.reason}
-									</div>
-									<div class="text-gray-600">
-										Affected: {shortage.affected_shipments.map((s) => `${s.shipment_id} (${s.order_number})`).join(', ')}
-									</div>
-									<label class="block space-y-1">
-										<span class="font-semibold text-[#1A1A1A]">New ETA</span>
-										<input
-											type="datetime-local"
-											bind:value={endShortageEta}
-											class="w-full border border-gray-300 rounded px-2.5 py-1.5 bg-white text-[#1A1A1A]"
-										/>
-									</label>
+							<div class="space-y-1">
+								<span class="text-gray-600 block">Affected shipments</span>
+								{#if openShipments.length === 0}
+									<p class="text-gray-600">No open shipments available.</p>
+								{:else}
 									<button
 										type="button"
-										disabled={reportingShortage}
-										onclick={() => endShortage(shortage.capacity_date)}
-										class="w-full py-1.5 rounded border border-gray-300 bg-white text-[#1A1A1A] font-medium hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+										onclick={() => (shortageDropdownOpen = !shortageDropdownOpen)}
+										class="w-full flex items-center justify-between border border-gray-300 rounded px-3 py-1.5 bg-white text-[#1A1A1A] hover:bg-gray-50 cursor-pointer"
 									>
-										End shortage
+										<span>
+											{#if selectedShortageIds.length === 0}
+												Select shipments
+											{:else}
+												{selectedShortageIds.length} shipment(s) selected
+											{/if}
+										</span>
+										<span class="text-gray-500">▾</span>
 									</button>
-								</li>
-							{/each}
-						</ul>
+
+									{#if shortageDropdownOpen}
+										<div class="border border-gray-200 rounded p-2 max-h-44 overflow-y-auto space-y-1 bg-white">
+											{#each openShipments as s (s.shipment_id)}
+												<label class="flex items-center gap-2 text-gray-700 hover:bg-gray-50 px-1.5 py-1 rounded cursor-pointer">
+													<input
+														type="checkbox"
+														checked={selectedShortageIds.includes(s.shipment_id)}
+														onchange={() => toggleShortageShipment(s.shipment_id)}
+													/>
+													<span>{s.shipment_id} ({s.order_number})</span>
+												</label>
+											{/each}
+										</div>
+									{/if}
+								{/if}
+							</div>
+
+							<button
+								type="button"
+								disabled={reportingShortage || !shortageDate || selectedShortageIds.length === 0}
+								onclick={reportShortage}
+								class="w-full py-2 rounded bg-[#D40511] text-white font-bold hover:bg-[#b0040e] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+							>
+								Report capacity shortage
+							</button>
+						</div>
+
+						{#if shortages.length > 0}
+							<div class="pt-4 border-t border-gray-100 space-y-3">
+								<div class="font-semibold text-[#1A1A1A]">Active shortages</div>
+								<ul class="space-y-4">
+									{#each shortages as shortage}
+										<li class="space-y-3 pb-4 border-b border-gray-100 last:border-b-0 last:pb-0">
+											<div class="space-y-0.5">
+												<div class="font-semibold text-[#1A1A1A]">{shortage.capacity_date}</div>
+												<div class="text-gray-600">{shortage.reason}</div>
+											</div>
+
+											<div class="space-y-1">
+												<div class="font-semibold text-[#1A1A1A]">Affected shipments:</div>
+												<ul class="space-y-1">
+													{#each shortage.affected_shipments as affected}
+														<li class="flex items-center justify-between py-1 border-b border-gray-100 last:border-b-0">
+															<span class="text-gray-700">{affected.shipment_id}</span>
+															<span class="text-gray-600">{affected.order_number}</span>
+														</li>
+													{/each}
+												</ul>
+											</div>
+
+											<label class="block space-y-1">
+												<span class="font-semibold text-[#1A1A1A]">New ETA for affected shipments</span>
+												<input
+													type="datetime-local"
+													bind:value={endShortageEta}
+													class="w-full border border-gray-300 rounded px-2.5 py-1.5 bg-white text-[#1A1A1A]"
+												/>
+											</label>
+
+											<button
+												type="button"
+												disabled={reportingShortage}
+												onclick={() => endShortage(shortage.capacity_date)}
+												class="w-full py-1.5 rounded border border-gray-300 bg-white text-[#1A1A1A] font-medium hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+											>
+												End shortage
+											</button>
+										</li>
+									{/each}
+								</ul>
+							</div>
+						{/if}
 					</div>
 				{/if}
 			</aside>
