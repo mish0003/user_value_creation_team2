@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.js';
+	import DhlLogo from '#lib/dhl/DhlLogo.svelte';
 
 	type Address = {
 		recipient_name: string;
@@ -29,7 +30,6 @@
 	};
 
 	type ShipmentDetail = Shipment & {
-		leg: string;
 		product_type: string;
 		size: string;
 		weight_kg: number;
@@ -70,12 +70,13 @@
 	const LEG_FILTER_KEY = 'dhl-leg-filter';
 	const STATUS_FILTER_KEY = 'dhl-status-filter';
 	const REFRESH_INTERVAL_MS = 5000;
+	const PROGRESS_STEPS = ['Booked', 'Picked up', 'In transit', 'Delivered'];
 
 	const LEG_OPTIONS = [
 		{ value: 'all', label: 'All legs' },
-		{ value: 'hk_to_warehouse', label: 'HK -> Warehouse' },
-		{ value: 'warehouse_to_printing', label: 'Warehouse -> Printing' },
-		{ value: 'print_to_customer', label: 'Printing -> Customer' },
+		{ value: 'hk_to_warehouse', label: 'HK > Warehouse' },
+		{ value: 'warehouse_to_printing', label: 'Warehouse > Printing' },
+		{ value: 'print_to_customer', label: 'Printing > Customer' },
 	];
 
 	const STATUS_OPTIONS = [
@@ -109,6 +110,11 @@
 	}
 
 	let openShipments = $derived(shipments.filter((s) => s.status !== 'delivered'));
+	let problemCount = $derived(
+		shipments.filter((s) => s.status === 'failed_delivery' || s.status === 'unknown').length,
+	);
+	let deliveredCount = $derived(shipments.filter((s) => s.status === 'delivered').length);
+
 	let visibleShipments = $derived(
 		shipments.filter((s) => {
 			const matchesLeg = selectedLeg === 'all' || s.leg === selectedLeg;
@@ -116,6 +122,35 @@
 			return matchesLeg && matchesStatus;
 		}),
 	);
+
+	function getProgressStep(status: string): number {
+		if (status === 'booked') return 1;
+		if (status === 'picked_up') return 2;
+		if (status === 'in_transit' || status === 'failed_delivery' || status === 'unknown') return 3;
+		if (status === 'delivered') return 4;
+		return 1;
+	}
+
+	function getStepBarClass(status: string, stepIndex: number): string {
+		const isProblem = status === 'failed_delivery' || status === 'unknown';
+		if (isProblem && stepIndex === 2) return 'bg-[#D40511]';
+		if (status === 'delivered') return 'bg-[#16A34A]';
+		if (stepIndex + 1 <= getProgressStep(status)) return 'bg-[#FFCC00]';
+		return 'bg-gray-200';
+	}
+
+	function getStepLabel(status: string, label: string, stepIndex: number): string {
+		if (status === 'failed_delivery' && stepIndex === 2) return 'Delivery failed';
+		if (status === 'unknown' && stepIndex === 2) return 'Package lost';
+		return label;
+	}
+
+	function getStepLabelClass(status: string, stepIndex: number): string {
+		const isProblem = status === 'failed_delivery' || status === 'unknown';
+		if (isProblem && stepIndex === 2) return 'font-bold text-[#D40511]';
+		if (stepIndex + 1 <= getProgressStep(status)) return 'font-bold text-gray-900';
+		return 'text-gray-400';
+	}
 
 	function toggleShortageShipment(shipmentId: string) {
 		if (selectedShortageIds.includes(shipmentId)) {
@@ -166,9 +201,9 @@
 
 	function formatLabel(value: string): string {
 		const labels: Record<string, string> = {
-			hk_to_warehouse: 'HK -> Warehouse',
-			warehouse_to_printing: 'Warehouse -> Printing',
-			print_to_customer: 'Printing -> Customer',
+			hk_to_warehouse: 'HK > Warehouse',
+			warehouse_to_printing: 'Warehouse > Printing',
+			print_to_customer: 'Printing > Customer',
 			eta_updated: 'ETA updated',
 		};
 		if (labels[value]) return labels[value];
@@ -434,193 +469,239 @@
 	<title>DHL - Shipments</title>
 </svelte:head>
 
-<main>
-	<header class="page-header">
-		<div class="dhl-badge">DHL</div>
-	</header>
-
-	{#if feedback}
-		<p class="success">{feedback}</p>
-	{/if}
-	{#if warning}
-		<p class="warning">{warning}</p>
-	{/if}
-	{#if errorMessage || loadError}
-		<p class="error">{errorMessage || loadError}</p>
-	{/if}
-
-	<div class="page-layout">
-		<div class="shipments-column">
-			<div class="filters">
-				<div class="filter-group">
-					<label for="leg-filter">Leg:</label>
-					<select
-						id="leg-filter"
-						bind:value={selectedLeg}
-						onchange={() => saveFilter(LEG_FILTER_KEY, selectedLeg)}
-					>
-						{#each LEG_OPTIONS as option}
-							<option value={option.value}>{option.label}</option>
-						{/each}
-					</select>
-				</div>
-
-				<div class="filter-group">
-					<label for="status-filter">Status:</label>
-					<select
-						id="status-filter"
-						bind:value={selectedStatus}
-						onchange={() => saveFilter(STATUS_FILTER_KEY, selectedStatus)}
-					>
-						{#each STATUS_OPTIONS as option}
-							<option value={option.value}>{option.label}</option>
-						{/each}
-					</select>
-				</div>
+<div class="min-h-screen bg-[#F2F2F2] text-[#1A1A1A] font-sans">
+	<header class="bg-[#FFCC00] border-b border-[#E5B800]">
+		<div class="max-w-[1320px] mx-auto px-6 py-5 space-y-4">
+			<div class="flex items-center">
+				<DhlLogo />
 			</div>
 
-			{#if isLoading}
-				<p>Loading shipments...</p>
-			{:else if shipments.length === 0}
-				<p>No shipments yet.</p>
-			{:else if visibleShipments.length === 0}
-				<p>No shipments match the selected filters.</p>
-			{:else}
-				<table>
-			<thead>
-				<tr>
-					<th>Shipment ID</th>
-					<th>Reference</th>
-					<th>Leg</th>
-					<th>Status</th>
-					<th>ETA</th>
-					<th>Last update</th>
-					<th>Actions</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each visibleShipments as shipment (shipment.shipment_id)}
-					<tr>
-						<td>
-							<button class="link-btn" onclick={() => openDetail(shipment.shipment_id)}>
-								{shipment.shipment_id}
-							</button>
-						</td>
-						<td>{shipment.order_number}</td>
-						<td>{formatLabel(shipment.leg)}</td>
-						<td>{formatLabel(shipment.status)}</td>
-						<td>{formatDate(shipment.eta)}</td>
-						<td>{formatDate(shipment.updated_at)}</td>
-						<td class="actions">
+			<div class="bg-white rounded shadow-sm p-3.5 flex flex-wrap items-center justify-between gap-3">
+				<div class="flex flex-wrap items-center gap-4 text-xs">
+					<label class="flex items-center gap-2 font-semibold text-[#1A1A1A]">
+						<span>Transport leg</span>
+						<select
+							id="leg-filter"
+							bind:value={selectedLeg}
+							onchange={() => saveFilter(LEG_FILTER_KEY, selectedLeg)}
+							class="border border-gray-300 rounded px-3 py-1.5 font-normal bg-white text-[#1A1A1A]"
+						>
+							{#each LEG_OPTIONS as option}
+								<option value={option.value}>{option.label}</option>
+							{/each}
+						</select>
+					</label>
+
+					<label class="flex items-center gap-2 font-semibold text-[#1A1A1A]">
+						<span>Status</span>
+						<select
+							id="status-filter"
+							bind:value={selectedStatus}
+							onchange={() => saveFilter(STATUS_FILTER_KEY, selectedStatus)}
+							class="border border-gray-300 rounded px-3 py-1.5 font-normal bg-white text-[#1A1A1A]"
+						>
+							{#each STATUS_OPTIONS as option}
+								<option value={option.value}>{option.label}</option>
+							{/each}
+						</select>
+					</label>
+				</div>
+
+				<div class="flex items-center gap-5 text-xs font-semibold text-[#1A1A1A]">
+					<span>Open: {openShipments.length}</span>
+					<span>Problems: {problemCount}</span>
+					<span>Delivered: {deliveredCount}</span>
+				</div>
+			</div>
+		</div>
+	</header>
+
+	<main class="max-w-[1320px] mx-auto px-6 py-6 space-y-4">
+		{#if feedback}
+			<p class="bg-white border border-gray-200 rounded px-4 py-2.5 text-xs font-medium text-[#1b5e20]">
+				{feedback}
+			</p>
+		{/if}
+		{#if warning}
+			<p class="bg-white border border-gray-200 rounded px-4 py-2.5 text-xs font-medium text-[#9a5b00]">
+				{warning}
+			</p>
+		{/if}
+		{#if errorMessage || loadError}
+			<p class="bg-white border border-gray-200 rounded px-4 py-2.5 text-xs font-medium text-[#b00020]">
+				{errorMessage || loadError}
+			</p>
+		{/if}
+
+		<div class="grid grid-cols-1 lg:grid-cols-[1fr_330px] gap-6 items-start">
+			<div class="space-y-3.5 min-w-0">
+				{#if isLoading}
+					<div class="bg-white rounded shadow-sm border border-gray-200 p-6 text-xs text-gray-600">
+						Loading shipments...
+					</div>
+				{:else if shipments.length === 0}
+					<div class="bg-white rounded shadow-sm border border-gray-200 p-6 text-xs text-gray-600">
+						No shipments yet.
+					</div>
+				{:else if visibleShipments.length === 0}
+					<div class="bg-white rounded shadow-sm border border-gray-200 p-6 text-xs text-gray-600">
+						No shipments match the selected filters.
+					</div>
+				{:else}
+					{#each visibleShipments as shipment (shipment.shipment_id)}
+						<article class="bg-white rounded shadow-sm border border-gray-200 p-5 space-y-4">
+							<div class="flex flex-wrap items-center justify-between gap-2">
+								<div class="flex items-center gap-3">
+									<button
+										type="button"
+										onclick={() => openDetail(shipment.shipment_id)}
+										class="text-base font-extrabold text-[#D40511] underline cursor-pointer bg-transparent border-0 p-0"
+									>
+										{shipment.shipment_id}
+									</button>
+									<span class="text-xs font-semibold text-gray-600">{shipment.order_number}</span>
+								</div>
+								<div class="text-xs text-gray-600">
+									<strong class="text-[#1A1A1A]">{formatLabel(shipment.leg)}</strong> · ETA {formatDate(shipment.eta)}
+								</div>
+							</div>
+
+							<div class="grid grid-cols-4 gap-2 pt-1">
+								{#each PROGRESS_STEPS as label, idx}
+									<div class="space-y-1">
+										<div class="h-1.5 rounded-sm {getStepBarClass(shipment.status, idx)}"></div>
+										<div class="text-[11px] {getStepLabelClass(shipment.status, idx)}">
+											{getStepLabel(shipment.status, label, idx)}
+										</div>
+									</div>
+								{/each}
+							</div>
+
 							{#if shipment.status !== 'delivered'}
-								<div class="status-buttons">
-									<span class="split-btn">
-										<button
-											disabled={busyId === shipment.shipment_id}
-											onclick={() => setStatus(shipment.shipment_id, 'picked_up')}
-										>
-											Picked up
-										</button>
-										<input
-											type="datetime-local"
-											class="hidden-picker"
-											tabindex="-1"
-											aria-hidden="true"
-											onchange={(e) => {
-												if (e.currentTarget.value) {
-													setStatus(shipment.shipment_id, 'picked_up', {
-														customIso: new Date(e.currentTarget.value).toISOString(),
-													});
-												}
-											}}
-										/>
-										<button
-											class="arrow-btn"
-											title="Pick a custom date/time for Picked up"
-											disabled={busyId === shipment.shipment_id}
-											onclick={(e) => openNativePicker(e.currentTarget)}
-										>
-											▾
-										</button>
-									</span>
+								<div class="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+									<div class="flex flex-wrap gap-2">
+										{#if shipment.status === 'booked'}
+											<span class="inline-flex relative rounded overflow-hidden border border-gray-300 bg-white">
+												<button
+													type="button"
+													disabled={busyId === shipment.shipment_id}
+													onclick={() => setStatus(shipment.shipment_id, 'picked_up')}
+													class="px-3 py-1.5 bg-white text-[#1A1A1A] font-medium hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+												>
+													Picked up
+												</button>
+												<input
+													type="datetime-local"
+													class="sr-only"
+													tabindex="-1"
+													aria-hidden="true"
+													onchange={(e) => {
+														if (e.currentTarget.value) {
+															setStatus(shipment.shipment_id, 'picked_up', {
+																customIso: new Date(e.currentTarget.value).toISOString(),
+															});
+														}
+													}}
+												/>
+												<button
+													type="button"
+													title="Pick a custom date/time for Picked up"
+													disabled={busyId === shipment.shipment_id}
+													onclick={(e) => openNativePicker(e.currentTarget)}
+													class="px-2 py-1.5 bg-white border-l border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+												>
+													▾
+												</button>
+											</span>
+										{/if}
 
-									<span class="split-btn">
-										<button
-											disabled={busyId === shipment.shipment_id}
-											onclick={() => setStatus(shipment.shipment_id, 'in_transit')}
-										>
-											In transit
-										</button>
-										<input
-											type="datetime-local"
-											class="hidden-picker"
-											tabindex="-1"
-											aria-hidden="true"
-											onchange={(e) => {
-												if (e.currentTarget.value) {
-													setStatus(shipment.shipment_id, 'in_transit', {
-														customIso: new Date(e.currentTarget.value).toISOString(),
-													});
-												}
-											}}
-										/>
-										<button
-											class="arrow-btn"
-											title="Pick a custom ETA date/time for In transit"
-											disabled={busyId === shipment.shipment_id}
-											onclick={(e) => openNativePicker(e.currentTarget)}
-										>
-											▾
-										</button>
-									</span>
+										{#if shipment.status === 'booked' || shipment.status === 'picked_up' || shipment.status === 'failed_delivery' || shipment.status === 'unknown'}
+											<span class="inline-flex relative rounded overflow-hidden border border-gray-300 bg-white">
+												<button
+													type="button"
+													disabled={busyId === shipment.shipment_id}
+													onclick={() => setStatus(shipment.shipment_id, 'in_transit')}
+													class="px-3 py-1.5 bg-white text-[#1A1A1A] font-medium hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+												>
+													In transit
+												</button>
+												<input
+													type="datetime-local"
+													class="sr-only"
+													tabindex="-1"
+													aria-hidden="true"
+													onchange={(e) => {
+														if (e.currentTarget.value) {
+															setStatus(shipment.shipment_id, 'in_transit', {
+																customIso: new Date(e.currentTarget.value).toISOString(),
+															});
+														}
+													}}
+												/>
+												<button
+													type="button"
+													title="Pick a custom ETA date/time for In transit"
+													disabled={busyId === shipment.shipment_id}
+													onclick={(e) => openNativePicker(e.currentTarget)}
+													class="px-2 py-1.5 bg-white border-l border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+												>
+													▾
+												</button>
+											</span>
+										{/if}
 
-									<span class="split-btn">
-										<button
-											disabled={busyId === shipment.shipment_id}
-											onclick={() => setStatus(shipment.shipment_id, 'delivered')}
-										>
-											Delivered
-										</button>
-										<input
-											type="datetime-local"
-											class="hidden-picker"
-											tabindex="-1"
-											aria-hidden="true"
-											onchange={(e) => {
-												if (e.currentTarget.value) {
-													setStatus(shipment.shipment_id, 'delivered', {
-														customIso: new Date(e.currentTarget.value).toISOString(),
-													});
-												}
-											}}
-										/>
-										<button
-											class="arrow-btn"
-											title="Pick a custom date/time for Delivered"
-											disabled={busyId === shipment.shipment_id}
-											onclick={(e) => openNativePicker(e.currentTarget)}
-										>
-											▾
-										</button>
-									</span>
+										<span class="inline-flex relative rounded overflow-hidden border border-gray-300 bg-white">
+											<button
+												type="button"
+												disabled={busyId === shipment.shipment_id}
+												onclick={() => setStatus(shipment.shipment_id, 'delivered')}
+												class="px-3 py-1.5 bg-white text-[#1A1A1A] font-medium hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+											>
+												Delivered
+											</button>
+											<input
+												type="datetime-local"
+												class="sr-only"
+												tabindex="-1"
+												aria-hidden="true"
+												onchange={(e) => {
+													if (e.currentTarget.value) {
+														setStatus(shipment.shipment_id, 'delivered', {
+															customIso: new Date(e.currentTarget.value).toISOString(),
+														});
+													}
+												}}
+											/>
+											<button
+												type="button"
+												title="Pick a custom date/time for Delivered"
+												disabled={busyId === shipment.shipment_id}
+												onclick={(e) => openNativePicker(e.currentTarget)}
+												class="px-2 py-1.5 bg-white border-l border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+											>
+												▾
+											</button>
+										</span>
+									</div>
 
-									<span class="problems-wrap">
+									<div class="relative">
 										<button
-											class="problems-btn"
+											type="button"
 											disabled={busyId === shipment.shipment_id}
 											onclick={() =>
 												(openProblemsId =
 													openProblemsId === shipment.shipment_id ? '' : shipment.shipment_id)}
+											class="px-3 py-1.5 rounded bg-[#D40511] text-white font-bold hover:bg-[#b0040e] disabled:opacity-50 cursor-pointer"
 										>
-											Problems ▾
+											Report problem ▾
 										</button>
 
 										{#if openProblemsId === shipment.shipment_id}
-											<div class="problems-menu">
-												<div class="menu-item-wrap">
+											<div class="absolute right-0 mt-1 w-72 bg-white border border-gray-200 rounded shadow-md p-1 z-20 flex flex-col gap-0.5">
+												<div class="relative">
 													<input
 														type="date"
-														class="hidden-picker"
+														class="sr-only"
 														tabindex="-1"
 														aria-hidden="true"
 														onchange={(e) => {
@@ -633,17 +714,18 @@
 														}}
 													/>
 													<button
-														class="menu-item"
+														type="button"
 														onclick={(e) => openDatePicker(e.currentTarget, defaultTomorrowDate())}
+														class="w-full text-left px-2.5 py-1.5 rounded bg-white text-[#1A1A1A] hover:bg-gray-100 cursor-pointer"
 													>
 														Failed delivery: Not home (pick new date)
 													</button>
 												</div>
 
-												<div class="menu-item-wrap">
+												<div class="relative">
 													<input
 														type="date"
-														class="hidden-picker"
+														class="sr-only"
 														tabindex="-1"
 														aria-hidden="true"
 														onchange={(e) => {
@@ -656,148 +738,152 @@
 														}}
 													/>
 													<button
-														class="menu-item"
+														type="button"
 														onclick={(e) => openDatePicker(e.currentTarget, defaultTomorrowDate())}
+														class="w-full text-left px-2.5 py-1.5 rounded bg-white text-[#1A1A1A] hover:bg-gray-100 cursor-pointer"
 													>
 														Failed delivery: Wrong address (pick new date)
 													</button>
 												</div>
 
 												<button
-													class="menu-item"
+													type="button"
 													onclick={() => setStatus(shipment.shipment_id, 'unknown')}
+													class="w-full text-left px-2.5 py-1.5 rounded bg-white text-[#1A1A1A] hover:bg-gray-100 cursor-pointer"
 												>
 													Unknown status (package lost)
 												</button>
 											</div>
 										{/if}
-									</span>
+									</div>
 								</div>
 							{/if}
-						</td>
-					</tr>
 
-					{#if loadingDetailId === shipment.shipment_id}
-						<tr class="detail-row">
-							<td colspan="7">Loading shipment details...</td>
-						</tr>
-					{:else if selectedShipment?.shipment_id === shipment.shipment_id}
-						<tr class="detail-row">
-							<td colspan="7">
-								<div class="detail-card">
-									<div class="detail-header">
-										<h2>Shipment {selectedShipment.shipment_id}</h2>
-										<button onclick={() => (selectedShipment = null)}>Close</button>
-									</div>
-
-									<div class="detail-grid">
-										<div class="detail-left">
-											<div>
-												<p><strong>Order:</strong> {selectedShipment.order_number}</p>
-												<p><strong>Product:</strong> {selectedShipment.product_type} ({selectedShipment.size}), {selectedShipment.weight_kg} kg</p>
-												<p><strong>Status:</strong> {formatLabel(selectedShipment.status)}</p>
-											</div>
-
-											<div class="detail-history">
-												<h3>Event history</h3>
-												{#if selectedShipment.logs.length === 0}
-													<p>No events logged yet.</p>
-												{:else}
-													<ul class="log-list">
-														{#each selectedShipment.logs as log}
-															<li>
-																<strong>{formatLabel(log.event_type)}:</strong> {formatDate(log.created_at)}{#if log.event_type === 'delivery_failed' && log.reason} ({formatLabel(log.reason)}{#if log.next_attempt_date}, retry {log.next_attempt_date}{/if}){:else if log.event_type === 'shipment_unknown' && log.reason} ({formatLabel(log.reason)}){/if}
-															</li>
-														{/each}
-													</ul>
-												{/if}
+							{#if loadingDetailId === shipment.shipment_id}
+								<div class="pt-4 border-t border-gray-100 text-xs text-gray-600">
+									Loading shipment details...
+								</div>
+							{:else if selectedShipment?.shipment_id === shipment.shipment_id}
+								<div class="pt-4 border-t border-gray-100 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
+									<div class="space-y-3">
+										<div>
+											<div class="font-semibold text-[#1A1A1A]">Product & weight</div>
+											<div class="text-gray-600 mt-0.5">
+												{selectedShipment.product_type} ({selectedShipment.size}), {selectedShipment.weight_kg} kg
 											</div>
 										</div>
-
-										<div class="detail-right">
-											<div class="detail-group">
-												<p><strong>Route:</strong> {formatLabel(selectedShipment.leg)}</p>
+										<div>
+											<div class="font-semibold text-[#1A1A1A]">Pickup address</div>
+											<div class="text-gray-600 mt-0.5">
+												{formatAddress(selectedShipment.pickup_address)}
 											</div>
-
-											<div class="detail-group">
-												<p><strong>Pickup:</strong> {formatAddress(selectedShipment.pickup_address)}</p>
-												<p><strong>Delivery:</strong> {formatAddress(selectedShipment.delivery_address)}</p>
+										</div>
+										<div>
+											<div class="font-semibold text-[#1A1A1A]">Delivery address</div>
+											<div class="text-gray-600 mt-0.5">
+												{formatAddress(selectedShipment.delivery_address)}
 											</div>
+										</div>
+									</div>
 
-											<div class="detail-group">
-												<p><strong>ETA:</strong> {formatDate(selectedShipment.eta)}</p>
-												{#if selectedShipment.status === 'in_transit'}
-													<p class="eta-edit">
-														<input
-															type="datetime-local"
-															aria-label="Update ETA"
-															bind:value={editEtaValue}
-														/>
-														<button
-															disabled={busyId === selectedShipment.shipment_id || !editEtaValue}
-															onclick={() => selectedShipment && saveEta(selectedShipment.shipment_id)}
-														>
-															Update ETA
-														</button>
-													</p>
-												{:else}
-													<p class="muted">ETA can only be updated while in transit.</p>
-												{/if}
-											</div>
+									<div class="space-y-4 md:border-l md:border-gray-100 md:pl-6">
+										<div>
+											<div class="font-semibold text-[#1A1A1A] mb-1.5">Event history</div>
+											{#if selectedShipment.logs.length === 0}
+												<div class="text-gray-600">No events logged yet.</div>
+											{:else}
+												<ul class="space-y-1.5">
+													{#each selectedShipment.logs as log}
+														<li class="flex items-start justify-between gap-2 pb-1.5 border-b border-gray-100 last:border-b-0 last:pb-0">
+															<div>
+																<span class="text-gray-600">{formatLabel(log.event_type)}</span>
+																{#if log.event_type === 'delivery_failed' && log.reason}
+																	<div class="text-gray-600 mt-0.5">
+																		{formatLabel(log.reason)}{#if log.next_attempt_date}, retry {log.next_attempt_date}{/if}
+																	</div>
+																{:else if log.event_type === 'shipment_unknown' && log.reason}
+																	<div class="text-gray-600 mt-0.5">{formatLabel(log.reason)}</div>
+																{/if}
+															</div>
+															<span class="text-gray-500 shrink-0">{formatDate(log.created_at)}</span>
+														</li>
+													{/each}
+												</ul>
+											{/if}
+										</div>
 
-											<div class="detail-group">
-												{#if selectedShipment.delivered_at}
-													<p><strong>Delivered at:</strong> {formatDate(selectedShipment.delivered_at)}</p>
-												{:else}
-													<p><strong>Delivered at:</strong></p>
-													<p class="muted">Not delivered yet.</p>
-												{/if}
-											</div>
+										<div>
+											<div class="font-semibold text-[#1A1A1A] mb-1.5">Expected delivery (ETA)</div>
+											{#if selectedShipment.status === 'in_transit'}
+												<div class="flex flex-wrap items-center gap-2">
+													<input
+														type="datetime-local"
+														aria-label="Update ETA"
+														bind:value={editEtaValue}
+														class="border border-gray-300 rounded px-2.5 py-1.5 bg-white text-[#1A1A1A]"
+													/>
+													<button
+														type="button"
+														disabled={busyId === selectedShipment.shipment_id || !editEtaValue}
+														onclick={() => selectedShipment && saveEta(selectedShipment.shipment_id)}
+														class="px-3 py-1.5 rounded border border-gray-300 bg-white text-[#1A1A1A] font-medium hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+													>
+														Update ETA
+													</button>
+												</div>
+											{:else}
+												<div class="text-gray-600">
+													{formatDate(selectedShipment.eta)} (ETA can only be edited while in transit)
+												</div>
+											{/if}
 										</div>
 									</div>
 								</div>
-							</td>
-						</tr>
-					{/if}
-				{/each}
-			</tbody>
-		</table>
-			{/if}
-		</div>
-
-		<aside class="shortage-card">
-			<div class="shortage-header">
-				<h2>Capacity shortages</h2>
+							{/if}
+						</article>
+					{/each}
+				{/if}
 			</div>
 
-			<div class="shortage-body">
-				<div class="shortage-form">
-					<label class="field-label">
-						Shortage date:
-						<input type="date" bind:value={shortageDate} />
+			<aside class="bg-white rounded shadow-sm border border-gray-200 p-5 space-y-4 text-xs lg:sticky lg:top-4">
+				<h2 class="text-sm font-bold text-[#1A1A1A] pb-3 border-b border-gray-100">
+					Capacity shortages
+				</h2>
+
+				<div class="space-y-3">
+					<label class="block space-y-1">
+						<span class="font-semibold text-[#1A1A1A]">Shortage date</span>
+						<input
+							type="date"
+							bind:value={shortageDate}
+							class="w-full border border-gray-300 rounded px-3 py-1.5 bg-white text-[#1A1A1A]"
+						/>
 					</label>
 
-					<div class="dropdown-wrap">
-						<span class="field-label">Affected shipments:</span>
+					<div class="space-y-1">
+						<span class="font-semibold text-[#1A1A1A] block">Affected shipments</span>
 						{#if openShipments.length === 0}
-							<p class="muted">No open shipments available.</p>
+							<p class="text-gray-600">No open shipments available.</p>
 						{:else}
 							<button
 								type="button"
-								class="dropdown-trigger"
 								onclick={() => (shortageDropdownOpen = !shortageDropdownOpen)}
+								class="w-full flex items-center justify-between border border-gray-300 rounded px-3 py-1.5 bg-white text-[#1A1A1A] hover:bg-gray-50 cursor-pointer"
 							>
-								{#if selectedShortageIds.length === 0}
-									Select shipments ▾
-								{:else}
-									{selectedShortageIds.length} shipment(s) selected ▾
-								{/if}
+								<span>
+									{#if selectedShortageIds.length === 0}
+										Select shipments
+									{:else}
+										{selectedShortageIds.length} shipment(s) selected
+									{/if}
+								</span>
+								<span class="text-gray-500">▾</span>
 							</button>
 
 							{#if shortageDropdownOpen}
-								<div class="dropdown-menu">
+								<div class="border border-gray-200 rounded p-2 max-h-44 overflow-y-auto space-y-1 bg-white">
 									{#each openShipments as s (s.shipment_id)}
-										<label class="dropdown-option">
+										<label class="flex items-center gap-2 text-gray-700 hover:bg-gray-50 px-1.5 py-1 rounded cursor-pointer">
 											<input
 												type="checkbox"
 												checked={selectedShortageIds.includes(s.shipment_id)}
@@ -812,482 +898,49 @@
 					</div>
 
 					<button
-						class="problems-btn"
+						type="button"
 						disabled={reportingShortage || !shortageDate || selectedShortageIds.length === 0}
 						onclick={reportShortage}
+						class="w-full py-2 rounded bg-[#D40511] text-white font-bold hover:bg-[#b0040e] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
 					>
 						Report capacity shortage
 					</button>
 				</div>
 
 				{#if shortages.length > 0}
-					<div class="active-shortages">
-						<h3>Active shortages</h3>
-						<ul class="shortage-list">
+					<div class="pt-4 border-t border-gray-100 space-y-3">
+						<h3 class="font-semibold text-[#1A1A1A]">Active shortages</h3>
+						<ul class="space-y-3">
 							{#each shortages as shortage}
-								<li class="shortage-item">
+								<li class="space-y-2 pb-3 border-b border-gray-100 last:border-b-0 last:pb-0">
 									<div>
 										<strong>{shortage.capacity_date}:</strong> {shortage.reason}
 									</div>
-									<div class="muted">
+									<div class="text-gray-600">
 										Affected: {shortage.affected_shipments.map((s) => `${s.shipment_id} (${s.order_number})`).join(', ')}
 									</div>
-									<div class="end-shortage-controls">
-										<label class="eta-label">
-											New ETA:
-											<input
-												type="datetime-local"
-												bind:value={endShortageEta}
-											/>
-										</label>
-										<button
-											class="end-shortage-btn"
-											disabled={reportingShortage}
-											onclick={() => endShortage(shortage.capacity_date)}
-										>
-											End shortage
-										</button>
-									</div>
+									<label class="block space-y-1">
+										<span class="font-semibold text-[#1A1A1A]">New ETA</span>
+										<input
+											type="datetime-local"
+											bind:value={endShortageEta}
+											class="w-full border border-gray-300 rounded px-2.5 py-1.5 bg-white text-[#1A1A1A]"
+										/>
+									</label>
+									<button
+										type="button"
+										disabled={reportingShortage}
+										onclick={() => endShortage(shortage.capacity_date)}
+										class="w-full py-1.5 rounded border border-gray-300 bg-white text-[#1A1A1A] font-medium hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
+									>
+										End shortage
+									</button>
 								</li>
 							{/each}
 						</ul>
 					</div>
 				{/if}
-			</div>
-		</aside>
-	</div>
-</main>
-
-<style>
-	:global(body) {
-		background: #ffffff;
-		color: #111827;
-		margin: 0;
-	}
-
-	main {
-		font-family: system-ui, sans-serif;
-		max-width: 1400px;
-		margin: 2rem auto;
-		padding: 0 1.25rem;
-	}
-
-	.page-header {
-		margin-bottom: 1.5rem;
-	}
-
-	.filters {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 1rem;
-		margin-bottom: 0.75rem;
-		font-size: 0.9rem;
-	}
-
-	.filter-group {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-	}
-
-	.filter-group select {
-		padding: 0.3rem 0.5rem;
-		border: 1px solid #d1d5db;
-		border-radius: 4px;
-		background: #ffffff;
-	}
-
-	.dhl-badge {
-		display: inline-block;
-		padding: 0.25rem 0.75rem;
-		background: #ffcc00;
-		color: #b52b2b;
-		font-size: 1.5rem;
-		font-weight: 800;
-		letter-spacing: 0.04em;
-	}
-
-	.page-layout {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 320px;
-		gap: 1.5rem;
-		align-items: start;
-	}
-
-	.shipments-column {
-		min-width: 0;
-	}
-
-	table {
-		width: 100%;
-		border-collapse: collapse;
-	}
-
-	thead tr {
-		border-bottom: 1px solid #d1d5db;
-	}
-
-	th {
-		white-space: nowrap;
-	}
-
-	th,
-	td {
-		text-align: left;
-		padding: 0.65rem 0.75rem;
-		border-bottom: 1px solid #e5e7eb;
-	}
-
-	.actions {
-		vertical-align: middle;
-	}
-
-	.status-buttons {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.4rem;
-		align-items: center;
-	}
-
-	.split-btn {
-		display: inline-flex;
-		position: relative;
-	}
-
-	.hidden-picker {
-		position: absolute;
-		opacity: 0;
-		width: 0;
-		height: 0;
-		padding: 0;
-		border: 0;
-		pointer-events: none;
-	}
-
-	.split-btn button {
-		background: #f9fafb;
-		color: #111827;
-		border: 1px solid #9ca3af;
-		cursor: pointer;
-	}
-
-	.split-btn button:hover:not(:disabled) {
-		background: #f3f4f6;
-	}
-
-	.arrow-btn {
-		border-left: none;
-		padding: 0.25rem 0.4rem;
-		cursor: pointer;
-	}
-
-	.problems-wrap {
-		position: relative;
-		display: inline-block;
-	}
-
-	.problems-btn {
-		background: #c94a4a;
-		color: #ffffff;
-		border: 1px solid #b53d3d;
-		font-weight: 500;
-		cursor: pointer;
-	}
-
-	.problems-btn:hover:not(:disabled) {
-		background: #b53d3d;
-	}
-
-	.problems-btn:disabled {
-		cursor: not-allowed;
-	}
-
-	.problems-menu {
-		position: absolute;
-		right: 0;
-		top: calc(100% + 4px);
-		z-index: 20;
-		min-width: 270px;
-		background: #fff;
-		border: 1px solid #d1d5db;
-		box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
-		display: flex;
-		flex-direction: column;
-		padding: 0.25rem;
-		gap: 0.2rem;
-	}
-
-	.menu-item-wrap {
-		position: relative;
-	}
-
-	.menu-item {
-		width: 100%;
-		text-align: left;
-		background: #ffffff;
-		color: #111827;
-		border: 1px solid transparent;
-		padding: 0.35rem 0.5rem;
-		cursor: pointer;
-	}
-
-	.menu-item:hover {
-		background: #f3f4f6;
-	}
-
-	button,
-	input {
-		padding: 0.3rem 0.55rem;
-		font-size: 0.85rem;
-		border-radius: 0;
-	}
-
-	input {
-		border: 1px solid #9ca3af;
-		background: #ffffff;
-		color: #111827;
-	}
-
-	.success {
-		color: #1b5e20;
-	}
-
-	.warning {
-		color: #9a5b00;
-	}
-
-	.error {
-		color: #b00020;
-	}
-
-	.link-btn {
-		background: none;
-		border: none;
-		color: #a83232;
-		font-weight: 500;
-		text-decoration: underline;
-		cursor: pointer;
-		padding: 0;
-		font-size: inherit;
-	}
-
-	.detail-row td {
-		padding: 0.5rem 0.5rem 0.75rem;
-		background: #f8f9fa;
-	}
-
-	.detail-card {
-		padding: 0.85rem 1.1rem;
-		border: 1px solid #d1d5db;
-		background: #fff;
-	}
-
-	.detail-header {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		margin-bottom: 0.75rem;
-	}
-
-	.detail-header h2 {
-		margin: 0;
-	}
-
-	.detail-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-		gap: 1rem 2rem;
-		align-items: start;
-	}
-
-	.detail-grid p {
-		margin: 0.25rem 0;
-	}
-
-	.detail-left {
-		display: flex;
-		flex-direction: column;
-		gap: 1.25rem;
-	}
-
-	.detail-history h3 {
-		margin: 0 0 0.4rem;
-	}
-
-	.detail-right {
-		display: flex;
-		flex-direction: column;
-		gap: 1rem;
-	}
-
-	.detail-group p {
-		margin: 0.2rem 0;
-	}
-
-	.eta-edit {
-		display: flex;
-		gap: 0.35rem;
-		align-items: center;
-	}
-
-	.log-list {
-		padding-left: 1.25rem;
-		margin: 0.5rem 0 0;
-	}
-
-	.shortage-card {
-		position: sticky;
-		top: 1rem;
-	}
-
-	.shortage-header {
-		padding: 0.65rem 0;
-		border-bottom: 1px solid #d1d5db;
-	}
-
-	.shortage-header h2 {
-		margin: 0;
-		font-size: 1rem;
-		font-weight: 700;
-	}
-
-	.shortage-body {
-		padding: 1rem 0;
-	}
-
-	.active-shortages {
-		margin-top: 1rem;
-		padding-top: 0.85rem;
-		border-top: 1px solid #d1d5db;
-	}
-
-	.active-shortages h3 {
-		margin: 0 0 0.5rem;
-		font-size: 0.85rem;
-		color: #374151;
-	}
-
-	.shortage-list {
-		list-style: none;
-		padding-left: 0;
-		margin: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-	}
-
-	.shortage-form {
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-		align-items: stretch;
-	}
-
-	.field-label {
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-		font-size: 0.85rem;
-		font-weight: 500;
-	}
-
-	.dropdown-wrap {
-		position: relative;
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-	}
-
-	.dropdown-trigger {
-		width: 100%;
-		text-align: left;
-		background: #ffffff;
-		border: 1px solid #9ca3af;
-		padding: 0.35rem 0.55rem;
-		cursor: pointer;
-	}
-
-	.dropdown-menu {
-		border: 1px solid #9ca3af;
-		background: #ffffff;
-		max-height: 180px;
-		overflow-y: auto;
-		padding: 0.35rem;
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-	}
-
-	.dropdown-option {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		font-size: 0.85rem;
-		padding: 0.2rem 0.25rem;
-		cursor: pointer;
-	}
-
-	.dropdown-option:hover {
-		background: #f3f4f6;
-	}
-
-	.shortage-item {
-		display: flex;
-		flex-direction: column;
-		gap: 0.35rem;
-		font-size: 0.85rem;
-	}
-
-	.shortage-item + .shortage-item {
-		padding-top: 0.65rem;
-		border-top: 1px solid #e5e7eb;
-	}
-
-	.end-shortage-controls {
-		display: flex;
-		flex-direction: column;
-		gap: 0.4rem;
-		margin-top: 0.25rem;
-	}
-
-	.end-shortage-btn {
-		background: #e6b400;
-		color: #ffffff;
-		border: 1px solid #cca000;
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	.end-shortage-btn:hover:not(:disabled) {
-		background: #d4a600;
-	}
-
-	.end-shortage-btn:disabled {
-		opacity: 0.6;
-		cursor: not-allowed;
-	}
-
-	.eta-label {
-		display: flex;
-		flex-direction: column;
-		gap: 0.2rem;
-		font-size: 0.85rem;
-		font-weight: 500;
-	}
-
-	.muted {
-		color: #666;
-		font-size: 0.85rem;
-	}
-
-	@media (max-width: 960px) {
-		.page-layout {
-			grid-template-columns: 1fr;
-		}
-
-		.shortage-card {
-			position: static;
-		}
-	}
-</style>
+			</aside>
+		</div>
+	</main>
+</div>
