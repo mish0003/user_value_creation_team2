@@ -430,6 +430,21 @@
 		}
 	}
 
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape') {
+			openProblemsId = '';
+			shortageDropdownOpen = false;
+		}
+	}
+
+	function handleWindowClick(event: MouseEvent) {
+		const target = event.target as HTMLElement | null;
+		if (!target?.closest('[data-dropdown]')) {
+			openProblemsId = '';
+			shortageDropdownOpen = false;
+		}
+	}
+
 	onMount(() => {
 		selectedLeg = loadSavedFilter(
 			LEG_FILTER_KEY,
@@ -459,6 +474,8 @@
 <svelte:head>
 	<title>DHL - Shipments</title>
 </svelte:head>
+
+<svelte:window onkeydown={handleKeydown} onclick={handleWindowClick} />
 
 <div class="min-h-screen bg-[#F2F2F2] text-[#1A1A1A] font-sans">
 	<header class="bg-[#FFCC00] border-b border-[#E5B800]">
@@ -509,17 +526,17 @@
 
 	<main class="max-w-[1320px] mx-auto px-6 py-6 space-y-4">
 		{#if feedback}
-			<p class="bg-white border border-gray-200 rounded px-4 py-2.5 text-xs font-medium text-[#1b5e20]">
+			<p role="status" class="bg-white border border-gray-200 rounded px-4 py-2.5 text-xs font-medium text-[#1b5e20]">
 				{feedback}
 			</p>
 		{/if}
 		{#if warning}
-			<p class="bg-white border border-gray-200 rounded px-4 py-2.5 text-xs font-medium text-[#9a5b00]">
+			<p role="status" class="bg-white border border-gray-200 rounded px-4 py-2.5 text-xs font-medium text-[#9a5b00]">
 				{warning}
 			</p>
 		{/if}
 		{#if errorMessage || loadError}
-			<p class="bg-white border border-gray-200 rounded px-4 py-2.5 text-xs font-medium text-[#b00020]">
+			<p role="alert" class="bg-white border border-gray-200 rounded px-4 py-2.5 text-xs font-medium text-[#b00020]">
 				{errorMessage || loadError}
 			</p>
 		{/if}
@@ -603,10 +620,11 @@
 										/>
 									</div>
 
-									<div class="relative">
+									<div class="relative" data-dropdown>
 										<button
 											type="button"
 											disabled={busyId === shipment.shipment_id}
+											aria-expanded={openProblemsId === shipment.shipment_id}
 											onclick={() =>
 												(openProblemsId =
 													openProblemsId === shipment.shipment_id ? '' : shipment.shipment_id)}
@@ -791,13 +809,14 @@
 								/>
 							</label>
 
-							<div class="space-y-1">
+							<div class="space-y-1" data-dropdown>
 								<span class="text-gray-600 block">Affected shipments</span>
 								{#if openShipments.length === 0}
 									<p class="text-gray-600">No open shipments available.</p>
 								{:else}
 									<button
 										type="button"
+										aria-expanded={shortageDropdownOpen}
 										onclick={() => (shortageDropdownOpen = !shortageDropdownOpen)}
 										class="w-full flex items-center justify-between border border-gray-300 rounded px-3 py-1.5 bg-white text-[#1A1A1A] hover:bg-gray-50 cursor-pointer"
 									>
