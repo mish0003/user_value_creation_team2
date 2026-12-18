@@ -21,7 +21,7 @@
 	--danger-text: #9b1c1c;
 	--danger-line: #f5b5b0;
 
-	/* Needs attention: amber (the Next up card, warnings, a low-resolution photo) */
+	/* Needs attention: amber (warnings, a low-resolution photo) */
 	--attention: #d97706;
 	--attention-bg: #fff3dc;
 	--attention-text: #7c3d00;
@@ -36,7 +36,6 @@
 	--radius-small: 8px;
 	--space: 16px;
 	--font: 'Segoe UI', 'Inter', system-ui, sans-serif;
-	--mono: 'Cascadia Mono', Consolas, ui-monospace, monospace; /* for PRN and order numbers */
 }
 
 * {
@@ -63,11 +62,6 @@ h2 {
 a {
 	color: var(--ink);
 	text-underline-offset: 3px;
-}
-
-/* Numbers that people read out or type (PRN-000029, ORD-2026-000106) */
-.mono {
-	font-family: var(--mono);
 }
 
 .muted {
