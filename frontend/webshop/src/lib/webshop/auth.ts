@@ -1,4 +1,5 @@
 import { GATEWAY_URL } from '#lib/api.js';
+import { SOMETHING_WRONG } from './messages';
 
 // The logged-in customer as the web shop API returns it (login, register, GET /api/auth/me)
 export type Customer = {
@@ -106,7 +107,9 @@ function toFailure(status: number, body: any): AuthOutcome {
 	for (const detail of error?.details ?? []) {
 		if (detail?.field) fields[detail.field] = detail.message;
 	}
-	return { ok: false, message: error?.message ?? `The web shop answered ${status}.`, fields };
+	// From 500 the problem is on our side, and the message of the API is a technical one
+	if (status >= 500 || !error?.message) return { ok: false, message: SOMETHING_WRONG, fields: {} };
+	return { ok: false, message: error.message, fields };
 }
 
 async function send(path: string, payload: unknown, request: typeof fetch): Promise<AuthOutcome> {
@@ -118,7 +121,7 @@ async function send(path: string, payload: unknown, request: typeof fetch): Prom
 			body: JSON.stringify(payload)
 		});
 	} catch {
-		return { ok: false, message: `The web shop could not be reached. Is the API gateway running on ${GATEWAY_URL}?`, fields: {} };
+		return { ok: false, message: SOMETHING_WRONG, fields: {} };
 	}
 	const body = await response.json().catch(() => null);
 	if (!response.ok) return toFailure(response.status, body);

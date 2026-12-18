@@ -32,13 +32,12 @@
 </script>
 
 <svelte:head>
-	<title>GIFTS-4-U – log in</title>
+	<title>Log in | GIFTS-4-U</title>
 </svelte:head>
 
 <div class="mx-auto max-w-sm py-6">
 	<div>
 		<h1 class="text-3xl">Log in</h1>
-		<p class="hint mt-2">Log in to add photos and place your order.</p>
 
 		{#if reason === 'expired'}
 			<p class="notice-warning mt-6" role="status">Your session has ended. Please log in again.</p>
@@ -46,7 +45,7 @@
 			<p class="notice-info mt-6" role="status">Please log in to continue.</p>
 		{/if}
 
-		<form class="mt-6 grid gap-4" onsubmit={submit} novalidate>
+		<form class="card mt-6 grid gap-4 p-6" onsubmit={submit} novalidate>
 			<label class="field">
 				Email address
 				<input class="input" type="email" name="email" autocomplete="email" bind:value={email} required />

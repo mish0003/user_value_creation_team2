@@ -36,13 +36,13 @@ const EXCEPTION_LABELS: Record<string, string> = {
 	print_breakdown: 'Printing is delayed',
 	failed_delivery: 'Delivery attempt failed',
 	shipment_unknown: 'Delivery is delayed',
-	in_customs: 'Waiting for stock (customs)',
+	in_customs: 'Waiting for new stock',
 	carrier_capacity_shortage: 'Delivery may be late',
 	out_of_stock: 'Waiting for stock'
 };
 
 export function statusLabel(tracking: OrderTracking): string {
-	if (!tracking.available) return 'Status not available right now';
+	if (!tracking.available) return "We can't show the status right now";
 	if (tracking.status === null) return 'Order received';
 	return STATUS_LABELS[tracking.status] ?? tracking.status.replaceAll('_', ' ');
 }

@@ -21,7 +21,7 @@ describe('statusLabel (US-WS-10)', () => {
 	});
 
 	it('says so when the control tower cannot be reached', () => {
-		expect(statusLabel(tracking({ available: false }))).toBe('Status not available right now');
+		expect(statusLabel(tracking({ available: false }))).toBe("We can't show the status right now");
 	});
 
 	it('shows an unknown status readable instead of hiding it', () => {
