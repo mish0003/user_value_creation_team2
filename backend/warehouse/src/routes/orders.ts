@@ -28,10 +28,11 @@ ordersRouter.post('/:order_number/sent-to-print', asyncHandler(async (req, res) 
 
   const result = await reservationService.sendOrderToPrint(orderNumber, body?.data?.operator_id ?? null);
 
-  // Only filled when DHL or the control tower could not be reached; the blanks stay picked
+  // Only filled when DHL or the control tower could not be reached yet; the blanks stay picked and the outbox
+  // keeps sending the message until it arrives (S3-13)
   const problems = [
-    result.dhlBooked ? null : `DHL was not booked to bring them to printing (${result.dhlError})`,
-    result.controlTowerNotified ? null : `the control tower was not told (${result.controlTowerError})`,
+    result.dhlBooked ? null : `DHL ${result.dhlRetrying ? 'is not booked yet' : 'was not booked'} (${result.dhlError})`,
+    result.controlTowerNotified ? null : `the control tower has not been told yet (${result.controlTowerError})`,
   ].filter(Boolean);
 
   res.json({
@@ -42,7 +43,9 @@ ordersRouter.post('/:order_number/sent-to-print', asyncHandler(async (req, res) 
       dhl_booked: result.dhlBooked,
       dhl_shipment_id: result.dhlShipmentId ?? null,
       control_tower_notified: result.controlTowerNotified,
-      warning: problems.length === 0 ? null : `Blanks picked, but ${problems.join(' and ')}`,
+      warning: problems.length === 0
+        ? null
+        : `Blanks picked, but ${problems.join(' and ')}${result.dhlRetrying || !result.controlTowerNotified ? '; the warehouse keeps trying' : ''}`,
     },
   });
 }));

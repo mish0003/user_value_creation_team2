@@ -1,7 +1,9 @@
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { isQuantityMismatch, quantityMismatchMessage, receiptSources } from '../lib/goodsReceipt.js';
-import { sendGoodsReceivedEvent } from './partnerClients.js';
+import { nextPoNumber } from '../lib/poNumber.js';
+import { outboxEntry, outboxService } from './OutboxService.js';
+import type { GoodsReceivedData, PurchaseOrderData } from './partnerClients.js';
 
 // One received line as the warehouse user entered it on the page
 export interface ReceivedLineInput {
@@ -29,6 +31,13 @@ export interface GoodsReceiptResult {
   controlTowerError?: string;
 }
 
+// What creating a purchase order by hand did (S3-12)
+export interface PurchaseOrderCreated {
+  order: NonNullable<Awaited<ReturnType<PurchaseOrderService['getPurchaseOrder']>>>;
+  hongKongNotified: boolean; // false while the outbox still retries it; the purchase order then stays PENDING
+  hongKongError?: string;
+}
+
 // The purchase order with its lines and their SKU, as the page needs it
 const withLines = {
   lines: { orderBy: { lineNumber: 'asc' as const }, include: { stock: { select: { sku: true } } } },
@@ -42,6 +51,56 @@ export class PurchaseOrderService {
       include: withLines,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
+  }
+
+  // One purchase order with its lines, or null when it does not exist
+  async getPurchaseOrder(poNumber: string) {
+    return prisma.replenishmentOrder.findUnique({ where: { poNumber }, include: withLines });
+  }
+
+  // A purchase order made by hand on the warehouse page (S3-12): one SKU and a quantity.
+  // 1. In one transaction: the next PO number of the year, the purchase order (PENDING, MANUAL_OVERRIDE) with one
+  //    line, the quantity added to the stock in Hong Kong (ordered, still at the supplier), and the
+  //    create_purchase_order message for Hong Kong in the outbox.
+  // 2. Then the message is sent. When Hong Kong accepts it, the purchase order becomes SENT_TO_SUPPLIER (the outbox
+  //    does that, also on a retry). Only SKUs on the product list can be ordered.
+  async createPurchaseOrder(sku: string, quantity: number, now = new Date()): Promise<PurchaseOrderCreated> {
+    const { poNumber, outgoing } = await prisma.$transaction(async (tx) => {
+      const product = await tx.inventory.findUnique({ where: { sku } });
+      if (!product || !product.onProductList) {
+        throw new AppError(404, 'NOT_FOUND', `SKU ${sku} is not on the product list`);
+      }
+
+      const year = now.getFullYear();
+      const last = await tx.replenishmentOrder.findFirst({
+        where: { poNumber: { startsWith: `PO-${year}-` } },
+        orderBy: { poNumber: 'desc' },
+      });
+      const poNumber = nextPoNumber(year, last?.poNumber ?? null);
+
+      await tx.replenishmentOrder.create({
+        data: {
+          poNumber,
+          triggerType: 'MANUAL_OVERRIDE',
+          status: 'PENDING',
+          lines: { create: [{ lineNumber: 1, stockId: product.id, requestedQuantity: quantity }] },
+        },
+      });
+      await tx.inventory.update({ where: { id: product.id }, data: { quantityHongKong: { increment: quantity } } });
+
+      const data: PurchaseOrderData = { po_number: poNumber, lines: [{ line_number: 1, sku, quantity }] };
+      const outgoing = await tx.outboxMessage.create({ data: outboxEntry('hongkong', 'create_purchase_order', data) });
+      return { poNumber, outgoing };
+    });
+
+    const [delivery] = await outboxService.deliver([outgoing]);
+    const order = await this.getPurchaseOrder(poNumber);
+    if (!order) throw new AppError(500, 'INTERNAL_ERROR', `Purchase order ${poNumber} was not saved`);
+    return {
+      order,
+      hongKongNotified: delivery.delivered,
+      ...(delivery.delivered ? {} : { hongKongError: delivery.error ?? 'unknown error' }),
+    };
   }
 
   // DHL delivered the purchase order's shipment at the warehouse (leg hk_to_warehouse): the goods are here and
@@ -67,11 +126,13 @@ export class PurchaseOrderService {
   //    in transit (then Hong Kong), a RECEIPT movement is written and received_quantity is filled.
   //    A quantity that differs from the order is still booked, with a QUANTITY_MISMATCH alert (warehouse ERD).
   //    The purchase order becomes RECEIVED, so it cannot be received twice.
-  // 2. Then the control tower gets goods_received. When it cannot be reached, the receipt stays registered.
+  //    goods_received for the control tower is saved in the outbox in the same transaction (S3-13).
+  // 2. Then it is sent. When the control tower cannot be reached, the receipt stays registered and the outbox
+  //    keeps sending the message until it arrives.
   async receiveGoods(poNumber: string, lines: ReceivedLineInput[], operatorId: string | null): Promise<GoodsReceiptResult> {
     const receivedAt = new Date();
 
-    const receivedLines = await prisma.$transaction(async (tx) => {
+    const { receivedLines, outgoing } = await prisma.$transaction(async (tx) => {
       const order = await tx.replenishmentOrder.findUnique({ where: { poNumber }, include: withLines });
       if (!order) {
         throw new AppError(404, 'NOT_FOUND', `Purchase order ${poNumber} does not exist`);
@@ -149,24 +210,22 @@ export class PurchaseOrderService {
       }
 
       await tx.replenishmentOrder.update({ where: { id: order.id }, data: { status: 'RECEIVED' } });
-      return result;
-    });
 
-    // The control tower only gets the lines that arrived (its quantity must be 1 or more)
-    const result: GoodsReceiptResult = { poNumber, receivedAt, lines: receivedLines, controlTowerNotified: true };
-    try {
-      await sendGoodsReceivedEvent({
+      // The control tower only gets the lines that arrived (its quantity must be 1 or more)
+      const data: GoodsReceivedData = {
         po_number: poNumber,
-        lines: receivedLines
+        lines: result
           .filter((line) => line.receivedQuantity > 0)
           .map((line) => ({ line_number: line.lineNumber, sku: line.sku, quantity: line.receivedQuantity })),
         received_at: receivedAt.toISOString(),
-      });
-    } catch (error) {
-      result.controlTowerNotified = false;
-      result.controlTowerError = error instanceof Error ? error.message : 'unknown error';
-      console.error(`[warehouse] goods_received for ${poNumber} not delivered: ${result.controlTowerError}`);
-    }
+      };
+      const outgoing = await tx.outboxMessage.create({ data: outboxEntry('controltower', 'goods_received', data) });
+      return { receivedLines: result, outgoing };
+    });
+
+    const [delivery] = await outboxService.deliver([outgoing]);
+    const result: GoodsReceiptResult = { poNumber, receivedAt, lines: receivedLines, controlTowerNotified: delivery.delivered };
+    if (!delivery.delivered) result.controlTowerError = delivery.error ?? 'unknown error';
     return result;
   }
 }

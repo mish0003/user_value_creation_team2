@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { isQuantityMismatch, quantityMismatchMessage, receiptSources } from '../src/lib/goodsReceipt.js';
-import { isValidPoNumber } from '../src/lib/poNumber.js';
+import { isValidPoNumber, nextPoNumber } from '../src/lib/poNumber.js';
 
 // Business rule (WH-08, US-WH-09): received stock comes off "in transit" first, then "Hong Kong", never below 0
 describe('receiptSources', () => {
@@ -57,5 +57,18 @@ describe('isValidPoNumber', () => {
     expect(isValidPoNumber('PO-2026-45')).toBe(false);
     expect(isValidPoNumber('ORD-2026-000045')).toBe(false);
     expect(isValidPoNumber('po-2026-000045')).toBe(false);
+  });
+});
+
+// S3-12: a purchase order made by hand gets the next number of the year
+describe('nextPoNumber', () => {
+  it('is one higher than the last purchase order of the year', () => {
+    expect(nextPoNumber(2026, 'PO-2026-000046')).toBe('PO-2026-000047');
+    expect(nextPoNumber(2026, 'PO-2026-000999')).toBe('PO-2026-001000');
+  });
+
+  it('starts at 000001 in a year without purchase orders', () => {
+    expect(nextPoNumber(2027, null)).toBe('PO-2027-000001');
+    expect(nextPoNumber(2027, 'PO-2026-000046')).toBe('PO-2027-000001');
   });
 });

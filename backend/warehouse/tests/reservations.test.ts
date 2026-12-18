@@ -204,14 +204,14 @@ describe('POST /api/stock/corrections', () => {
     expect(body.data).toMatchObject({ low_stock_message_sent: false, low_stock_resolved_sent: true, warning: null });
   });
 
-  it('warns when the control tower was not told that the stock is back', async () => {
+  it('warns when the control tower has not been told yet that the stock is back', async () => {
     stockAlertService.checkLowStock.mockResolvedValue([
       { stockId: 3, sku: 'SKU02LW', action: 'resolve_alert', controlTowerNotified: false, controlTowerError: 'fetch failed' },
     ]);
 
     const body = await (await fetch(`${baseUrl}/api/stock/corrections`, correction({ sku: 'SKU02LW', quantity_on_hand: 40 }))).json();
 
-    expect(body.data.warning).toBe('Stock corrected, but the control tower was not told that the stock is back (fetch failed)');
+    expect(body.data.warning).toBe('Stock corrected, but the control tower has not been told yet that the stock is back (fetch failed); the warehouse keeps trying');
   });
 
   it('reports the updated numbers as a sent low-stock message while the SKU stays below', async () => {
@@ -248,7 +248,7 @@ describe('POST /api/stock/corrections', () => {
 
     expect(response.status).toBe(200);
     expect(body.data.low_stock_message_sent).toBe(false);
-    expect(body.data.warning).toBe('Stock corrected, but the control tower was not told about the low stock (connect ECONNREFUSED)');
+    expect(body.data.warning).toBe('Stock corrected, but the control tower has not been told about the low stock yet (connect ECONNREFUSED); the warehouse keeps trying');
   });
 
   it('still answers 200 with a warning when the low-stock check fails', async () => {
@@ -339,7 +339,7 @@ describe('PUT /api/stock/:sku/reorder-settings', () => {
 
     expect(response.status).toBe(200);
     expect((await response.json()).data.warning)
-      .toBe('Reorder settings saved, but the control tower was not told about the low stock (fetch failed)');
+      .toBe('Reorder settings saved, but the control tower has not been told about the low stock yet (fetch failed); the warehouse keeps trying');
   });
 
   it('returns 403 FORBIDDEN for an operator and changes nothing', async () => {
@@ -548,11 +548,12 @@ describe('POST /api/orders/:order_number/sent-to-print', () => {
     expect(body.data).toMatchObject({ dhl_booked: true, dhl_shipment_id: 'SHP-000312', control_tower_notified: true, warning: null });
   });
 
-  it('returns a warning when a partner could not be reached', async () => {
+  it('returns a warning when a partner could not be reached yet', async () => {
     reservationService.sendOrderToPrint.mockResolvedValue({
       reservations: [],
       dhlBooked: false,
       dhlError: 'fetch failed',
+      dhlRetrying: true,
       controlTowerNotified: true,
     });
 
@@ -560,7 +561,21 @@ describe('POST /api/orders/:order_number/sent-to-print', () => {
 
     expect(reservationService.sendOrderToPrint).toHaveBeenCalledWith('ORD-2026-000101', null);
     expect(body.data).toMatchObject({ dhl_booked: false, dhl_shipment_id: null });
-    expect(body.data.warning).toBe('Blanks picked, but DHL was not booked to bring them to printing (fetch failed)');
+    expect(body.data.warning).toBe('Blanks picked, but DHL is not booked yet (fetch failed); the warehouse keeps trying');
+  });
+
+  it('says DHL was not booked, without retrying, when a product has no weight', async () => {
+    reservationService.sendOrderToPrint.mockResolvedValue({
+      reservations: [],
+      dhlBooked: false,
+      dhlError: 'the weight of a product in this order is not set',
+      dhlRetrying: false,
+      controlTowerNotified: true,
+    });
+
+    const body = await (await post('/api/orders/ORD-2026-000101/sent-to-print')).json();
+
+    expect(body.data.warning).toBe('Blanks picked, but DHL was not booked (the weight of a product in this order is not set)');
   });
 
   it('returns 400 VALIDATION_ERROR for a wrong order number', async () => {

@@ -1,21 +1,25 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Fake database and fake control tower, so the test needs no SQLite and no network.
+// Fake database and fake outbox, so the test needs no SQLite and no network.
 // $transaction runs the callback with the same fake "tx", like Prisma does with the real database.
-const { tx, sendLowStockEvent, sendLowStockResolvedEvent } = vi.hoisted(() => ({
+const { tx, deliver } = vi.hoisted(() => ({
   tx: {
     inventory: { findUnique: vi.fn() },
     warehouseAlert: { findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+    outboxMessage: { create: vi.fn() },
   },
-  sendLowStockEvent: vi.fn(),
-  sendLowStockResolvedEvent: vi.fn(),
+  deliver: vi.fn(),
 }));
 vi.mock('../src/lib/prisma.js', () => ({
   prisma: { ...tx, $transaction: vi.fn(async (callback: (t: typeof tx) => unknown) => callback(tx)) },
 }));
-vi.mock('../src/services/partnerClients.js', () => ({ sendLowStockEvent, sendLowStockResolvedEvent }));
+vi.mock('../src/services/OutboxService.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/services/OutboxService.js')>()),
+  outboxService: { deliver },
+}));
 
 import { StockAlertService } from '../src/services/StockAlertService.js';
+import { deliversAll, failsFor, savedData, savesOutboxRows } from './fakeOutbox.js';
 
 const service = new StockAlertService();
 
@@ -26,8 +30,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   tx.inventory.findUnique.mockResolvedValue(mug); // 40 − 21 = 19 available, below 20
   tx.warehouseAlert.findFirst.mockResolvedValue(null);
-  sendLowStockEvent.mockResolvedValue(undefined);
-  sendLowStockResolvedEvent.mockResolvedValue(undefined);
+  tx.outboxMessage.create.mockImplementation(savesOutboxRows());
+  deliver.mockImplementation(deliversAll());
 });
 
 describe('checkLowStock', () => {
@@ -42,9 +46,11 @@ describe('checkLowStock', () => {
         message: 'Available stock of SKU02LW (19) is below its reorder point (20)',
       },
     });
-    expect(sendLowStockEvent).toHaveBeenCalledWith({
+    expect(savedData(tx.outboxMessage.create, 'low_stock')).toEqual([{
       sku: 'SKU02LW', available_quantity: 19, reorder_point: 20, reorder_quantity: 200,
-    });
+    }]);
+    expect(tx.outboxMessage.create.mock.calls[0][0].data.target).toBe('controltower');
+    expect(deliver).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ stockId: mug.id, sku: 'SKU02LW', action: 'open_alert', controlTowerNotified: true });
   });
 
@@ -56,7 +62,7 @@ describe('checkLowStock', () => {
 
     expect(result.action).toBe('none');
     expect(tx.warehouseAlert.create).not.toHaveBeenCalled();
-    expect(sendLowStockEvent).not.toHaveBeenCalled();
+    expect(tx.outboxMessage.create).not.toHaveBeenCalled();
   });
 
   it('resolves the open alert when the stock is back at or above the reorder point', async () => {
@@ -70,7 +76,7 @@ describe('checkLowStock', () => {
       where: { stockId: mug.id, alertType: 'LOW_STOCK', isResolved: false },
       data: { isResolved: true },
     });
-    expect(sendLowStockEvent).not.toHaveBeenCalled();
+    expect(savedData(tx.outboxMessage.create, 'low_stock')).toEqual([]);
   });
 
   it('does nothing above the reorder point without an alert', async () => {
@@ -83,22 +89,20 @@ describe('checkLowStock', () => {
   });
 
   // The drop is recorded even when the control tower is down, so it is not reported again for every order
-  it('keeps the alert open and reports the error when the control tower cannot be reached', async () => {
-    sendLowStockEvent.mockRejectedValue(new Error('fetch failed'));
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('keeps the alert open, and low_stock in the outbox, when the control tower cannot be reached', async () => {
+    deliver.mockImplementation(failsFor('fetch failed'));
 
     const [result] = await service.checkLowStock([mug.id]);
 
     expect(tx.warehouseAlert.create).toHaveBeenCalled();
     expect(result).toMatchObject({ action: 'open_alert', controlTowerNotified: false, controlTowerError: 'fetch failed' });
-    consoleError.mockRestore();
   });
 
   it('checks each SKU once, even when an order has several lines of the same SKU', async () => {
     await service.checkLowStock([mug.id, mug.id]);
 
     expect(tx.inventory.findUnique).toHaveBeenCalledTimes(1);
-    expect(sendLowStockEvent).toHaveBeenCalledTimes(1);
+    expect(savedData(tx.outboxMessage.create, 'low_stock')).toHaveLength(1);
   });
 
   it('skips a SKU that no longer exists', async () => {
@@ -117,7 +121,7 @@ describe('checkLowStock: keeping the control tower in step', () => {
 
     const [result] = await service.checkLowStock([mug.id]);
 
-    expect(sendLowStockResolvedEvent).toHaveBeenCalledWith({ sku: 'SKU02LW', available_quantity: 38, reorder_point: 20 });
+    expect(savedData(tx.outboxMessage.create, 'low_stock_resolved')).toEqual([{ sku: 'SKU02LW', available_quantity: 38, reorder_point: 20 }]);
     expect(result).toMatchObject({ action: 'resolve_alert', controlTowerNotified: true });
   });
 
@@ -131,7 +135,7 @@ describe('checkLowStock: keeping the control tower in step', () => {
       where: { stockId: mug.id, alertType: 'LOW_STOCK', isResolved: false },
       data: { message: 'Available stock of SKU02LW (10) is below its reorder point (20)' },
     });
-    expect(sendLowStockEvent).toHaveBeenCalledWith({ sku: 'SKU02LW', available_quantity: 10, reorder_point: 20, reorder_quantity: 200 });
+    expect(savedData(tx.outboxMessage.create, 'low_stock')).toEqual([{ sku: 'SKU02LW', available_quantity: 10, reorder_point: 20, reorder_quantity: 200 }]);
     expect(result.action).toBe('update_alert');
   });
 
@@ -141,7 +145,7 @@ describe('checkLowStock: keeping the control tower in step', () => {
     const [result] = await service.checkLowStock([mug.id], { reportChanges: true });
 
     expect(result.action).toBe('none');
-    expect(sendLowStockEvent).not.toHaveBeenCalled();
+    expect(tx.outboxMessage.create).not.toHaveBeenCalled();
   });
 
   // US-WH-07: "sent once per drop, not after every order"
@@ -152,19 +156,17 @@ describe('checkLowStock: keeping the control tower in step', () => {
     const [result] = await service.checkLowStock([mug.id]);
 
     expect(result.action).toBe('none');
-    expect(sendLowStockEvent).not.toHaveBeenCalled();
+    expect(tx.outboxMessage.create).not.toHaveBeenCalled();
   });
 
-  it('keeps the alert resolved and reports the error when low_stock_resolved cannot be delivered', async () => {
+  it('keeps the alert resolved, and low_stock_resolved in the outbox, when it cannot be delivered', async () => {
     tx.inventory.findUnique.mockResolvedValue({ ...mug, quantityReserved: 2 });
     tx.warehouseAlert.findFirst.mockResolvedValue({ id: 7, message: reported });
-    sendLowStockResolvedEvent.mockRejectedValue(new Error('fetch failed'));
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    deliver.mockImplementation(failsFor('fetch failed'));
 
     const [result] = await service.checkLowStock([mug.id]);
 
     expect(tx.warehouseAlert.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { isResolved: true } }));
     expect(result).toMatchObject({ action: 'resolve_alert', controlTowerNotified: false, controlTowerError: 'fetch failed' });
-    consoleError.mockRestore();
   });
 });

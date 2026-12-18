@@ -1,24 +1,29 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Fake database and fake control tower, so the test needs no SQLite and no network.
+// Fake database and fake outbox, so the test needs no SQLite and no network.
 // $transaction runs the callback with the same fake "tx", like Prisma does with the real database.
-const { tx, sendGoodsReceivedEvent } = vi.hoisted(() => ({
+const { tx, deliver } = vi.hoisted(() => ({
   tx: {
-    replenishmentOrder: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    replenishmentOrder: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
     replenishmentOrderLine: { update: vi.fn() },
     inventory: { findUnique: vi.fn(), update: vi.fn() },
     stockMovement: { create: vi.fn() },
     warehouseAlert: { create: vi.fn() },
+    outboxMessage: { create: vi.fn() },
   },
-  sendGoodsReceivedEvent: vi.fn(),
+  deliver: vi.fn(),
 }));
 vi.mock('../src/lib/prisma.js', () => ({
   prisma: { ...tx, $transaction: vi.fn(async (callback: (t: typeof tx) => unknown) => callback(tx)) },
 }));
-vi.mock('../src/services/partnerClients.js', () => ({ sendGoodsReceivedEvent }));
+vi.mock('../src/services/OutboxService.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/services/OutboxService.js')>()),
+  outboxService: { deliver },
+}));
 
 import { PurchaseOrderService } from '../src/services/PurchaseOrderService.js';
 import { AppError } from '../src/lib/errors.js';
+import { deliversAll, failsFor, savedData, savesOutboxRows } from './fakeOutbox.js';
 
 const service = new PurchaseOrderService();
 
@@ -45,7 +50,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   tx.replenishmentOrder.findUnique.mockResolvedValue(order);
   tx.inventory.findUnique.mockImplementation(async ({ where }: { where: { id: number } }) => (where.id === 3 ? mug : animal));
-  sendGoodsReceivedEvent.mockResolvedValue(undefined);
+  tx.outboxMessage.create.mockImplementation(savesOutboxRows());
+  deliver.mockImplementation(deliversAll());
 });
 
 describe('receiveGoods', () => {
@@ -81,17 +87,19 @@ describe('receiveGoods', () => {
     expect(tx.replenishmentOrder.update).toHaveBeenCalledWith({ where: { id: 2 }, data: { status: 'RECEIVED' } });
   });
 
-  it('sends goods_received with the received lines to the control tower', async () => {
+  it('saves goods_received with the received lines for the control tower and sends it', async () => {
     const result = await service.receiveGoods('PO-2026-000045', fullReceipt, null);
 
-    expect(sendGoodsReceivedEvent).toHaveBeenCalledWith({
+    expect(savedData(tx.outboxMessage.create, 'goods_received')).toEqual([{
       po_number: 'PO-2026-000045',
       lines: [
         { line_number: 1, sku: 'SKU02LW', quantity: 200 },
         { line_number: 2, sku: 'SKU01SB', quantity: 100 },
       ],
       received_at: result.receivedAt.toISOString(),
-    });
+    }]);
+    expect(tx.outboxMessage.create.mock.calls[0][0].data.target).toBe('controltower');
+    expect(deliver).toHaveBeenCalledTimes(1);
     expect(result.controlTowerNotified).toBe(true);
     expect(tx.warehouseAlert.create).not.toHaveBeenCalled();
   });
@@ -123,11 +131,12 @@ describe('receiveGoods', () => {
     expect(tx.inventory.update).toHaveBeenCalledTimes(1);
     expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
     expect(tx.replenishmentOrderLine.update).toHaveBeenCalledWith({ where: { id: 22 }, data: { receivedQuantity: 0 } });
-    expect(sendGoodsReceivedEvent.mock.calls[0][0].lines).toEqual([{ line_number: 1, sku: 'SKU02LW', quantity: 200 }]);
+    expect((savedData(tx.outboxMessage.create, 'goods_received')[0] as { lines: unknown }).lines)
+      .toEqual([{ line_number: 1, sku: 'SKU02LW', quantity: 200 }]);
   });
 
-  it('keeps the receipt when the control tower cannot be reached', async () => {
-    sendGoodsReceivedEvent.mockRejectedValue(new Error('fetch failed'));
+  it('keeps the receipt, and goods_received in the outbox, when the control tower cannot be reached', async () => {
+    deliver.mockImplementation(failsFor('fetch failed'));
 
     const result = await service.receiveGoods('PO-2026-000045', fullReceipt, null);
 
@@ -149,7 +158,7 @@ describe('receiveGoods', () => {
     expect(error).toBeInstanceOf(AppError);
     expect(error).toMatchObject({ status: 409, code: 'DUPLICATE', message: 'Purchase order PO-2026-000045 was already received' });
     expect(tx.inventory.update).not.toHaveBeenCalled();
-    expect(sendGoodsReceivedEvent).not.toHaveBeenCalled();
+    expect(tx.outboxMessage.create).not.toHaveBeenCalled();
   });
 
   it('returns 400 VALIDATION_ERROR when a line of the purchase order is missing', async () => {
@@ -221,5 +230,76 @@ describe('markArrived', () => {
     tx.replenishmentOrder.findUnique.mockResolvedValue(null);
 
     await expect(service.markArrived('PO-2026-000999')).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+  });
+});
+
+describe('createPurchaseOrder (S3-12)', () => {
+  const tshirt = { id: 4, sku: 'SKU03MP', onProductList: true };
+  const now = new Date('2026-12-16T20:00:00Z');
+
+  beforeEach(() => {
+    tx.inventory.findUnique.mockResolvedValue(tshirt);
+    tx.replenishmentOrder.findFirst.mockResolvedValue({ poNumber: 'PO-2026-000046' });
+    tx.replenishmentOrder.findUnique.mockResolvedValue({ poNumber: 'PO-2026-000047', status: 'SENT_TO_SUPPLIER', lines: [] });
+  });
+
+  it('saves the next purchase order as PENDING with one line, made by hand', async () => {
+    await service.createPurchaseOrder('SKU03MP', 150, now);
+
+    expect(tx.replenishmentOrder.findFirst).toHaveBeenCalledWith({
+      where: { poNumber: { startsWith: 'PO-2026-' } },
+      orderBy: { poNumber: 'desc' },
+    });
+    expect(tx.replenishmentOrder.create).toHaveBeenCalledWith({
+      data: {
+        poNumber: 'PO-2026-000047',
+        triggerType: 'MANUAL_OVERRIDE',
+        status: 'PENDING',
+        lines: { create: [{ lineNumber: 1, stockId: 4, requestedQuantity: 150 }] },
+      },
+    });
+  });
+
+  it('adds the ordered quantity to the stock in Hong Kong', async () => {
+    await service.createPurchaseOrder('SKU03MP', 150, now);
+
+    expect(tx.inventory.update).toHaveBeenCalledWith({ where: { id: 4 }, data: { quantityHongKong: { increment: 150 } } });
+  });
+
+  it('saves create_purchase_order for Hong Kong in the outbox and sends it', async () => {
+    const result = await service.createPurchaseOrder('SKU03MP', 150, now);
+
+    expect(tx.outboxMessage.create.mock.calls[0][0].data.target).toBe('hongkong');
+    expect(savedData(tx.outboxMessage.create, 'create_purchase_order')).toEqual([
+      { po_number: 'PO-2026-000047', lines: [{ line_number: 1, sku: 'SKU03MP', quantity: 150 }] },
+    ]);
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ hongKongNotified: true, order: { poNumber: 'PO-2026-000047', status: 'SENT_TO_SUPPLIER' } });
+  });
+
+  it('starts at PO-2026-000001 when there is no purchase order this year yet', async () => {
+    tx.replenishmentOrder.findFirst.mockResolvedValue(null);
+
+    await service.createPurchaseOrder('SKU03MP', 150, now);
+
+    expect(tx.replenishmentOrder.create.mock.calls[0][0].data.poNumber).toBe('PO-2026-000001');
+  });
+
+  it('keeps the purchase order, and the message in the outbox, when Hong Kong cannot be reached', async () => {
+    deliver.mockImplementation(failsFor('fetch failed'));
+    tx.replenishmentOrder.findUnique.mockResolvedValue({ poNumber: 'PO-2026-000047', status: 'PENDING', lines: [] });
+
+    const result = await service.createPurchaseOrder('SKU03MP', 150, now);
+
+    expect(tx.replenishmentOrder.create).toHaveBeenCalled();
+    expect(result).toMatchObject({ hongKongNotified: false, hongKongError: 'fetch failed', order: { status: 'PENDING' } });
+  });
+
+  it('returns 404 NOT_FOUND for a SKU that is not on the product list, and saves nothing', async () => {
+    tx.inventory.findUnique.mockResolvedValue({ ...tshirt, onProductList: false });
+
+    await expect(service.createPurchaseOrder('SKU03MP', 150, now)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(tx.replenishmentOrder.create).not.toHaveBeenCalled();
+    expect(tx.outboxMessage.create).not.toHaveBeenCalled();
   });
 });
