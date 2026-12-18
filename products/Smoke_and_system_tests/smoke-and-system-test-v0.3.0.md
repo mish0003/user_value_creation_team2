@@ -92,8 +92,8 @@ Scenario A (Christmas rush) and scenario B (problems in the chain) from the clie
 
 | # | Problem | Steps | Expected result | Result | Notes |
 |---|---|---|---|---|---|
-| P1 | Low stock | Web shop: order **16 × stuffed animal (white, M)**: 25 in stock, re-order point 10. (The T-shirt is already low in the demo data.) | Warehouse: the SKU shows *Below reorder point*. Control tower: a **low stock** alert under *Current problems* and a reorder task under *Tasks* | | |
-| P2 | Reorder at Hong Kong and goods receipt | Warehouse, Stock tab: press **Order** on the T-shirt that is below its reorder point, then **Send to Hong Kong**. Hong Kong: press **Dispatch** on the new purchase order. DHL: deliver the *HK > Warehouse* shipment. Warehouse: book the new purchase order in on the **Goods receipt** tab | The new purchase order shows in Hong Kong and under *Goods receipt* in the warehouse. DHL has a *HK > Warehouse* shipment. Control tower: *po dispatched* in the activity log; after the goods receipt the T-shirt low-stock alert **closes** | | |
+| P1 | Low stock | Web shop: order **16 × stuffed animal (white, M)**: 25 in stock, re-order point 10. (The T-shirt is already below its re-order point in the demo data, but the warehouse only reports a SKU after an order, a goods receipt or a stock correction.) | Warehouse: the SKU shows *Below reorder point*. Control tower: a **low stock** alert under *Current problems* and a reorder task under *Tasks* | | |
+| P2 | Reorder at Hong Kong and goods receipt | Warehouse, Stock tab: press **Order** on the stuffed animal from P1, then **Send to Hong Kong**. Hong Kong: press **Dispatch** on the new purchase order. DHL: deliver the *HK > Warehouse* shipment. Warehouse: book the new purchase order in on the **Goods receipt** tab | The new purchase order shows in Hong Kong and under *Goods receipt* in the warehouse. DHL has a *HK > Warehouse* shipment. Control tower: *po dispatched* in the activity log; after the goods receipt the low-stock alert from P1 **closes** | | |
 | P3 | Out of stock (rejected demand) | Web shop: order more of a product than is in stock, for example 500 mugs | The customer sees that the product is no longer available. Control tower: a **rejected demand** task under *Tasks* | | |
 | P4 | B2B priority | After P3, log in as the business customer `orders@zeelandevents.example` (password `gifts4u-demo`) and also order more than is in stock | Control tower, *Tasks*: both rejected-demand tasks have the same urgency, and the **B2B** task is above the B2C task | | |
 | P5 | Customs hold | Hong Kong: dispatch PO-2026-000045, open it, place it **on customs hold**; later **release** it | Control tower, *Current problems*: an open alert *Shipment held in customs*, which closes after the release | | |
@@ -133,7 +133,7 @@ A first run on `dev` (commit `c245d60`) to find problems before the code freeze 
 | Demo problems P1 to P11, P13 | 12 of 12 Pass |
 | P12 | Not tested: *projected delay* and *delivered late* are in #305, not on `dev` yet |
 
-**Changed on `dev` after this dry run**, so these steps were updated on 18 December but not run again yet: the control tower dashboard (#299, #311), the DHL page (#323) and the warehouse *Order* button (#319, P2). P14 is new.
+**Changed on `dev` after this dry run**, so these steps were updated on 18 December: the control tower dashboard (#299, #311), the DHL page (#323) and the warehouse *Order* button (#319, P2). P14 is new. P1 to P4, P8 and P14 were run again on 18 December on `dev` (commit `eecfce9`) together with #321, with the same API calls the buttons make: 6 of 6 Pass.
 
 Findings for the team (no blockers):
 
