@@ -18,7 +18,7 @@ jobs:
       - id: find
         # Same discovery as ci.yml, but only folders with a Dockerfile.
         run: |
-          services=$( { find backend -mindepth 2 -maxdepth 2 -name Dockerfile; ls frontend/Dockerfile 2>/dev/null; } \
+          services=$( { find backend -mindepth 2 -maxdepth 2 -name Dockerfile; find frontend -mindepth 2 -maxdepth 2 -name Dockerfile; } \
             | xargs -r -n1 dirname | sort \
             | jq -R '{dir: ., name: gsub("/"; "-")}' | jq -cs .)
           echo "services=$services" >> "$GITHUB_OUTPUT"
