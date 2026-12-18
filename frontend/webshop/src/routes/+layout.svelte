@@ -25,15 +25,14 @@
 
 <div class="flex min-h-dvh flex-col">
 	<!-- What the shop promises, or for a business customer, which company they order for -->
-	<div class="bg-ink text-xs text-white/85">
+	<div class={['text-xs font-medium', isBusiness ? 'bg-brand text-white' : 'bg-accent text-brand']}>
 		<div class="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-8 gap-y-1 px-5 py-2 sm:justify-between sm:px-8">
 			{#if session.customer && isBusiness}
-				<p>Business account · ordering for <strong class="font-semibold text-white">{session.customer.company_name ?? 'your company'}</strong></p>
-				<p class="hidden sm:block">No limit per product · a different photo or text per line</p>
+				<p>Business account · ordering for <strong class="font-bold">{session.customer.company_name ?? 'your company'}</strong></p>
+				<p class="hidden sm:block">A different photo or text per line</p>
 			{:else}
 				<p>Your own photo or text on every gift</p>
 				<p class="hidden sm:block">Delivered within 5 working days</p>
-				<p class="hidden md:block">Business orders without a quantity limit</p>
 			{/if}
 		</div>
 	</div>
@@ -93,24 +92,24 @@
 		{@render children()}
 	</main>
 
-	<footer class="border-t border-line">
+	<footer class="bg-brand text-white">
 		<div class="mx-auto grid max-w-6xl gap-6 px-5 py-10 text-sm sm:grid-cols-3 sm:px-8">
 			<div>
-				<p class="text-lg font-extrabold tracking-tight">GIFTS<span class="text-brand">-4-</span>U</p>
-				<p class="mt-2 text-ink-soft">Mugs, T-shirts and stuffed animals with your own photo or text.</p>
+				<p class="text-lg font-extrabold tracking-tight">GIFTS<span class="text-accent">-4-</span>U</p>
+				<p class="mt-2 text-white/80">Mugs, T-shirts and stuffed animals with your own photo or text.</p>
 			</div>
 			<div>
 				<p class="font-semibold">Shop</p>
 				<ul class="mt-2 grid gap-1.5">
-					<li><a href="/" class="text-ink-soft">All gifts</a></li>
-					<li><a href="/order" class="text-ink-soft">Your order</a></li>
+					<li><a href="/" class="text-white/80 hover:text-white">All gifts</a></li>
+					<li><a href="/order" class="text-white/80 hover:text-white">Your order</a></li>
 				</ul>
 			</div>
 			<div>
 				<p class="font-semibold">Account</p>
 				<ul class="mt-2 grid gap-1.5">
-					<li><a href="/orders" class="text-ink-soft">My orders</a></li>
-					{#if !session.customer}<li><a href="/register" class="text-ink-soft">Create an account</a></li>{/if}
+					<li><a href="/orders" class="text-white/80 hover:text-white">My orders</a></li>
+					{#if !session.customer}<li><a href="/register" class="text-white/80 hover:text-white">Create an account</a></li>{/if}
 				</ul>
 			</div>
 		</div>
