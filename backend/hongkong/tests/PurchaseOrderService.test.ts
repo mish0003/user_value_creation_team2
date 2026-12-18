@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { db, sendPoDispatched } = vi.hoisted(() => ({
+const { db, outboxService } = vi.hoisted(() => ({
   db: {
     purchaseOrder: { findUnique: vi.fn(), update: vi.fn(), findMany: vi.fn(), create: vi.fn() },
     shipment: { create: vi.fn(), update: vi.fn() },
@@ -8,10 +8,11 @@ const { db, sendPoDispatched } = vi.hoisted(() => ({
     setting: { findUnique: vi.fn() },
     $transaction: vi.fn(),
   },
-  sendPoDispatched: vi.fn(),
+  // A fake outbox (S3-17): save gives the row back, deliverNow and deliverPending are set per test
+  outboxService: { save: vi.fn(), deliverNow: vi.fn(), deliverPending: vi.fn() },
 }));
 vi.mock('../src/lib/prisma.js', () => ({ prisma: db }));
-vi.mock('../src/services/partnerClients.js', () => ({ sendPoDispatched }));
+vi.mock('../src/services/OutboxService.js', () => ({ outboxService }));
 import { PurchaseOrderService } from '../src/services/PurchaseOrderService.js';
 
 const service = new PurchaseOrderService();
@@ -34,8 +35,17 @@ const dispatched = { ...received, status: 'dispatched', shipments: [shipment] };
 beforeEach(() => {
   vi.resetAllMocks();
   vi.unstubAllEnvs();
+  vi.stubEnv('DHL_URL', ''); // no DHL booking here; tests/dhlDispatch.test.ts tests that
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) => fn(db));
+  db.shipment.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 5, ...data }));
+  outboxService.save.mockImplementation(async (target: string, messageType: string, data: object, _db: unknown, messageId?: string) => ({
+    id: 9, target, messageType, payload: JSON.stringify({ meta: { message_id: messageId }, data }),
+  }));
 });
+
+// What the outbox answers when every message arrives, or when the control tower is down
+const delivered = [{ target: 'controltower', message_type: 'po_dispatched', delivered: true, error: null }];
+const notDelivered = [{ target: 'controltower', message_type: 'po_dispatched', delivered: false, error: 'fetch failed' }];
 
 describe('PurchaseOrderService.receivePurchaseOrder (US-HK-02)', () => {
   const RECEIVED_AT = new Date('2026-12-03T02:00:00Z');
@@ -117,13 +127,13 @@ describe('PurchaseOrderService.receivePurchaseOrder (US-HK-02)', () => {
 
 describe('PurchaseOrderService.dispatch', () => {
   beforeEach(() => {
-    // First read inside the transaction, then the reads that build the answer
+    // First read inside the transaction, then the read that builds the answer
     db.purchaseOrder.findUnique.mockResolvedValueOnce(received).mockResolvedValue(dispatched);
+    outboxService.deliverNow.mockResolvedValue(delivered);
   });
 
   it('creates one shipment with every line in full and an ETA 21 days out (default lead time), and marks the PO dispatched', async () => {
     db.setting.findUnique.mockResolvedValue(null);
-    sendPoDispatched.mockResolvedValue(undefined);
 
     await service.dispatch('PO-2026-000045', NOW);
 
@@ -139,34 +149,35 @@ describe('PurchaseOrderService.dispatch', () => {
 
   it('uses the lead time from the settings page for the ETA (US-HK-07)', async () => {
     db.setting.findUnique.mockResolvedValue({ id: 1, leadTimeDays: 14 });
-    sendPoDispatched.mockResolvedValue(undefined);
     await service.dispatch('PO-2026-000045', NOW);
     expect(db.shipment.create.mock.calls[0][0].data.eta).toBe('2026-12-13');
   });
 
-  it('sends po_dispatched with the shipped lines and records that it was delivered', async () => {
-    sendPoDispatched.mockResolvedValue(undefined);
+  it('saves po_dispatched in the outbox in the same transaction, with the shipment\'s message_id, and sends it right away (S3-17)', async () => {
+    db.setting.findUnique.mockResolvedValue({ id: 1, leadTimeDays: 14 });
 
     const result = await service.dispatch('PO-2026-000045', NOW);
 
-    expect(sendPoDispatched).toHaveBeenCalledWith({
-      messageId: 'msg-1', poNumber: 'PO-2026-000045', dispatchedAt: NOW, eta: '2026-12-14',
+    const messageId = db.shipment.create.mock.calls[0][0].data.poDispatchedMessageId;
+    expect(outboxService.save).toHaveBeenCalledWith('controltower', 'po_dispatched', {
+      po_number: 'PO-2026-000045',
       lines: [
         { line_number: 1, sku: 'SKU02LW', quantity: 200 },
         { line_number: 2, sku: 'SKU01SB', quantity: 100 },
       ],
-    });
-    expect(db.shipment.update).toHaveBeenCalledWith({ where: { id: 5 }, data: { poDispatchedSentAt: expect.any(Date) } });
+      dispatched_at: '2026-11-29T10:00:00.000Z',
+      eta: '2026-12-13T00:00:00Z',
+    }, db, messageId);
+    expect(outboxService.deliverNow).toHaveBeenCalledWith([expect.objectContaining({ messageType: 'po_dispatched' })]);
     expect(result.controlTowerNotified).toBe(true);
   });
 
-  it('keeps the dispatch when the control tower is down, and reports why', async () => {
-    sendPoDispatched.mockRejectedValue(new Error('fetch failed'));
+  it('keeps the dispatch when the control tower is down, and reports why; the outbox sends it again later', async () => {
+    outboxService.deliverNow.mockResolvedValue(notDelivered);
 
     const result = await service.dispatch('PO-2026-000045', NOW);
 
     expect(db.purchaseOrder.update).toHaveBeenCalled();
-    expect(db.shipment.update).not.toHaveBeenCalled();
     expect(result).toMatchObject({ controlTowerNotified: false, controlTowerError: 'fetch failed' });
   });
 });
@@ -181,24 +192,35 @@ describe('PurchaseOrderService.dispatch errors', () => {
     db.purchaseOrder.findUnique.mockResolvedValue({ ...received, status: 'dispatched' });
     await expect(service.dispatch('PO-2026-000045', NOW)).rejects.toMatchObject({ status: 409, code: 'DUPLICATE' });
     expect(db.shipment.create).not.toHaveBeenCalled();
+    expect(outboxService.save).not.toHaveBeenCalled();
   });
 });
 
 describe('PurchaseOrderService.resendDispatchNotice', () => {
-  it('sends the notice again with the original message_id', async () => {
-    db.purchaseOrder.findUnique.mockResolvedValue(dispatched);
-    sendPoDispatched.mockResolvedValue(undefined);
+  it('sends the waiting messages right now and reports the notice delivered', async () => {
+    const sent = { ...dispatched, shipments: [{ ...shipment, poDispatchedSentAt: NOW }] };
+    db.purchaseOrder.findUnique.mockResolvedValueOnce(dispatched).mockResolvedValue(sent);
+    outboxService.deliverPending.mockResolvedValue(delivered);
 
     const result = await service.resendDispatchNotice('PO-2026-000045');
 
-    expect(sendPoDispatched.mock.calls[0][0].messageId).toBe('msg-1');
+    expect(outboxService.deliverPending).toHaveBeenCalled();
     expect(result.controlTowerNotified).toBe(true);
+  });
+
+  it('reports why the notice is still not delivered', async () => {
+    db.purchaseOrder.findUnique.mockResolvedValue(dispatched);
+    outboxService.deliverPending.mockResolvedValue(notDelivered);
+
+    const result = await service.resendDispatchNotice('PO-2026-000045');
+
+    expect(result).toMatchObject({ controlTowerNotified: false, controlTowerError: 'fetch failed' });
   });
 
   it('returns 409 when the purchase order is not dispatched yet', async () => {
     db.purchaseOrder.findUnique.mockResolvedValue({ ...received, shipments: [] });
     await expect(service.resendDispatchNotice('PO-2026-000045')).rejects.toMatchObject({ status: 409, code: 'INVALID_STATUS' });
-    expect(sendPoDispatched).not.toHaveBeenCalled();
+    expect(outboxService.deliverPending).not.toHaveBeenCalled();
   });
 
   it('returns 404 for an unknown purchase order', async () => {

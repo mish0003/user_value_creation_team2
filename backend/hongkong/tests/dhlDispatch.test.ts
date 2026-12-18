@@ -2,20 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-// Dispatch books the DHL transport to the warehouse; a failed booking keeps the dispatch and warns
-const { db, sendPoDispatched, bookDhlTransport } = vi.hoisted(() => ({
+// Dispatch books the DHL transport to the warehouse through the outbox (S3-17); a failed booking keeps the dispatch,
+// warns, and the outbox sends the booking again later
+const { db, outboxService } = vi.hoisted(() => ({
   db: {
     purchaseOrder: { findUnique: vi.fn(), update: vi.fn() },
     shipment: { create: vi.fn(), update: vi.fn() },
     setting: { findUnique: vi.fn() },
     $transaction: vi.fn(),
   },
-  sendPoDispatched: vi.fn(),
-  bookDhlTransport: vi.fn(),
+  outboxService: { save: vi.fn(), deliverNow: vi.fn(), deliverPending: vi.fn() },
 }));
 vi.mock('../src/lib/prisma.js', () => ({ prisma: db }));
-vi.mock('../src/services/partnerClients.js', () => ({ sendPoDispatched }));
-vi.mock('../src/services/dhlClient.js', () => ({ bookDhlTransport }));
+vi.mock('../src/services/OutboxService.js', () => ({ outboxService }));
 import { PurchaseOrderService } from '../src/services/PurchaseOrderService.js';
 import { app } from '../src/app.js';
 
@@ -31,45 +30,63 @@ const shipment = {
 };
 const dispatched = { ...received, status: 'dispatched', shipments: [shipment] };
 
+// What the outbox answers for the DHL booking and the dispatch notice
+function outboxAnswers(dhl: { delivered: boolean; error: string | null }) {
+  outboxService.deliverNow.mockResolvedValue([
+    { target: 'dhl', message_type: 'create_booking', ...dhl },
+    { target: 'controltower', message_type: 'po_dispatched', delivered: true, error: null },
+  ]);
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv('DHL_URL', 'http://dhl:3005');
   db.$transaction.mockImplementation(async (work: (tx: typeof db) => Promise<unknown>) => work(db));
   db.purchaseOrder.findUnique.mockResolvedValueOnce(received).mockResolvedValue(dispatched);
-  sendPoDispatched.mockResolvedValue(undefined);
+  db.shipment.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 5, ...data }));
+  outboxService.save.mockImplementation(async (target: string, messageType: string) => ({ id: 9, target, messageType, payload: '{}' }));
+  outboxAnswers({ delivered: true, error: null });
 });
 
 describe('PurchaseOrderService.dispatch books DHL', () => {
   const service = new PurchaseOrderService();
 
-  it('books the shipped units with DHL and returns the DHL shipment id', async () => {
-    bookDhlTransport.mockResolvedValue('SHP-000313');
-
+  it('saves the booking of the shipped units in the outbox together with the dispatch, and sends it right away', async () => {
     const result = await service.dispatch('PO-2026-000045', NOW);
 
-    expect(bookDhlTransport).toHaveBeenCalledWith({ poNumber: 'PO-2026-000045', lines: [{ sku: 'SKU02LW', quantity: 200 }, { sku: 'SKU01SB', quantity: 100 }] });
-    expect(result).toMatchObject({ controlTowerNotified: true, dhlBooked: true, dhlShipmentId: 'SHP-000313' });
+    expect(outboxService.save).toHaveBeenCalledWith('dhl', 'create_booking', expect.objectContaining({
+      order_number: 'PO-2026-000045',
+      leg: 'hk_to_warehouse',
+      product_type: 'Blanks: SKU02LW × 200, SKU01SB × 100',
+    }), db);
+    expect(outboxService.deliverNow.mock.calls[0][0].map((row: { messageType: string }) => row.messageType))
+      .toEqual(['create_booking', 'po_dispatched']);
+    expect(result).toMatchObject({ controlTowerNotified: true, dhlBooked: true });
   });
 
-  it('keeps the dispatch and still tells the control tower when DHL fails', async () => {
-    bookDhlTransport.mockRejectedValue(new Error('400 order_number must match ORD-YYYY-NNNNNN'));
+  it('keeps the dispatch and still tells the control tower when DHL is down', async () => {
+    outboxAnswers({ delivered: false, error: 'fetch failed' });
 
     const result = await service.dispatch('PO-2026-000045', NOW);
 
     expect(db.purchaseOrder.update).toHaveBeenCalledWith({ where: { id: 1 }, data: { status: 'dispatched' } });
-    expect(sendPoDispatched).toHaveBeenCalled();
-    expect(result).toMatchObject({ controlTowerNotified: true, dhlBooked: false, dhlError: '400 order_number must match ORD-YYYY-NNNNNN' });
+    expect(result).toMatchObject({ controlTowerNotified: true, dhlBooked: false, dhlError: 'fetch failed' });
   });
 
   it('books nothing and reports nothing when DHL_URL is not set', async () => {
-    bookDhlTransport.mockResolvedValue(null);
+    vi.stubEnv('DHL_URL', '');
+    outboxService.deliverNow.mockResolvedValue([{ target: 'controltower', message_type: 'po_dispatched', delivered: true, error: null }]);
+
     const result = await service.dispatch('PO-2026-000045', NOW);
+
+    expect(outboxService.save).not.toHaveBeenCalledWith('dhl', expect.anything(), expect.anything(), expect.anything());
     expect(result.dhlBooked).toBeUndefined();
   });
 
   it('does not book DHL when the dispatch is refused', async () => {
     db.purchaseOrder.findUnique.mockReset().mockResolvedValue({ ...received, status: 'dispatched' });
     await expect(service.dispatch('PO-2026-000045', NOW)).rejects.toMatchObject({ status: 409 });
-    expect(bookDhlTransport).not.toHaveBeenCalled();
+    expect(outboxService.save).not.toHaveBeenCalled();
   });
 });
 
@@ -84,16 +101,15 @@ describe('POST /api/purchase-orders/{po_number}/dispatch answer', () => {
     }
   }
 
-  it('says which DHL shipment was booked', async () => {
-    bookDhlTransport.mockResolvedValue('SHP-000313');
+  it('says that DHL booked the transport', async () => {
     const body = await dispatchThroughHttp();
-    expect(body.data).toMatchObject({ control_tower_notified: true, dhl_booked: true, dhl_shipment_id: 'SHP-000313', warning: null });
+    expect(body.data).toMatchObject({ control_tower_notified: true, dhl_booked: true, warning: null });
   });
 
-  it('warns when DHL could not book the transport', async () => {
-    bookDhlTransport.mockRejectedValue(new Error('fetch failed'));
+  it('warns when DHL could not book the transport yet, and that it is sent again automatically', async () => {
+    outboxAnswers({ delivered: false, error: 'fetch failed' });
     const body = await dispatchThroughHttp();
-    expect(body.data).toMatchObject({ dhl_booked: false, dhl_shipment_id: null });
-    expect(body.data.warning).toBe('DHL could not book the transport to the warehouse: fetch failed. Book it in the DHL app.');
+    expect(body.data).toMatchObject({ dhl_booked: false });
+    expect(body.data.warning).toBe('DHL could not book the transport to the warehouse yet: fetch failed. The booking is sent again automatically.');
   });
 });

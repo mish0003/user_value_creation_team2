@@ -1,7 +1,7 @@
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { IN_CUSTOMS, IN_TRANSIT } from '../lib/customs.js';
-import { sendCustomsEvent } from './partnerClients.js';
+import { outboxService, type OutboxRow } from './OutboxService.js';
 import type { PurchaseOrderService } from './PurchaseOrderService.js';
 
 type PurchaseOrderWithShipments = NonNullable<Awaited<ReturnType<PurchaseOrderService['getPurchaseOrder']>>>;
@@ -20,8 +20,9 @@ export interface CustomsHoldInput {
 
 // The demo customs hold (US-HK-09) and its release (US-HK-10) of a purchase order's newest shipment.
 // Like a print breakdown: the change is saved first and then pushed to the control tower (customs_hold /
-// customs_released), which shows an alert for the held shipment (US-CT-05). If the control tower is down,
-// the change stays saved and the page shows a warning.
+// customs_released), which shows an alert for the held shipment (US-CT-05). S3-17: the message is saved in the
+// outbox together with the change. If the control tower is down, the change stays saved, the page shows a warning
+// and the outbox sends the message again every 10 seconds.
 export class CustomsService {
   constructor(private readonly purchaseOrders: PurchaseOrderService) {}
 
@@ -31,23 +32,26 @@ export class CustomsService {
       throw new AppError(409, 'INVALID_STATUS', `Shipment ${shipment.asnNumber} is already held in customs`);
     }
 
-    // Only changes a shipment that is still in transit, so two clicks at the same moment hold it once
-    const { count } = await prisma.shipment.updateMany({
-      where: { id: shipment.id, status: IN_TRANSIT },
-      data: { status: IN_CUSTOMS, customsLocation: input.customsLocation, customsReleaseDate: input.expectedReleaseDate },
+    const message = await prisma.$transaction(async (tx) => {
+      // Only changes a shipment that is still in transit, so two clicks at the same moment hold it once
+      const { count } = await tx.shipment.updateMany({
+        where: { id: shipment.id, status: IN_TRANSIT },
+        data: { status: IN_CUSTOMS, customsLocation: input.customsLocation, customsReleaseDate: input.expectedReleaseDate },
+      });
+      if (count === 0) {
+        throw new AppError(409, 'INVALID_STATUS', `Shipment ${shipment.asnNumber} is already held in customs`);
+      }
+      return outboxService.save('controltower', 'customs_hold', {
+        po_number: poNumber,
+        asn_number: shipment.asnNumber,
+        lines: shipmentLines(shipment),
+        customs_location: input.customsLocation,
+        expected_release_date: input.expectedReleaseDate,
+        held_at: now.toISOString(),
+      }, tx);
     });
-    if (count === 0) {
-      throw new AppError(409, 'INVALID_STATUS', `Shipment ${shipment.asnNumber} is already held in customs`);
-    }
 
-    return this.notifyControlTower(poNumber, 'customs_hold', {
-      po_number: poNumber,
-      asn_number: shipment.asnNumber,
-      lines: shipmentLines(shipment),
-      customs_location: input.customsLocation,
-      expected_release_date: input.expectedReleaseDate,
-      held_at: now.toISOString(),
-    });
+    return this.notifyControlTower(poNumber, message);
   }
 
   async release(poNumber: string, now = new Date()): Promise<CustomsResult> {
@@ -57,20 +61,23 @@ export class CustomsService {
     }
 
     // Back in transit; the location and release date only belong to an active hold (ERD legend)
-    const { count } = await prisma.shipment.updateMany({
-      where: { id: shipment.id, status: IN_CUSTOMS },
-      data: { status: IN_TRANSIT, customsLocation: null, customsReleaseDate: null },
+    const message = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.shipment.updateMany({
+        where: { id: shipment.id, status: IN_CUSTOMS },
+        data: { status: IN_TRANSIT, customsLocation: null, customsReleaseDate: null },
+      });
+      if (count === 0) {
+        throw new AppError(409, 'INVALID_STATUS', `Shipment ${shipment.asnNumber} is not held in customs`);
+      }
+      return outboxService.save('controltower', 'customs_released', {
+        po_number: poNumber,
+        asn_number: shipment.asnNumber,
+        lines: shipmentLines(shipment),
+        released_at: now.toISOString(),
+      }, tx);
     });
-    if (count === 0) {
-      throw new AppError(409, 'INVALID_STATUS', `Shipment ${shipment.asnNumber} is not held in customs`);
-    }
 
-    return this.notifyControlTower(poNumber, 'customs_released', {
-      po_number: poNumber,
-      asn_number: shipment.asnNumber,
-      lines: shipmentLines(shipment),
-      released_at: now.toISOString(),
-    });
+    return this.notifyControlTower(poNumber, message);
   }
 
   // The prototype ships a purchase order in one shipment (also after a partial dispatch, US-HK-11), so the newest shipment is the one
@@ -86,17 +93,13 @@ export class CustomsService {
     return shipment;
   }
 
-  private async notifyControlTower(poNumber: string, messageType: 'customs_hold' | 'customs_released', data: Record<string, unknown>): Promise<CustomsResult> {
-    let controlTowerError: string | undefined;
-    try {
-      await sendCustomsEvent(messageType, data);
-    } catch (error) {
-      controlTowerError = error instanceof Error ? error.message : 'unknown error';
-    }
+  // Sends the message that was just saved; when it fails, the outbox sends it again later
+  private async notifyControlTower(poNumber: string, message: OutboxRow): Promise<CustomsResult> {
+    const [delivery] = await outboxService.deliverNow([message]);
     const purchaseOrder = (await this.purchaseOrders.getPurchaseOrder(poNumber))!;
-    return controlTowerError === undefined
+    return delivery.delivered
       ? { purchaseOrder, controlTowerNotified: true }
-      : { purchaseOrder, controlTowerNotified: false, controlTowerError };
+      : { purchaseOrder, controlTowerNotified: false, controlTowerError: delivery.error ?? 'unknown error' };
   }
 }
 

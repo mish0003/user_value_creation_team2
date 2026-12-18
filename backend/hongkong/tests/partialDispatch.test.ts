@@ -1,17 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // US-HK-11: dispatch fewer units than ordered. Rules, and the service with a fake database and control tower.
-const { db, sendPoDispatched } = vi.hoisted(() => ({
+const { db, outboxService } = vi.hoisted(() => ({
   db: {
     purchaseOrder: { findUnique: vi.fn(), update: vi.fn() },
     shipment: { create: vi.fn(), update: vi.fn() },
     setting: { findUnique: vi.fn() },
     $transaction: vi.fn(),
   },
-  sendPoDispatched: vi.fn(),
+  // A fake outbox (S3-17): the dispatch notice is saved there and sent right away
+  outboxService: { save: vi.fn(), deliverNow: vi.fn(), deliverPending: vi.fn() },
 }));
 vi.mock('../src/lib/prisma.js', () => ({ prisma: db }));
-vi.mock('../src/services/partnerClients.js', () => ({ sendPoDispatched }));
+vi.mock('../src/services/OutboxService.js', () => ({ outboxService }));
 import { resolveDispatchQuantities } from '../src/lib/partialDispatch.js';
 import { PurchaseOrderService } from '../src/services/PurchaseOrderService.js';
 
@@ -58,8 +59,11 @@ describe('PurchaseOrderService.dispatch with fewer units (US-HK-11)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     db.$transaction.mockImplementation(async (work: (tx: typeof db) => Promise<unknown>) => work(db));
+    vi.stubEnv('DHL_URL', '');
     db.purchaseOrder.findUnique.mockResolvedValueOnce(received).mockResolvedValue(dispatched);
-    sendPoDispatched.mockResolvedValue(undefined);
+    db.shipment.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 5, ...data }));
+    outboxService.save.mockImplementation(async (target: string, messageType: string) => ({ id: 9, target, messageType, payload: '{}' }));
+    outboxService.deliverNow.mockResolvedValue([{ target: 'controltower', message_type: 'po_dispatched', delivered: true, error: null }]);
   });
 
   it('creates the shipment with the entered quantity and still marks the purchase order dispatched', async () => {
@@ -75,7 +79,8 @@ describe('PurchaseOrderService.dispatch with fewer units (US-HK-11)', () => {
   it('tells the control tower the ordered quantity of the line that was shipped short', async () => {
     await service.dispatch('PO-2026-000045', NOW, [{ lineNumber: 2, quantity: 60 }]);
 
-    expect(sendPoDispatched.mock.calls[0][0].lines).toEqual([
+    const notice = outboxService.save.mock.calls.find((call: unknown[]) => call[1] === 'po_dispatched')!;
+    expect(notice[2].lines).toEqual([
       { line_number: 1, sku: 'SKU02LW', quantity: 200 },
       { line_number: 2, sku: 'SKU01SB', quantity: 60, ordered_quantity: 100 },
     ]);
@@ -86,6 +91,6 @@ describe('PurchaseOrderService.dispatch with fewer units (US-HK-11)', () => {
       .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
     expect(db.shipment.create).not.toHaveBeenCalled();
     expect(db.purchaseOrder.update).not.toHaveBeenCalled();
-    expect(sendPoDispatched).not.toHaveBeenCalled();
+    expect(outboxService.save).not.toHaveBeenCalled();
   });
 });

@@ -33,8 +33,9 @@ function customsAnswer(result: CustomsResult, warning: string) {
     data: {
       purchase_order: toPurchaseOrderDetail(result.purchaseOrder),
       control_tower_notified: result.controlTowerNotified,
-      // Only filled when the control tower could not be reached; the change itself is saved
-      warning: result.controlTowerNotified ? null : `${warning}: ${result.controlTowerError}`,
+      // Only filled when the control tower could not be reached; the change itself is saved and the outbox
+      // sends the message again every 10 seconds (S3-17)
+      warning: result.controlTowerNotified ? null : `${warning}: ${result.controlTowerError}. It is sent again automatically.`,
     },
   };
 }
@@ -50,12 +51,12 @@ customsRouter.post('/:po_number/customs-hold', asyncHandler(async (req, res) => 
     customsLocation: body.customs_location,
     expectedReleaseDate: body.expected_release_date,
   }, now);
-  res.json(customsAnswer(result, 'The customs hold is saved, but the control tower was not told'));
+  res.json(customsAnswer(result, 'The customs hold is saved, but the control tower was not told yet'));
 }));
 
 // POST /api/purchase-orders/{po_number}/customs-release – US-HK-10: customs releases the shipment
 customsRouter.post('/:po_number/customs-release', asyncHandler(async (req, res) => {
   const { po_number: poNumber } = paramsSchema.parse(req.params);
   const result = await customsService.release(poNumber);
-  res.json(customsAnswer(result, 'The release is saved, but the control tower was not told'));
+  res.json(customsAnswer(result, 'The release is saved, but the control tower was not told yet'));
 }));

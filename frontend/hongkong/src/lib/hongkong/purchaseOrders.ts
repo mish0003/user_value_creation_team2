@@ -101,7 +101,7 @@ async function postDispatch(
 		return { kind: 'warning', message: body.data.warning };
 	}
 	// After Dispatch, DHL booked the transport to the warehouse (leg hk_to_warehouse)
-	const dhl = body.data.dhl_shipment_id ? ` DHL transport ${body.data.dhl_shipment_id} is booked.` : '';
+	const dhl = body.data.dhl_booked ? ' The DHL transport to the warehouse is booked.' : '';
 	return {
 		kind: 'success',
 		message: `${purchaseOrder.po_number} is dispatched (ETA warehouse ${body.data.purchase_order.eta}). The control tower was told.${dhl}`
@@ -113,7 +113,7 @@ export function dispatchPurchaseOrder(purchaseOrder: PurchaseOrder, request: typ
 	return postDispatch(purchaseOrder, 'dispatch', request);
 }
 
-// The Resend button: sends the dispatch notice again when the control tower was down
+// The Resend button: the Hong Kong service resends a waiting dispatch notice every 10 seconds; Resend sends it now
 export function resendDispatchNotice(purchaseOrder: PurchaseOrder, request: typeof fetch = fetch) {
 	return postDispatch(purchaseOrder, 'dispatch-notice', request);
 }

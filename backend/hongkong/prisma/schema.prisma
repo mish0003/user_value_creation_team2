@@ -93,3 +93,22 @@ model Setting {
 
   @@map("settings")
 }
+
+// Messages to the control tower and DHL, saved before they are sent (S3-17). The same outbox as the web shop and DHL:
+// a message that could not be delivered stays unsent (sentAt null) and is sent again every 10 seconds, with the same
+// payload and so the same meta.message_id, until the partner has it.
+model OutboxMessage {
+  id           Int       @id @default(autoincrement())
+  target       String // controltower | dhl
+  messageType  String    @map("message_type") // po_dispatched | customs_hold | customs_released | create_booking
+  payload      String // the full JSON envelope, including meta.message_id
+  attempts     Int       @default(0)
+  lastError    String?   @map("last_error")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  sentAt       DateTime? @map("sent_at") // null until the message was delivered
+  // While a sender sends the message it holds a claim until this time, so the retry timer and a button click
+  // never send it at the same moment. A claim that runs out (the service stopped) makes the message free again.
+  claimedUntil DateTime? @map("claimed_until")
+
+  @@map("outbox_messages")
+}
