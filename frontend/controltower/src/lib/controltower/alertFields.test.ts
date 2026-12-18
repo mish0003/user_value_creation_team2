@@ -45,7 +45,6 @@ const ORDER_EXCEPTIONS: [type: string, action: RegExp][] = [
   ['shipment_unknown', /DHL/],
   ['carrier_capacity_shortage', /DHL/],
   ['failed_delivery', /DHL/],
-  ['return', /return/i],
   ['missed_status_update', /status update/i],
   ['late_delivery', /delivery plan/i],
 ];

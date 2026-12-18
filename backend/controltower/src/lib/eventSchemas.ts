@@ -87,7 +87,7 @@ export const EVENT_DATA_SCHEMAS = {
     reorder_quantity: positiveInt.optional(),
   }).passthrough(),
   // The warehouse's SKU is back at or above its reorder point without a goods receipt
-  // (a stock correction, a release, a sellable return or a lower reorder point). Closes its low-stock alert.
+  // (a stock correction, a release or a lower reorder point). Closes its low-stock alert.
   low_stock_resolved: z.object({
     sku: z.string().min(1),
     available_quantity: z.number().int().nonnegative(),

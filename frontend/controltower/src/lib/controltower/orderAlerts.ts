@@ -64,14 +64,13 @@ export function expectedRepairTime(events: ControlTowerEvent[], orderNumber: str
 
 export function buildOrderAlerts(orders: OrderOverview[], events: ControlTowerEvent[], now = new Date()): OrderAlert[] {
   const failed = buildFailedDeliveryAlerts(orders, [...events].sort((a, b) => Date.parse(b.meta.sent_at) - Date.parse(a.meta.sent_at)));
-  return orders.flatMap((order) => order.open_exceptions.map((type) => {
+  return orders.flatMap((order) => order.open_exceptions.filter(type => type !== 'return').map((type) => {
     const details: Record<string, [string, string, string]> = {
       out_of_stock: ['Stock shortage', 'Warehouse', 'Contact warehouse to arrange replenishment'],
       in_customs: ['Shipment held in customs', 'Hong Kong supplier', 'Contact supplier to resolve the customs hold'],
       print_breakdown: ['Printing machine breakdown', 'Printing', 'Contact printing to confirm repair time and affected orders'],
       shipment_unknown: ['Shipment location unknown', 'DHL', 'Contact DHL to locate the package and confirm recovery'],
       carrier_capacity_shortage: ['Carrier capacity shortage', 'DHL', 'Contact DHL to arrange delivery capacity'],
-      return: ['Return follow-up', 'Operations coordinator', 'Review the return and agree a reprint or refund'],
       missed_status_update: ['Partner status update missing', order.responsible_partner ?? 'Operations coordinator', 'Contact the responsible partner to request a status update'],
       late_delivery: ['Delivery delayed', order.responsible_partner ?? 'Operations coordinator', 'Contact the responsible partner to confirm the delivery plan'],
     };

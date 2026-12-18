@@ -20,7 +20,7 @@ function toOrderSummary(order: Order): OrderSummary {
     order_number: order.orderNumber,
     customer_type: order.customerType,
     status: order.status,
-    open_exceptions: exceptions,
+    open_exceptions: exceptions.filter(type => type !== 'return'),
     promised_delivery_date: order.promisedDeliveryDate,
     last_update_at: order.lastUpdateAt.toISOString(),
     responsible_partner: order.responsiblePartner,
