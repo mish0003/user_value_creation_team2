@@ -34,6 +34,7 @@
 	let productsFailed = $state(false);
 	let address = $state(emptyAddress());
 	let phone = $state('');
+	let phone = $state('');
 	let requiredDeliveryDate = $state('');
 	let promisedDeliveryDate = $state('');
 	let earliestRequiredDate = $state('');
@@ -90,6 +91,7 @@
 			prefilledFor = customer.email;
 			address = addressFor(customer);
 			phone = '';
+			phone = '';
 		}
 	});
 
@@ -109,6 +111,7 @@
 			photo_file: line.photo_file,
 			text: line.text.trim() === '' ? null : line.text
 		}));
+		return { lines, delivery_address: address, phone, required_delivery_date: requiredDeliveryDate };
 		return { lines, delivery_address: address, phone, required_delivery_date: requiredDeliveryDate };
 	}
 

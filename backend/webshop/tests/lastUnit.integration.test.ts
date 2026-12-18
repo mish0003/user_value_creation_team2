@@ -125,7 +125,7 @@ describe('two customers order the last unit at the same moment (US-WS-09)', () =
   it('only one order succeeds; the other sees "No longer available" and is not stored', async () => {
     const service = new OrderService();
     const [ann, bob] = await Promise.all([customer('ann@example.com'), customer('bob@example.com')]);
-    const order = { lines: [{ sku: 'SKU02LW', quantity: 1 }], delivery_address: address };
+    const order = { lines: [{ sku: 'SKU02LW', quantity: 1 }], delivery_address: address, phone: '+31 6 12345678' };
 
     const results = await Promise.allSettled([service.placeOrder(order, ann), service.placeOrder(order, bob)]);
 
@@ -148,7 +148,7 @@ describe('two customers order the last unit at the same moment (US-WS-09)', () =
   it('holds for ten customers at once: one order, nine "No longer available"', async () => {
     const service = new OrderService();
     const customers = await Promise.all(Array.from({ length: 10 }, (_, i) => customer(`customer${i}@example.com`)));
-    const order = { lines: [{ sku: 'SKU02LW', quantity: 1 }], delivery_address: address };
+    const order = { lines: [{ sku: 'SKU02LW', quantity: 1 }], delivery_address: address, phone: '+31 6 12345678' };
 
     const results = await Promise.allSettled(customers.map((c) => service.placeOrder(order, c)));
 
@@ -162,7 +162,7 @@ describe('two customers order the last unit at the same moment (US-WS-09)', () =
     available = 2;
     const service = new OrderService();
     const [ann, bob] = await Promise.all([customer('ann@example.com'), customer('bob@example.com')]);
-    const order = { lines: [{ sku: 'SKU02LW', quantity: 1 }], delivery_address: address };
+    const order = { lines: [{ sku: 'SKU02LW', quantity: 1 }], delivery_address: address, phone: '+31 6 12345678' };
 
     const [first, second] = await Promise.all([service.placeOrder(order, ann), service.placeOrder(order, bob)]);
 
