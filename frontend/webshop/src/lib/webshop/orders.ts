@@ -36,6 +36,7 @@ export type OrderLineInput = {
 export type OrderForm = {
 	lines: OrderLineInput[];
 	delivery_address: Address;
+	phone: string; // so Gifts for You can reach the customer about this order
 	required_delivery_date: string; // YYYY-MM-DD, or empty for the promised date
 };
 
@@ -59,6 +60,7 @@ export type OrderReview = {
 	lines: ReviewLine[];
 	total_cents: number;
 	delivery_address: Address;
+	phone: string;
 	promised_delivery_date: string;
 	required_delivery_date: string;
 };

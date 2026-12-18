@@ -20,6 +20,7 @@ const address = { ...emptyAddress('Fiona de Vries'), street: 'Edisonweg', house_
 const form: OrderForm = {
 	lines: [{ sku: 'SKU02LW', quantity: 2, photo_file: null, text: 'Happy birthday Mia!' }, { sku: 'SKU07MB', quantity: 1, photo_file: null, text: null }],
 	delivery_address: address,
+	phone: '+31 6 12345678',
 	required_delivery_date: ''
 };
 const TOKEN = 'good-token';
@@ -33,7 +34,7 @@ const order = { order_number: 'ORD-2026-000104', promised_delivery_date: '2026-1
 
 describe('reviewOrder (US-WS-07, US-WS-08)', () => {
 	it('posts the order with every line to the review endpoint, with the login token', async () => {
-		const review = { customer_type: 'B2C', lines: [], total_cents: 0, delivery_address: address, promised_delivery_date: '2026-12-04', required_delivery_date: '2026-12-04' };
+		const review = { customer_type: 'B2C', lines: [], total_cents: 0, delivery_address: address, phone: '+31 6 12345678', promised_delivery_date: '2026-12-04', required_delivery_date: '2026-12-04' };
 		const request = vi.fn().mockReturnValue(answer(200, { data: review }));
 
 		expect(await reviewOrder(form, TOKEN, request)).toEqual({ kind: 'review', review });

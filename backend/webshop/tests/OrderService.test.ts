@@ -31,6 +31,7 @@ const address = {
 const input = {
   lines: [{ sku: 'SKU02LW', quantity: 2 }, { sku: 'SKU07MB', quantity: 1 }],
   delivery_address: address,
+  phone: '+31 6 12345678',
 };
 // The logged-in customers: a personal account orders B2C, a business account B2B
 const fiona = { id: 1, email: 'fiona@example.com', firstName: 'Fiona', lastName: 'de Vries', accountType: 'personal', companyName: null };
@@ -117,7 +118,7 @@ describe('OrderService.placeOrder (US-WS-04)', () => {
     const data = db.order.create.mock.calls[0][0].data;
     expect(data).toMatchObject({
       orderNumber: 'ORD-2026-000104', userId: 1, customerType: 'B2C', recipientName: 'Fiona de Vries', city: 'Vlissingen',
-      promisedDeliveryDate: '2026-12-04', requiredDeliveryDate: '2026-12-04', createdAt: NOW,
+      contactPhone: '+31 6 12345678', promisedDeliveryDate: '2026-12-04', requiredDeliveryDate: '2026-12-04', createdAt: NOW,
     });
     expect(data.items.create).toEqual([
       { lineNumber: 1, sku: 'SKU02LW', quantity: 2, unitPriceCents: 1295, reservationRef: 'RES-000881', photoPath: null, personalisationText: null },
@@ -146,6 +147,7 @@ describe('OrderService.placeOrder (US-WS-04)', () => {
     expect(orderCreated.meta.message_type).toBe('order_created');
     expect(orderCreated.data).toEqual({
       order_number: 'ORD-2026-000104', customer_type: 'B2C', company_name: null,
+      contact: { name: 'Fiona de Vries', email: 'fiona@example.com', phone: '+31 6 12345678' },
       lines: [
         { line_number: 1, sku: 'SKU02LW', quantity: 2, unit_price_cents: 1295 },
         { line_number: 2, sku: 'SKU07MB', quantity: 1, unit_price_cents: 1995 },

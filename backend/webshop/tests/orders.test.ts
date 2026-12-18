@@ -172,6 +172,7 @@ const address = {
   postal_code: '4382 NW', city: 'Vlissingen', country: 'nl',
 };
 const lines = [{ sku: 'SKU02LW', quantity: 2 }, { sku: 'SKU07MB', quantity: 1 }];
+const phone = '+31 6 12345678';
 
 describe('POST /api/orders', () => {
   const fionaToken = signToken(1, 'personal', 'fiona-session').token;
@@ -185,7 +186,7 @@ describe('POST /api/orders', () => {
   }
 
   it('returns 401 without a login and places nothing (US-WS-02)', async () => {
-    const response = await post({ lines, delivery_address: address }, null);
+    const response = await post({ lines, delivery_address: address, phone }, null);
     const body = await response.json();
 
     expect(response.status).toBe(401);
@@ -197,7 +198,7 @@ describe('POST /api/orders', () => {
   it('returns 401 for a forged or logged-out token', async () => {
     const loggedOut = signToken(1, 'personal', 'logged-out-session').token;
     for (const token of ['not-a-jwt', loggedOut]) {
-      const response = await post({ lines, delivery_address: address }, token);
+      const response = await post({ lines, delivery_address: address, phone }, token);
       expect(response.status).toBe(401);
     }
     expect(placeOrder).not.toHaveBeenCalled();
@@ -210,7 +211,7 @@ describe('POST /api/orders', () => {
     ];
     placeOrder.mockResolvedValue({ order: { ...fakeOrder, orderNumber: 'ORD-2026-000104' }, deliveries });
 
-    const response = await post({ lines, delivery_address: address });
+    const response = await post({ lines, delivery_address: address, phone });
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -219,11 +220,11 @@ describe('POST /api/orders', () => {
     expect(body.data.messages).toEqual(deliveries);
     // The country code is cleaned up before it reaches the service
     // The order is placed for the logged-in customer
-    expect(placeOrder).toHaveBeenCalledWith({ lines, delivery_address: { ...address, country: 'NL' } }, fiona);
+    expect(placeOrder).toHaveBeenCalledWith({ lines, delivery_address: { ...address, country: 'NL' }, phone }, fiona);
   });
 
   it('returns 400 VALIDATION_ERROR listing the wrong fields', async () => {
-    const response = await post({ lines: [{ sku: '', quantity: 0 }, { sku: 'SKU02LW', quantity: 1.5 }], delivery_address: { ...address, city: ' ' } });
+    const response = await post({ lines: [{ sku: '', quantity: 0 }, { sku: 'SKU02LW', quantity: 1.5 }], delivery_address: { ...address, city: ' ' }, phone });
     const body = await response.json();
 
     expect(response.status).toBe(400);
@@ -232,12 +233,21 @@ describe('POST /api/orders', () => {
     expect(placeOrder).not.toHaveBeenCalled();
   });
 
+  it('needs a valid phone number', async () => {
+    for (const body of [{ lines, delivery_address: address }, { lines, delivery_address: address, phone: 'call me' }]) {
+      const response = await post(body);
+      expect(response.status).toBe(400);
+      expect((await response.json()).error.details.map((d: { field: string }) => d.field)).toEqual(['phone']);
+    }
+    expect(placeOrder).not.toHaveBeenCalled();
+  });
+
   it('passes the photo and text of each line on (US-WS-05)', async () => {
     placeOrder.mockResolvedValue({ order: fakeOrder, deliveries: [] });
     const photo = '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e.jpg';
     const personalised = [{ sku: 'SKU02LW', quantity: 1, photo_file: photo, text: 'Happy birthday Mia!' }, { sku: 'SKU07MB', quantity: 1 }];
 
-    const response = await post({ lines: personalised, delivery_address: address });
+    const response = await post({ lines: personalised, delivery_address: address, phone });
 
     expect(response.status).toBe(201);
     expect(placeOrder.mock.calls[0][0].lines).toEqual(personalised);
@@ -246,7 +256,7 @@ describe('POST /api/orders', () => {
   it('rejects a photo name that was not handed out by the upload, and a text above 200 characters', async () => {
     const response = await post({
       lines: [{ sku: 'SKU02LW', quantity: 1, photo_file: '../../etc/passwd', text: 'x'.repeat(201) }],
-      delivery_address: address,
+      delivery_address: address, phone,
     });
     const body = await response.json();
 
@@ -272,7 +282,7 @@ describe('POST /api/orders', () => {
 
   it('accepts a quantity above 1000 here: the limit depends on the account type and is checked in the service', async () => {
     placeOrder.mockResolvedValue({ order: fakeOrder, deliveries: [] });
-    const response = await post({ lines: [{ sku: 'SKU02LW', quantity: 2500 }], delivery_address: address });
+    const response = await post({ lines: [{ sku: 'SKU02LW', quantity: 2500 }], delivery_address: address, phone });
     expect(response.status).toBe(201);
   });
 
@@ -280,7 +290,7 @@ describe('POST /api/orders', () => {
     const details = [{ sku: 'SKU02LW', requested: 5, available: 3 }];
     placeOrder.mockRejectedValue(new AppError(409, 'INSUFFICIENT_STOCK', 'No longer available', details));
 
-    const response = await post({ lines, delivery_address: address });
+    const response = await post({ lines, delivery_address: address, phone });
     const body = await response.json();
 
     expect(response.status).toBe(409);
@@ -289,7 +299,7 @@ describe('POST /api/orders', () => {
 
   it('returns 502 when the warehouse is down', async () => {
     placeOrder.mockRejectedValue(new AppError(502, 'WAREHOUSE_UNAVAILABLE', 'The warehouse could not be reached'));
-    const response = await post({ lines, delivery_address: address });
+    const response = await post({ lines, delivery_address: address, phone });
     expect(response.status).toBe(502);
     expect((await response.json()).error.code).toBe('WAREHOUSE_UNAVAILABLE');
   });
@@ -314,7 +324,7 @@ describe('POST /api/orders/review (US-WS-07, US-WS-08)', () => {
       lines: [{ line_number: 1, sku: 'SKU02LW', quantity: 2, product: mug }, { line_number: 2, sku: 'SKU07MB', quantity: 1, product: shirt }],
     });
 
-    const response = await review({ lines, delivery_address: address, required_delivery_date: '2026-12-10' });
+    const response = await review({ lines, delivery_address: address, phone, required_delivery_date: '2026-12-10' });
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -327,6 +337,7 @@ describe('POST /api/orders/review (US-WS-07, US-WS-08)', () => {
       ],
       total_cents: 4585,
       delivery_address: { ...address, country: 'NL' },
+      phone,
       promised_delivery_date: '2026-12-04',
       required_delivery_date: '2026-12-10',
     });
@@ -336,13 +347,13 @@ describe('POST /api/orders/review (US-WS-07, US-WS-08)', () => {
     const details = [{ sku: 'SKU07MB', requested: 8, available: 5 }];
     reviewOrder.mockRejectedValue(new AppError(409, 'INSUFFICIENT_STOCK', 'There is not enough stock for your order', details));
 
-    const response = await review({ lines, delivery_address: address });
+    const response = await review({ lines, delivery_address: address, phone });
     expect(response.status).toBe(409);
     expect((await response.json()).error.details).toEqual(details);
   });
 
   it('needs a login', async () => {
-    const response = await review({ lines, delivery_address: address }, null);
+    const response = await review({ lines, delivery_address: address, phone }, null);
     expect(response.status).toBe(401);
     expect(reviewOrder).not.toHaveBeenCalled();
   });
