@@ -164,6 +164,7 @@ Request body for review and place (plain JSON, from the order page):
     "recipient_name": "Fiona de Vries", "street": "Edisonweg", "house_number": "4",
     "postal_code": "4382 NW", "city": "Vlissingen", "country": "NL"
   },
+  "phone": "+31 6 12345678",
   "required_delivery_date": ""
 }
 ```
@@ -172,8 +173,9 @@ Request body for review and place (plain JSON, from the order page):
 - A personal account (B2C) orders at most 1000 per line. A business account (B2B) has no limit, as long as the warehouse has the stock (US-WS-06).
 - `required_delivery_date` is optional; empty means the promised date (order date + 5 working days). It may not be earlier than the promised date.
 - The order belongs to the logged-in customer. Its `customer_type` comes from the account, and `order_created` carries the `company_name` of a business account (`null` for B2C).
+- `phone` is required: 8 to 15 digits, with an optional `+`, spaces, dashes or brackets. It is stored on the order, and `order_created` carries it in `contact`, together with the name and email address of the account that placed the order.
 
-**Review** (`POST /api/orders/review`) checks the products and dates, and asks the warehouse how much is available (`GET /stock/availability`, one call per product). Nothing is reserved. When there is not enough, the order is rejected before it is confirmed: `409 INSUFFICIENT_STOCK` with `{ sku, requested, available }` per product, and `rejected_demand` goes to the control tower. Otherwise the answer is the summary: every line with name, size, colour, price and line total, the total, the address and both delivery dates.
+**Review** (`POST /api/orders/review`) checks the products and dates, and asks the warehouse how much is available (`GET /stock/availability`, one call per product). Nothing is reserved. When there is not enough, the order is rejected before it is confirmed: `409 INSUFFICIENT_STOCK` with `{ sku, requested, available }` per product, and `rejected_demand` goes to the control tower. Otherwise the answer is the summary: every line with name, size, colour, price and line total, the total, the address, the phone number and both delivery dates.
 
 **Place** (`POST /api/orders`):
 

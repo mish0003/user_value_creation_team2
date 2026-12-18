@@ -32,6 +32,7 @@
 	let products = $state<Product[]>([]);
 	let productError = $state('');
 	let address = $state(emptyAddress());
+	let phone = $state('');
 	let requiredDeliveryDate = $state('');
 	let promisedDeliveryDate = $state('');
 	let earliestRequiredDate = $state('');
@@ -60,6 +61,7 @@
 		if (customer && customer.email !== prefilledFor) {
 			prefilledFor = customer.email;
 			address = addressFor(customer);
+			phone = '';
 		}
 	});
 
@@ -79,7 +81,7 @@
 			photo_file: line.photo_file,
 			text: line.text.trim() === '' ? null : line.text
 		}));
-		return { lines, delivery_address: address, required_delivery_date: requiredDeliveryDate };
+		return { lines, delivery_address: address, phone, required_delivery_date: requiredDeliveryDate };
 	}
 
 	// US-WS-05: a photo per order line. It is uploaded straight away, and can be replaced or removed until
@@ -247,6 +249,10 @@
 					</dd>
 				</div>
 				<div>
+					<dt class="meta">Phone number</dt>
+					<dd class="mt-1">{review.phone}</dd>
+				</div>
+				<div>
 					<dt class="meta">Promised delivery date</dt>
 					<dd class="mt-1">{formatDate(review.promised_delivery_date)} <span class="text-ink-soft">(5 working days)</span></dd>
 				</div>
@@ -409,6 +415,11 @@
 							<label class="field sm:col-span-1">Country <input class="input uppercase" bind:value={address.country} minlength="2" maxlength="2" required aria-describedby="country-hint" /></label>
 							<span id="country-hint" class="hint -mt-2 sm:col-span-6">Country as 2 letters, for example NL.</span>
 						</fieldset>
+
+						<div class="grid gap-2">
+							<label class="field max-w-xs">Phone number <input class="input" type="tel" autocomplete="tel" maxlength="30" bind:value={phone} required aria-describedby="phone-hint" /></label>
+							<span id="phone-hint" class="hint">We only use this for questions about your order.</span>
+						</div>
 
 						<label class="field max-w-xs">
 							Required delivery date (optional)

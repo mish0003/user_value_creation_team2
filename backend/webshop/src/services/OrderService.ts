@@ -35,6 +35,7 @@ export interface AddressInput {
 export interface PlaceOrderInput {
   lines: RequestedLine[];
   delivery_address: AddressInput;
+  phone: string; // for questions about the order; goes to the control tower with the name and email of the account
   required_delivery_date?: string; // YYYY-MM-DD; empty means the promised date
 }
 
@@ -230,6 +231,7 @@ export class OrderService {
             postalCode: address.postal_code,
             city: address.city,
             country: address.country,
+            contactPhone: input.phone,
             requiredDeliveryDate,
             promisedDeliveryDate,
             createdAt: now,
@@ -267,12 +269,18 @@ export class OrderService {
 
         // Event for the control tower: new order, status received_reserved (contracts.md, section 6).
         // company_name is the company of a business account (US-WS-06), null for B2C.
+        // contact is the customer who placed the order, so the control tower can reach them; the recipient can be someone else.
         const orderCreated = {
           meta: createMeta('order_created'),
           data: {
             order_number: orderNumber,
             customer_type: customerType,
             company_name: customer.companyName,
+            contact: {
+              name: `${customer.firstName} ${customer.lastName}`,
+              email: customer.email,
+              phone: input.phone,
+            },
             lines: lines.map((line) => ({
               line_number: line.line_number,
               sku: line.sku,

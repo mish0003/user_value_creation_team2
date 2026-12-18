@@ -66,6 +66,9 @@ model Order {
   city                  String
   country               String
 
+  // Phone number for questions about this order. Orders placed before this field existed have none.
+  contactPhone          String?  @map("contact_phone")
+
   requiredDeliveryDate  String   @map("required_delivery_date") // YYYY-MM-DD, chosen by the customer
   promisedDeliveryDate  String   @map("promised_delivery_date") // YYYY-MM-DD, order date + 5 working days
   createdAt             DateTime @default(now()) @map("created_at")
