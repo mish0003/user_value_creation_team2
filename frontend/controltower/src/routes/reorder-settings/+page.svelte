@@ -64,7 +64,7 @@
   });
 </script>
 
-<svelte:head><title>Control Tower — reorder settings</title></svelte:head>
+<svelte:head><title>Control Tower - reorder settings</title></svelte:head>
 <section>
   <header>
     <h1>Reorder settings</h1>

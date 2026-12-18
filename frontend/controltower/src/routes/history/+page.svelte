@@ -15,9 +15,9 @@
   }
   onMount(() => { void refresh(); });
 </script>
-<svelte:head><title>Completed orders — Control Tower</title></svelte:head>
+<svelte:head><title>Completed orders - Control Tower</title></svelte:head>
 <section>
-  <header><div><h1>Completed orders</h1><p>Delivered orders stay here. Open any order to see its details.</p></div><a href="/">Back to dashboard</a></header>
+  <header><div><h1>Completed orders</h1></div><a href="/">Back to dashboard</a></header>
   <form onsubmit={event => { event.preventDefault(); void refresh(); }}>
     <label for="history-search">Order number or last digits</label>
     <input id="history-search" type="search" bind:value={query} maxlength="40" placeholder="e.g. 000123" />

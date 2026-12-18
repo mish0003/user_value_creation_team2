@@ -57,3 +57,11 @@ export function changedStockCells(before: StockRow[], after: StockRow[]): string
 	}
 	return changed;
 }
+
+// Stock search (S3-15): a row matches when its SKU, name, size and colour together contain every typed word,
+// ignoring capitals, so "02lw" and "mug white" both find SKU02LW. An empty search matches every row.
+export function matchesStockSearch(row: StockRow, search: string): boolean {
+	const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+	const text = [row.sku, row.name, row.size, row.colour].filter(Boolean).join(' ').toLowerCase();
+	return words.every((word) => text.includes(word));
+}

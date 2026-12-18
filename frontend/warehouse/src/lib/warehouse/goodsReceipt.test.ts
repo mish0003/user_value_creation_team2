@@ -41,16 +41,16 @@ afterEach(() => {
 
 describe('purchaseOrderLabel', () => {
 	it('shows the PO number and what was ordered', () => {
-		expect(purchaseOrderLabel(order)).toBe('PO-2026-000045 – 200 × SKU02LW, 100 × SKU01SB');
+		expect(purchaseOrderLabel(order)).toBe('PO-2026-000045: 200 × SKU02LW, 100 × SKU01SB');
 	});
 
 	it('says when DHL delivered it at the warehouse', () => {
-		expect(purchaseOrderLabel({ ...order, status: 'ARRIVED' })).toBe('PO-2026-000045 – 200 × SKU02LW, 100 × SKU01SB (arrived)');
+		expect(purchaseOrderLabel({ ...order, status: 'ARRIVED' })).toBe('PO-2026-000045: 200 × SKU02LW, 100 × SKU01SB (arrived)');
 	});
 
 	it('says when the shipment is in transit', () => {
 		expect(purchaseOrderLabel({ ...order, status: 'IN_TRANSIT' })).toBe(
-			'PO-2026-000045 – 200 × SKU02LW, 100 × SKU01SB (in transit)'
+			'PO-2026-000045: 200 × SKU02LW, 100 × SKU01SB (in transit)'
 		);
 	});
 });

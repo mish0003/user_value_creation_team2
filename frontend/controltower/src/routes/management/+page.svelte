@@ -24,9 +24,9 @@
   <div class="metrics">{#each metrics as metric}<button class="metric" disabled={week[metric]===null} onclick={()=>selected={week:week.week,metric,rows:week.evidence[metric]}}><span>{metricNames[metric]}</span><strong>{formatMetric(metric,week[metric])}</strong>{#if metric==='on_time_delivery_rate'&&week[metric]!==null}<span class="bar" style={`width:${week[metric]*100}%`} aria-hidden="true"></span>{/if}</button>{/each}</div>
   </section>
  {/each}
- {#if selected}<section aria-live="polite"><h2>{metricNames[selected.metric]} — week of {selected.week}</h2>
+ {#if selected}<section aria-live="polite"><h2>{metricNames[selected.metric]} - week of {selected.week}</h2>
  {#if !selected.rows.length}<p>No source records for this metric.</p>{/if}
- <ul>{#each selected.rows as row,i(i)}<li>{#if row.order_number}<a href={`/orders/${encodeURIComponent(row.order_number)}`}>{row.order_number}</a>{:else}{row.reference} — stock report without an accepted order{/if} — {formatEvidence(selected.metric,row.value)}</li>{/each}</ul></section>{/if}
+ <ul>{#each selected.rows as row,i(i)}<li>{#if row.order_number}<a href={`/orders/${encodeURIComponent(row.order_number)}`}>{row.order_number}</a>{:else}{row.reference} - stock report without an accepted order{/if} - {formatEvidence(selected.metric,row.value)}</li>{/each}</ul></section>{/if}
  <section><h2>Missing reporting inputs</h2><ul>{#each report.missing_inputs as input}<li>{input}</li>{/each}</ul></section>
  <section><h2>Capacity and forecast due orders</h2><p>Partner capacity feeds have not been supplied. <a href="/capacity">Capacity planning</a> compares supervisor-entered limits with forecast due orders.</p>
  <table><thead><tr><th>Date</th><th>Forecast orders due</th><th>Print capacity</th><th>DHL capacity</th></tr></thead><tbody>{#each report.forecast_due_orders as day}<tr><td>{day.date}</td><td>{day.orders}</td><td>Not supplied</td><td>Not supplied</td></tr>{/each}</tbody></table></section>
