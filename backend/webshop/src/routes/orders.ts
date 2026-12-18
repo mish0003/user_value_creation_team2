@@ -6,6 +6,7 @@ import { currentCustomer, requireLogin } from '../middleware/auth.js';
 import { createMeta } from '../lib/messages.js';
 import { isValidOrderNumber } from '../lib/orderNumber.js';
 import { isPhotoFileName, MAX_TEXT_LENGTH } from '../lib/photos.js';
+import { isPhoneNumber } from '../lib/phone.js';
 import { AppError } from '../lib/errors.js';
 import type { OrderTracking, PreparedOrder } from '../services/OrderService.js';
 import type { OrderSummary, OrderTrackingSummary } from '../types/index.js';
@@ -21,7 +22,7 @@ const orderQuerySchema = z.object({
 });
 
 // The order page (US-WS-04): one or more products, each with its own quantity, and the delivery address.
-// The maximum quantity depends on the account type (US-WS-06), so OrderService checks that.
+// There is no maximum quantity (US-WS-06); the warehouse decides whether there is enough stock.
 const text = z.string().trim().min(1, 'is required');
 const placeOrderSchema = z.object({
   lines: z
@@ -42,6 +43,10 @@ const placeOrderSchema = z.object({
     city: text,
     country: z.string().trim().length(2, 'must be a 2-letter country code like NL').toUpperCase(),
   }),
+  phone: z
+    .string({ required_error: 'Please enter a phone number.' })
+    .trim()
+    .refine(isPhoneNumber, 'Please enter a valid phone number, for example +31 6 12345678.'),
   // Optional; empty means the promised delivery date
   required_delivery_date: z
     .union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date like 2026-12-04')])
@@ -90,7 +95,7 @@ function toTrackingSummary({ available, tracking }: OrderTracking): OrderTrackin
 }
 
 // The order summary the customer checks before confirming (US-WS-07, US-WS-08)
-function toReview(order: PreparedOrder, deliveryAddress: unknown) {
+function toReview(order: PreparedOrder, deliveryAddress: unknown, phone: string) {
   const lines = order.lines.map((line) => ({
     line_number: line.line_number,
     sku: line.sku,
@@ -108,6 +113,7 @@ function toReview(order: PreparedOrder, deliveryAddress: unknown) {
     lines,
     total_cents: lines.reduce((total, line) => total + line.line_total_cents, 0),
     delivery_address: deliveryAddress,
+    phone,
     promised_delivery_date: order.promisedDeliveryDate,
     required_delivery_date: order.requiredDeliveryDate,
   };
@@ -132,7 +138,7 @@ ordersRouter.get('/delivery-dates', (_req, res) => {
 ordersRouter.post('/review', requireLogin, asyncHandler(async (req, res) => {
   const input = placeOrderSchema.parse(req.body);
   const prepared = await orderService.reviewOrder(input, currentCustomer(res));
-  res.json({ meta: createMeta('order_review'), data: toReview(prepared, input.delivery_address) });
+  res.json({ meta: createMeta('order_review'), data: toReview(prepared, input.delivery_address, input.phone) });
 }));
 
 // GET /api/orders?order_number=ORD-2026-000123 – "My orders" (US-WS-10).

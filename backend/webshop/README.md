@@ -164,16 +164,18 @@ Request body for review and place (plain JSON, from the order page):
     "recipient_name": "Fiona de Vries", "street": "Edisonweg", "house_number": "4",
     "postal_code": "4382 NW", "city": "Vlissingen", "country": "NL"
   },
+  "phone": "+31 6 12345678",
   "required_delivery_date": ""
 }
 ```
 
 - An order needs at least one line (at most 50) and a delivery address. Every quantity is at least 1. The same product may be on more than one line; the stock is checked per product.
-- A personal account (B2C) orders at most 1000 per line. A business account (B2B) has no limit, as long as the warehouse has the stock (US-WS-06).
+- There is no maximum quantity, for personal and business accounts, as long as the warehouse has the stock (US-WS-06).
 - `required_delivery_date` is optional; empty means the promised date (order date + 5 working days). It may not be earlier than the promised date.
 - The order belongs to the logged-in customer. Its `customer_type` comes from the account, and `order_created` carries the `company_name` of a business account (`null` for B2C).
+- `phone` is required: 8 to 15 digits, with an optional `+`, spaces, dashes or brackets. It is stored on the order, and `order_created` carries it in `contact`, together with the name and email address of the account that placed the order.
 
-**Review** (`POST /api/orders/review`) checks the products and dates, and asks the warehouse how much is available (`GET /stock/availability`, one call per product). Nothing is reserved. When there is not enough, the order is rejected before it is confirmed: `409 INSUFFICIENT_STOCK` with `{ sku, requested, available }` per product, and `rejected_demand` goes to the control tower. Otherwise the answer is the summary: every line with name, size, colour, price and line total, the total, the address and both delivery dates.
+**Review** (`POST /api/orders/review`) checks the products and dates, and asks the warehouse how much is available (`GET /stock/availability`, one call per product). Nothing is reserved. When there is not enough, the order is rejected before it is confirmed: `409 INSUFFICIENT_STOCK` with `{ sku, requested, available }` per product, and `rejected_demand` goes to the control tower. Otherwise the answer is the summary: every line with name, size, colour, price and line total, the total, the address, the phone number and both delivery dates.
 
 **Place** (`POST /api/orders`):
 
@@ -230,7 +232,7 @@ US-WS-15: an order is never lost when printing or the control tower is down.
 | --- | --- | --- |
 | 201 | – | Order stored; see `data.messages` for printing and the control tower |
 | 401 | `TOKEN_EXPIRED` / `TOKEN_MISSING_OR_INVALID` | Not logged in, or the login has ended |
-| 400 | `VALIDATION_ERROR` | A field is missing or wrong, a product does not exist, a B2C line is above 1000, or the required date is before the promised date; `details` names the field, e.g. `lines.1.quantity` |
+| 400 | `VALIDATION_ERROR` | A field is missing or wrong, a product does not exist, or the preferred date is before the promised date; `details` names the field, e.g. `lines.1.quantity` |
 | 409 | `INSUFFICIENT_STOCK` | Not enough stock; `details` lists `sku`, `requested` and `available`. From `POST /api/orders` the message is "No longer available" |
 | 502 | `WAREHOUSE_UNAVAILABLE` | The warehouse could not be reached or answered with an error |
 
@@ -328,7 +330,7 @@ npm run prisma:studio    # Look at the database in the browser
 `npm test` runs the Vitest tests in `tests/`:
 
 - `orderNumber.test.ts`: checking and building order numbers
-- `orderRules.test.ts`: line numbers, the B2C quantity limit, and the stock check per product
+- `orderRules.test.ts`: line numbers and the stock check per product
 - `deliveryDate.test.ts`: promised delivery date (weekends, end of year) and the required-date rule
 - `accounts.test.ts`, `password.test.ts`, `token.test.ts`: the account rules, password hashing and the JWT (expired, forged, unsigned)
 - `AuthService.test.ts`: registering (company name, duplicate email), logging in with one general error, sessions and logging out

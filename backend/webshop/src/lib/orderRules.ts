@@ -1,10 +1,5 @@
-import type { CustomerType } from '../types/index.js';
-
-// Business rules for the contents of an order (US-WS-04, US-WS-06, US-WS-08).
-
-// A B2C customer orders at most 1000 of one product per line. A business account places bulk orders (US-WS-06):
-// any quantity is accepted, as long as the warehouse has enough stock.
-export const MAX_B2C_QUANTITY_PER_LINE = 1000;
+// Business rules for the contents of an order (US-WS-04, US-WS-08).
+// There is no maximum quantity: every customer can order as much as the warehouse has in stock (US-WS-06).
 
 export interface RequestedLine {
   sku: string;
@@ -28,18 +23,6 @@ export interface Shortfall {
 // Order lines are numbered from 1 in the order the customer added them (contracts.md, section 2)
 export function numberLines<T extends RequestedLine>(lines: T[]): (T & { line_number: number })[] {
   return lines.map((line, index) => ({ ...line, line_number: index + 1 }));
-}
-
-// The quantity limit per line, or null when there is none (B2B)
-export function maxQuantityPerLine(customerType: CustomerType): number | null {
-  return customerType === 'B2B' ? null : MAX_B2C_QUANTITY_PER_LINE;
-}
-
-// The lines that are above the limit for this customer type, with their index for the error message
-export function linesOverLimit(lines: RequestedLine[], customerType: CustomerType): number[] {
-  const max = maxQuantityPerLine(customerType);
-  if (max === null) return [];
-  return lines.flatMap((line, index) => (line.quantity > max ? [index] : []));
 }
 
 // The same product can be on several lines (e.g. two mugs with a different photo), so stock is checked per SKU
