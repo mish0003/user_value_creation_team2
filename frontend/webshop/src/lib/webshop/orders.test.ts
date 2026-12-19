@@ -14,6 +14,7 @@ import {
 	type OrderForm,
 	type Product
 } from './orders';
+import { ORDER_NOT_FOUND, ORDER_UNSURE, SOMETHING_WRONG } from './messages';
 import type { Customer } from './auth';
 
 const address = { ...emptyAddress('Fiona de Vries'), street: 'Edisonweg', house_number: '4', postal_code: '4382 NW', city: 'Vlissingen' };
@@ -48,7 +49,7 @@ describe('reviewOrder (US-WS-07, US-WS-08)', () => {
 	it('returns the available quantity per product when there is not enough stock', async () => {
 		const details = [{ sku: 'SKU07MB', requested: 8, available: 5 }];
 		const request = vi.fn().mockReturnValue(answer(409, { error: { code: 'INSUFFICIENT_STOCK', message: 'x', details } }));
-		expect(await reviewOrder(form, TOKEN, request)).toEqual({ kind: 'shortage', message: 'There is not enough stock for your order.', shortfalls: details });
+		expect(await reviewOrder(form, TOKEN, request)).toEqual({ kind: 'shortage', shortfalls: details });
 	});
 });
 
@@ -61,35 +62,29 @@ describe('placeOrder (US-WS-04, US-WS-09)', () => {
 		expect(url).toMatch(/\/webshop\/api\/orders$/);
 		expect(init.method).toBe('POST');
 		expect(JSON.parse(init.body)).toEqual(form);
-		expect(outcome).toEqual({ kind: 'success', message: 'Order ORD-2026-000104 is placed.', order });
+		expect(outcome).toEqual({ kind: 'success', order });
 	});
 
-	it('says "No longer available" when someone else bought the stock in the meantime', async () => {
+	it('returns what is left when someone else bought the stock in the meantime', async () => {
 		const details = [{ sku: 'SKU02LW', requested: 2, available: 0 }];
 		const request = vi.fn().mockReturnValue(answer(409, { error: { code: 'INSUFFICIENT_STOCK', message: 'No longer available', details } }));
-		expect(await placeOrder(form, TOKEN, request)).toEqual({ kind: 'no_longer_available', message: 'No longer available', shortfalls: details });
+		expect(await placeOrder(form, TOKEN, request)).toEqual({ kind: 'no_longer_available', shortfalls: details });
 	});
 
-	it('warns once per partner that could not be told yet', async () => {
+	it('does not bother the customer with a partner that could not be told yet', async () => {
 		const messages = [
 			{ target: 'printing', delivered: false },
 			{ target: 'printing', delivered: false },
 			{ target: 'controltower', delivered: true }
 		];
 		const request = vi.fn().mockReturnValue(answer(201, { data: { order, messages } }));
-		const outcome = await placeOrder(form, TOKEN, request);
-		expect(outcome.kind).toBe('warning');
-		expect(outcome.message).toBe('Order ORD-2026-000104 is placed. The printing could not be told yet; the web shop keeps trying automatically.');
+		expect(await placeOrder(form, TOKEN, request)).toEqual({ kind: 'success', order });
 	});
 
 	it('asks to log in again when the token has expired', async () => {
 		const error = { code: 'TOKEN_EXPIRED', message: 'Your session has ended. Please log in again.' };
 		const request = vi.fn().mockReturnValue(answer(401, { error }));
-		expect(await placeOrder(form, TOKEN, request)).toEqual({
-			kind: 'error',
-			message: 'Your session has ended. Please log in again.',
-			loginRequired: 'expired'
-		});
+		expect(await placeOrder(form, TOKEN, request)).toMatchObject({ kind: 'error', loginRequired: 'expired' });
 	});
 
 	it('asks to log in when the token is missing, invalid or logged out', async () => {
@@ -99,17 +94,26 @@ describe('placeOrder (US-WS-04, US-WS-09)', () => {
 		expect(outcome.kind === 'error' && outcome.loginRequired).toBe('login');
 	});
 
-	it('lists the wrong fields of a validation error', async () => {
-		const error = { code: 'VALIDATION_ERROR', message: 'Please check the form', details: [{ field: 'lines.1.quantity', message: 'must be at most 1000' }] };
+	it('says in normal words which fields are wrong', async () => {
+		const error = { code: 'VALIDATION_ERROR', message: 'Please check the form', details: [{ field: 'lines.1.quantity', message: 'must be at least 1' }] };
 		const request = vi.fn().mockReturnValue(answer(400, { error }));
-		expect(await placeOrder(form, TOKEN, request)).toEqual({ kind: 'error', message: 'Please check the form (lines.1.quantity: must be at most 1000).' });
+		expect(await placeOrder(form, TOKEN, request)).toEqual({
+			kind: 'error',
+			message: 'Check the quantity of your gifts.'
+		});
 	});
 
-	it('shows a clear message when the gateway cannot be reached', async () => {
-		const request = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
-		const outcome = await placeOrder(form, TOKEN, request);
-		expect(outcome.kind).toBe('error');
-		expect(outcome.message).toContain('could not be reached');
+	it('asks to check My orders when it is not clear whether the order was placed', async () => {
+		const lost = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
+		expect(await placeOrder(form, TOKEN, lost)).toEqual({ kind: 'error', message: ORDER_UNSURE });
+		const crashed = vi.fn().mockReturnValue(answer(500, { error: { code: 'INTERNAL_ERROR', message: 'x' } }));
+		expect(await placeOrder(form, TOKEN, crashed)).toEqual({ kind: 'error', message: ORDER_UNSURE });
+	});
+
+	it('asks to try again when the warehouse cannot be reached, because nothing was ordered', async () => {
+		const error = { code: 'WAREHOUSE_UNAVAILABLE', message: 'The warehouse could not be reached: fetch failed' };
+		const request = vi.fn().mockReturnValue(answer(502, { error }));
+		expect(await placeOrder(form, TOKEN, request)).toEqual({ kind: 'error', message: SOMETHING_WRONG });
 	});
 });
 
@@ -147,9 +151,14 @@ describe('labels (US-WS-03)', () => {
 	});
 
 	it('explains a shortfall with the available quantity (US-WS-08)', () => {
-		expect(shortfallText({ sku: 'SKU02LW', requested: 8, available: 5 }, [mug])).toBe('Mug L, White: you asked for 8, only 5 available');
-		expect(shortfallText({ sku: 'SKU02LW', requested: 1, available: 0 }, [mug])).toBe('Mug L, White: none available');
-		expect(shortfallText({ sku: 'SKU99XX', requested: 1, available: 0 }, [mug])).toBe('SKU99XX: none available');
+		expect(shortfallText({ sku: 'SKU02LW', requested: 8, available: 5 }, [mug])).toBe('We only have 5 of Mug L, White.');
+		expect(shortfallText({ sku: 'SKU02LW', requested: 1, available: 0 }, [mug])).toBe('Mug L, White is out of stock. New stock can take up to 3 weeks.');
+		expect(shortfallText({ sku: 'SKU99XX', requested: 1, available: 0 }, [mug])).toBe('SKU99XX is out of stock. New stock can take up to 3 weeks.');
+	});
+
+	it('says "no longer available" when someone else bought the stock in the meantime (US-WS-09)', () => {
+		expect(shortfallText({ sku: 'SKU02LW', requested: 1, available: 0 }, [mug], true)).toBe('Mug L, White is no longer available.');
+		expect(shortfallText({ sku: 'SKU02LW', requested: 2, available: 1 }, [mug], true)).toBe('Mug L, White is no longer available in this quantity. There is 1 left.');
 	});
 
 	it('shows dates as day-month-year', () => {
@@ -176,7 +185,7 @@ describe('my orders (US-WS-10)', () => {
 
 	it('says when an order is not found (also another customer\'s order)', async () => {
 		const request = vi.fn().mockReturnValue(answer(404, { error: { code: 'NOT_FOUND', message: 'Order not found' } }));
-		expect(await loadMyOrder('ORD-2026-000102', TOKEN, request)).toEqual({ ok: false, message: 'This order could not be found.', notFound: true });
+		expect(await loadMyOrder('ORD-2026-000102', TOKEN, request)).toEqual({ ok: false, message: ORDER_NOT_FOUND, notFound: true });
 	});
 
 	it('asks to log in when the login has ended', async () => {

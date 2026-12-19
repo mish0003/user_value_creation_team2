@@ -1,5 +1,6 @@
 import { GATEWAY_URL } from '#lib/api.js';
 import { authHeader, type LoginReason } from './auth';
+import { PHOTO_NOT_UPLOADED } from './messages';
 
 // Customer photos for order lines (US-WS-05)
 
@@ -35,7 +36,7 @@ export async function uploadPhoto(file: File, token: string | null, request: typ
 			body: file
 		});
 	} catch {
-		return { ok: false, message: 'The photo could not be uploaded. Is the web shop running?' };
+		return { ok: false, message: PHOTO_NOT_UPLOADED };
 	}
 	const body = await response.json().catch(() => null);
 	if (response.status === 401) {
@@ -46,7 +47,9 @@ export async function uploadPhoto(file: File, token: string | null, request: typ
 		};
 	}
 	if (!response.ok) {
-		return { ok: false, message: body?.error?.message ?? `The web shop answered ${response.status}.` };
+		// Below 500 the photo itself is the problem, and the web shop says what is wrong with it
+		const reason = response.status < 500 ? body?.error?.message : null;
+		return { ok: false, message: reason ?? PHOTO_NOT_UPLOADED };
 	}
 	return { ok: true, fileName: body.data.file_name };
 }

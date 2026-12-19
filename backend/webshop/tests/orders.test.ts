@@ -280,7 +280,7 @@ describe('POST /api/orders', () => {
     expect(placeOrder).not.toHaveBeenCalled();
   });
 
-  it('accepts a quantity above 1000 here: the limit depends on the account type and is checked in the service', async () => {
+  it('accepts a quantity above 1000', async () => {
     placeOrder.mockResolvedValue({ order: fakeOrder, deliveries: [] });
     const response = await post({ lines: [{ sku: 'SKU02LW', quantity: 2500 }], delivery_address: address, phone });
     expect(response.status).toBe(201);

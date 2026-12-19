@@ -2,7 +2,7 @@
 	// The product photo, or a plain placeholder when there is none (see productImage in catalogue.ts)
 	let { src = null, alt, size = 'card' }: { src?: string | null; alt: string; size?: 'card' | 'thumb' } = $props();
 
-	const box = $derived(size === 'card' ? 'aspect-[4/3] w-full rounded-md' : 'size-16 shrink-0 rounded-md sm:size-20');
+	const box = $derived(size === 'card' ? 'aspect-[4/3] w-full' : 'size-16 shrink-0 rounded-md sm:size-20');
 </script>
 
 {#if src}

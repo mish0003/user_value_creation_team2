@@ -22,7 +22,7 @@ const orderQuerySchema = z.object({
 });
 
 // The order page (US-WS-04): one or more products, each with its own quantity, and the delivery address.
-// The maximum quantity depends on the account type (US-WS-06), so OrderService checks that.
+// There is no maximum quantity (US-WS-06); the warehouse decides whether there is enough stock.
 const text = z.string().trim().min(1, 'is required');
 const placeOrderSchema = z.object({
   lines: z

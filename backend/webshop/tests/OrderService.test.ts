@@ -228,11 +228,13 @@ describe('OrderService: business accounts (US-WS-06)', () => {
     expect(partners.reserveStock).toHaveBeenCalledWith('ORD-2026-000104', [{ line_number: 1, sku: 'SKU02LW', quantity: 2500 }]);
   });
 
-  it('limits a personal account to 1000 per product', async () => {
-    const bulk = { ...input, lines: [{ sku: 'SKU02LW', quantity: 1 }, { sku: 'SKU02LW', quantity: 1001 }] };
-    const error = await service.placeOrder(bulk, fiona, NOW).catch((e) => e);
-    expect(error).toMatchObject({ status: 400, code: 'VALIDATION_ERROR', details: [{ field: 'lines.1.quantity', message: 'must be at most 1000' }] });
-    expect(partners.reserveStock).not.toHaveBeenCalled();
+  it('accepts more than 1000 for a personal account too, as long as the stock is there', async () => {
+    partners.fetchAvailableQuantity.mockResolvedValue(5000);
+    const bulk = { ...input, lines: [{ sku: 'SKU02LW', quantity: 2500 }] };
+
+    await expect(service.reviewOrder(bulk, fiona, NOW)).resolves.toMatchObject({ customerType: 'B2C' });
+    await service.placeOrder(bulk, fiona, NOW);
+    expect(partners.reserveStock).toHaveBeenCalledWith('ORD-2026-000104', [{ line_number: 1, sku: 'SKU02LW', quantity: 2500 }]);
   });
 
   it('reports rejected_demand with the customer type B2B', async () => {

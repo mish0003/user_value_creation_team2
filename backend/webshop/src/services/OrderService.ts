@@ -5,7 +5,7 @@ import { formatOrderNumber } from '../lib/orderNumber.js';
 import { cleanText, photoUrl } from '../lib/photos.js';
 import { calculatePromisedDeliveryDate, isRequiredDateAllowed } from '../lib/deliveryDate.js';
 import { customerTypeFor } from '../lib/accounts.js';
-import { findShortfalls, linesOverLimit, MAX_B2C_QUANTITY_PER_LINE, numberLines, totalQuantityBySku, type RequestedLine } from '../lib/orderRules.js';
+import { findShortfalls, numberLines, totalQuantityBySku, type RequestedLine } from '../lib/orderRules.js';
 import {
   fetchAvailableQuantity,
   getControlTowerOrder,
@@ -122,7 +122,7 @@ export class OrderService {
   }
 
   // Checks everything about an order that can be checked without reserving stock:
-  // every product exists, the quantities are allowed for this customer, and the required date is not too early.
+  // every product exists, the photos belong to this customer, and the preferred date is not too early.
   async prepareOrder(input: PlaceOrderInput, customer: Customer, now = new Date()): Promise<PreparedOrder> {
     const customerType = customerTypeFor(customer.accountType);
 
@@ -144,19 +144,11 @@ export class OrderService {
         (line.photo_file && notOwned.has(line.photo_file) ? [{ field: `lines.${index}.photo_file`, message: 'Upload this photo again' }] : [])));
     }
 
-    // US-WS-06: only a business account may order more than 1000 of a product
-    const overLimit = linesOverLimit(input.lines, customerType);
-    if (overLimit.length > 0) {
-      throw new AppError(400, 'VALIDATION_ERROR', `You can order at most ${MAX_B2C_QUANTITY_PER_LINE} per product. For larger quantities, use a business account.`, overLimit.map((index) => ({
-        field: `lines.${index}.quantity`, message: `must be at most ${MAX_B2C_QUANTITY_PER_LINE}`,
-      })));
-    }
-
-    // US-WS-07: promised = order date + 5 working days; the required date may not be earlier
+    // US-WS-07: promised = order date + 5 working days; the date the customer prefers may not be earlier
     const { promisedDeliveryDate } = this.getDeliveryDates(now);
     const requiredDeliveryDate = input.required_delivery_date || promisedDeliveryDate;
     if (!isRequiredDateAllowed(requiredDeliveryDate, promisedDeliveryDate)) {
-      throw new AppError(400, 'VALIDATION_ERROR', `The required delivery date may not be before ${promisedDeliveryDate}`, [
+      throw new AppError(400, 'VALIDATION_ERROR', `The preferred delivery date may not be before ${promisedDeliveryDate}`, [
         { field: 'required_delivery_date', message: `must be ${promisedDeliveryDate} or later` },
       ]);
     }

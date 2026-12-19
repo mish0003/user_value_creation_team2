@@ -1,33 +1,39 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/hanken-grotesk';
 
-/* Web shop design tokens: white pages, near-black text and one cobalt brand colour.
+/* Web shop design tokens: a sand page with white panels, navy as the main colour and yellow as the accent.
+   Red is only used for problems.
    Only the web shop uses these; the other partner frontends keep their own look. */
 @theme {
 	--font-sans: 'Hanken Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
 
 	--color-ink: #16181d;
 	--color-ink-soft: #5c6170;
-	--color-line: #e3e4e8;
-	--color-surface: #f4f4f2;
+	--color-line: #e6dfd2;
+	--color-page: #f4ecdf;
+	--color-surface: #faf6ee;
 
-	--color-brand: #1f3fb4;
-	--color-brand-dark: #172f88;
-	--color-brand-soft: #eaeefb;
+	--color-brand: #17324d;
+	--color-brand-dark: #0e2236;
+	--color-brand-soft: #e6edf5;
+
+	--color-accent: #ffc93c;
+	--color-accent-dark: #f5b914;
+
+	--color-moving: #1d5fa8;
 
 	--color-danger: #b3261e;
 	--color-danger-soft: #fbeceb;
 	--color-warning: #7a4f00;
 	--color-warning-soft: #fcf3dc;
 	--color-success: #1d6a3a;
-	--color-success-soft: #e5f2e9;
 
-	--radius-card: 0.5rem;
+	--radius-card: 0.75rem;
 }
 
 @layer base {
 	html {
-		@apply bg-white font-sans text-ink antialiased;
+		@apply bg-page font-sans text-ink antialiased;
 	}
 
 	a {
@@ -56,6 +62,10 @@
 	@apply btn bg-brand text-white hover:bg-brand-dark;
 }
 
+@utility btn-accent {
+	@apply btn bg-accent text-brand hover:bg-accent-dark;
+}
+
 @utility btn-secondary {
 	@apply btn border border-ink/25 bg-white text-ink hover:border-ink;
 }
@@ -81,15 +91,11 @@
 }
 
 @utility card {
-	@apply rounded-card border border-line bg-white;
+	@apply rounded-card bg-white shadow-[0_1px_2px_rgb(60_45_20/0.06),0_8px_24px_rgb(60_45_20/0.06)];
 }
 
 @utility notice {
 	@apply rounded-md px-4 py-3 text-sm;
-}
-
-@utility notice-success {
-	@apply notice bg-success-soft text-success;
 }
 
 @utility notice-warning {
@@ -97,11 +103,11 @@
 }
 
 @utility notice-error {
-	@apply notice bg-danger-soft text-danger;
+	@apply notice border border-danger/40 bg-danger-soft text-danger;
 }
 
 @utility notice-info {
-	@apply notice bg-surface text-ink;
+	@apply notice bg-brand-soft text-brand;
 }
 
 /* A small grey label above a value, in normal case */

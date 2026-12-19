@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findShortfalls, linesOverLimit, maxQuantityPerLine, numberLines, totalQuantityBySku } from '../src/lib/orderRules.js';
+import { findShortfalls, numberLines, totalQuantityBySku } from '../src/lib/orderRules.js';
 
 describe('numberLines (US-WS-04)', () => {
   it('numbers the lines from 1 in the order they were added', () => {
@@ -7,19 +7,6 @@ describe('numberLines (US-WS-04)', () => {
       { sku: 'A', quantity: 2, line_number: 1 },
       { sku: 'B', quantity: 1, line_number: 2 },
     ]);
-  });
-});
-
-describe('quantity limits (US-WS-06)', () => {
-  it('limits B2C to 1000 per line and gives B2B no limit', () => {
-    expect(maxQuantityPerLine('B2C')).toBe(1000);
-    expect(maxQuantityPerLine('B2B')).toBeNull();
-  });
-
-  it('returns the index of every B2C line above the limit', () => {
-    const lines = [{ sku: 'A', quantity: 1000 }, { sku: 'B', quantity: 1001 }, { sku: 'C', quantity: 5000 }];
-    expect(linesOverLimit(lines, 'B2C')).toEqual([1, 2]);
-    expect(linesOverLimit(lines, 'B2B')).toEqual([]);
   });
 });
 
