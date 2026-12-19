@@ -36,7 +36,7 @@ All paths start with `/api/print-jobs`. Answers use the `meta` / `data` format f
 | POST | `/api/print-jobs` | web shop | A new print job for one order line (`create_print_job`) | PR-01 |
 | POST | `/api/print-jobs/blanks-ready` | DHL service (blanks delivered) | All jobs of the order go from `waiting_for_blanks` to `ready_to_print` | WH-09 |
 | POST | `/api/print-jobs/{id}/start` | printing page | "Start printing": `ready_to_print` → `started`, and tells the control tower | US-PR-05 |
-| POST | `/api/print-jobs/{id}/printed` | printing page | "Printed / ready to ship": `started` → `printed`; when the whole order is printed it books DHL once and tells the control tower | T18, US-PR-06, US-PR-09 |
+| POST | `/api/print-jobs/{id}/printed` | printing page | "Printed / ready to ship": `started` → `printed`; when the whole order is printed it books DHL once (through the outbox) and then tells the control tower | T18, US-PR-06, US-PR-09 |
 | POST | `/api/print-jobs/breakdown` | printing page | "Report machine breakdown" for the chosen jobs, with the expected repair time | US-PR-07 |
 | POST | `/api/print-jobs/repaired` | printing page | "Machine repaired": the chosen jobs go back to their old status | US-PR-08 |
 | GET | `/api/print-jobs/{id}` | printing page | One print job with product, size, quantity, text and `has_photo` | US-PR-04 |
@@ -81,13 +81,15 @@ All paths start with `/api/print-jobs`. Answers use the `meta` / `data` format f
 
 The page buttons (start, printed, breakdown, repaired) answer with `control_tower_notified` and a `warning`. When the change is saved but the control tower could not be reached, `control_tower_notified` is `false` and `warning` says so; the change is **not** undone.
 
+"Printed / ready to ship" also answers with `dhl_booked`. When the last job of the order is printed but DHL could not be reached, `dhl_booked` is `false`, the job stays `printed`, and `warning` says: *"Printed. DHL is not reachable now; the shipment will be booked automatically."* The page then shows *"Waiting for DHL booking"* until the outbox has booked it (S3-19).
+
 ### Messages printing sends
 
 | To | Path | Message | When |
 | --- | --- | --- | --- |
 | DHL | `POST /bookings` | `create_booking` | The last job of an order is printed (one package per order) |
 | Control tower | `POST /events` | `print_started` | "Start printing" |
-| Control tower | `POST /events` | `printed` | The whole order is printed and booked (once per order), with all its print job ids |
+| Control tower | `POST /events` | `printed` | Only after DHL has booked the whole order (BR4), once per order, with all its print job ids |
 | Control tower | `POST /events` | `print_breakdown` | "Report machine breakdown" |
 | Control tower | `POST /events` | `print_repaired` | "Machine repaired" |
 
@@ -104,11 +106,10 @@ Errors use `meta` + `error` instead of `data`:
 | 404 | `NO_PHOTO` | The photo was asked for a job without a photo |
 | 409 | `DUPLICATE` | The web shop sends the same order line twice; the web shop treats this as "already delivered" |
 | 409 | `INVALID_STATUS` | The button does not fit the status, e.g. "Start" on a job that is not `ready_to_print` |
-| 502 | `BOOKING_FAILED` | The order is printed, but DHL did not answer; the job stays `printed` and the page shows "Retry DHL booking" |
 | 502 | `PHOTO_NOT_AVAILABLE` | The web shop did not give the photo |
 | 500 | `INTERNAL_ERROR` | Anything unexpected |
 
-## Outbox: messages to the control tower
+## Outbox: messages to the control tower and DHL
 
 Printing tells the control tower about every step with 4 events: `print_started`, `printed`, `print_breakdown` and `print_repaired` (`contracts.md`, section 6). They go through an **outbox**, the same pattern as the web shop, so no event is lost when the control tower is down:
 
@@ -118,9 +119,20 @@ Printing tells the control tower about every step with 4 events: `print_started`
 4. Every **10 seconds** (and once when printing starts) all unsent events are **sent again**, oldest first, with the same `message_id`. A `409` answer counts as delivered.
 5. Before sending, a message is **claimed** for a short time (`claimed_until`), so the timer and a button click never send the same message twice. A new message is claimed when it is saved, so the timer does not take it before the button has tried.
 
-The code is in `src/services/OutboxService.ts` (save, send, retry) and `src/services/controlTowerEvents.ts` (the 4 events). `tests/outboxTransaction.integration.test.ts` proves the "both or neither" rule with a real SQLite database. The DHL booking does not use the outbox: printing needs DHL's answer (the `shipment_id`) right away, and the page has a "Retry DHL booking" button for that.
+The code is in `src/services/OutboxService.ts` (save, send, retry) and `src/services/controlTowerEvents.ts` (the 4 events). `tests/outboxTransaction.integration.test.ts` proves the "both or neither" rule with a real SQLite database.
+
+### The DHL booking (S3-19)
+
+Since S3-19 the DHL booking goes through the same outbox (target `dhl`), so the operator never has to click "Retry":
+
+1. When the **last** job of an order is printed, the `create_booking` message is saved in the outbox **in the same transaction** as the status `printed`. Both are saved, or neither.
+2. After the commit, printing sends it right away. When DHL is down, the job stays `printed` without a `shipment_id`, and the timer tries again every 10 seconds.
+3. **Before every send, printing asks DHL** (`GET /shipments?order_number=...&leg=print_to_customer`) if the order already has a shipment. DHL has no duplicate check, so when DHL booked it last time but its answer was lost (for example a timeout), printing uses that shipment instead of booking twice. When DHL cannot be asked, nothing is sent and the timer tries again.
+4. When the booking exists, in one transaction: the booking is marked as sent, every printed job of the order gets the `shipment_id`, and the `printed` event for the control tower is saved. Then the event is sent. So the control tower hears "printed" only after the booking (BR4), and only once.
 
 **Try it:** stop the control tower container, start a print job, and watch `docker compose logs -f printing`: every 10 seconds it says "will retry". Start the control tower again, and the lines stop because the event was delivered.
+
+**Try the DHL booking:** stop the DHL container (`docker compose stop dhl`), click "Printed / ready to ship" on the last job of an order, and see the warning and *"Waiting for DHL booking"*. Start DHL again (`docker compose start dhl`): within 10 seconds the order gets its shipment number and the control tower shows it as printed. Note: the DHL container fills its demo data again when it starts, so do this as a short test, not in the middle of a demo.
 
 ## Database
 
@@ -212,11 +224,13 @@ npm run prisma:studio    # Look at the database in the browser
 | `printJobs.test.ts` | `GET /api/print-jobs`: format, filter, status label and photo fields |
 | `viewPrintJob.test.ts` | `GET /api/print-jobs/{id}` and the photo endpoint |
 | `receiveRoutes.test.ts`, `receivePrintJobs.test.ts` | Receiving print jobs, blanks ready and "Start printing" |
-| `markPrinted.test.ts` | "Printed / ready to ship", one DHL booking per order, retry when DHL fails |
+| `markPrinted.test.ts` | "Printed / ready to ship": one DHL booking per order, saved in the outbox together with `printed` |
+| `outbox.test.ts` | The outbox: save, send, retry, claim; the DHL booking (DHL down, no double booking, `printed` only after the booking) |
+| `outboxTransaction.integration.test.ts` | "Both or neither" with a real SQLite database, and DHL down → retry → one `printed` event |
 | `breakdown.test.ts`, `breakdownRoute.test.ts` | Machine breakdown |
 | `repaired.test.ts` | Machine repaired |
 | `photo.test.ts`, `photoFileName.test.ts` | Getting the photo and its file name |
-| `partnerClients.test.ts` | The messages to DHL and the control tower |
+| `partnerClients.test.ts` | The booking data and the calls to DHL and the control tower |
 | `orderLock.test.ts` | Work for the same order runs one after the other |
 | `orderNumber.test.ts`, `printNumber.test.ts`, `weights.test.ts` | Small business rules |
 | `statusLabels.test.ts` | The readable status labels |
