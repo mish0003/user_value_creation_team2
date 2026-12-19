@@ -70,9 +70,38 @@ export interface CustomsAlert {
   next_action: string;
 }
 
+function openDhlCustomsAlerts(events: ControlTowerEvent[]): CustomsAlert[] {
+  const latest = new Map<string, ControlTowerEvent>();
+  for (const event of events) {
+    if (event.meta?.source !== 'dhl') continue;
+    const type = event.meta.message_type;
+    if (type !== 'stuck_in_customs' && type !== 'in_transit' && type !== 'delivered') continue;
+    const shipmentId = event.data?.shipment_id;
+    if (typeof shipmentId !== 'string') continue;
+    const previous = latest.get(shipmentId);
+    if (!previous || sentAt(event) > sentAt(previous)) latest.set(shipmentId, event);
+  }
+  return [...latest.values()]
+    .filter((event) => event.meta.message_type === 'stuck_in_customs')
+    .map((event) => {
+      const shipmentId = event.data.shipment_id as string;
+      const orderNumber = text(event.data.order_number, 'unknown PO');
+      return {
+        reference: orderNumber,
+        customer_type: null,
+        exception_type: 'customs_hold' as const,
+        issue: `Shipment stuck in customs: ${shipmentId} (${orderNumber})`,
+        urgency: 'Medium' as const,
+        responsible_party: 'DHL',
+        next_action: `Contact DHL about the customs hold on ${shipmentId}`,
+      };
+    })
+    .sort((a, b) => a.reference.localeCompare(b.reference));
+}
+
 export function buildCustomsAlerts(events: ControlTowerEvent[], now = new Date()): CustomsAlert[] {
   const today = now.toISOString().slice(0, 10);
-  return openCustomsHolds(events).map((hold) => {
+  const hkAlerts: CustomsAlert[] = openCustomsHolds(events).map((hold) => {
     const overdue = /^\d{4}-\d{2}-\d{2}$/.test(hold.expected_release_date) && hold.expected_release_date < today;
     return {
       reference: hold.po_number,
@@ -86,4 +115,5 @@ export function buildCustomsAlerts(events: ControlTowerEvent[], now = new Date()
         : `Contact the Hong Kong supplier about the customs release of ${hold.asn_number}`,
     };
   });
+  return [...hkAlerts, ...openDhlCustomsAlerts(events)];
 }
