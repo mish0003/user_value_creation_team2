@@ -197,3 +197,52 @@ describe('ShipmentService.endCapacityShortage', () => {
     expect(outboxMessages[0].messageType).toBe('capacity_shortage_ended');
   });
 });
+
+describe('ShipmentService.updateStatus stuck_in_customs', () => {
+  it('allows stuck_in_customs on hk_to_warehouse shipments and queues control tower event', async () => {
+    findUnique.mockResolvedValue({
+      id: 1,
+      shipmentId: 'SHP-000301',
+      orderNumber: 'PO-2026-000045',
+      leg: 'hk_to_warehouse',
+      status: 'in_transit',
+      eta: new Date('2026-12-15T16:00:00Z'),
+      deliveredAt: null,
+    });
+    update.mockResolvedValue({
+      id: 1,
+      shipmentId: 'SHP-000301',
+      orderNumber: 'PO-2026-000045',
+      leg: 'hk_to_warehouse',
+      status: 'stuck_in_customs',
+      eta: new Date('2026-12-15T16:00:00Z'),
+      deliveredAt: null,
+    });
+
+    const result = await service.updateStatus('SHP-000301', { status: 'stuck_in_customs' });
+
+    expect(result).not.toBeNull();
+    expect(result!.shipment.status).toBe('stuck_in_customs');
+    expect(result!.outboxMessages).toHaveLength(1);
+    expect(result!.outboxMessages[0].target).toBe('controltower');
+    expect(result!.outboxMessages[0].messageType).toBe('stuck_in_customs');
+  });
+
+  it('rejects stuck_in_customs on non-HK legs with ConflictError', async () => {
+    findUnique.mockResolvedValue({
+      id: 2,
+      shipmentId: 'SHP-000303',
+      orderNumber: 'ORD-2026-000102',
+      leg: 'print_to_customer',
+      status: 'in_transit',
+      eta: new Date('2026-12-15T16:00:00Z'),
+      deliveredAt: null,
+    });
+
+    await expect(
+      service.updateStatus('SHP-000303', { status: 'stuck_in_customs' }),
+    ).rejects.toThrow(ConflictError);
+
+    expect(update).not.toHaveBeenCalled();
+  });
+});
