@@ -5,5 +5,5 @@
  let { order, events, now = new Date() }: {order:OrderOverview; events:ControlTowerEvent[]; now?:Date} = $props();
  let timing = $derived(deliveryTiming(order, events, now));
 </script>
-<span>{timing.health}</span>
+<span>{timing.outcome}</span>
 <style>span { display:inline; font-size:0.9em; }</style>

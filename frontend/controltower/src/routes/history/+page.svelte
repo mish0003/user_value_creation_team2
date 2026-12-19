@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DeliveryIndicator from '#lib/controltower/DeliveryIndicator.svelte';
   import { onMount } from 'svelte';
   import { loadOrderHistory, type OrderOverview } from '#lib/controltower/orders.ts';
   let orders = $state<OrderOverview[]>([]), query = $state(''), offset = $state(0);
@@ -29,10 +30,10 @@
     {:else}
       <div class="table-scroll"><table>
         <caption>Delivered orders, most recently updated first. Times shown in Europe/Amsterdam.</caption>
-        <thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Promised date</th><th>Last update</th></tr></thead>
+        <thead><tr><th>Order</th><th>Customer</th><th>Delivery outcome</th><th>Promised date</th><th>Last update</th></tr></thead>
         <tbody>{#each orders as order (order.order_number)}<tr>
           <th scope="row"><a href={`/orders/${encodeURIComponent(order.order_number)}`}>{order.order_number}</a></th>
-          <td>{order.customer_type}</td><td>Delivered</td><td>{order.promised_delivery_date}</td>
+          <td>{order.customer_type}</td><td><DeliveryIndicator {order} events={[]} /></td><td>{order.promised_delivery_date}</td>
           <td><time datetime={order.last_update_at}>{displayTime(order.last_update_at)}</time></td>
         </tr>{/each}</tbody>
       </table></div>

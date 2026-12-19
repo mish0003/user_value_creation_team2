@@ -12,3 +12,24 @@ describe('delivery timing', () => {
     it('does not invent lead time without an order-created event', () => expect(buildTimingAlerts([order], [], new Date('2026-12-20'))).toEqual([]));
     it('does not create new late alerts for completed orders', () => expect(buildTimingAlerts([{ ...order, status: 'delivered' }], events, new Date('2026-12-20'))).toEqual([]));
 });
+
+describe('S3-29 delivery outcomes',()=>{
+ const completed={...order,status:'delivered',delivered_at:'2026-12-08T10:00:00Z'};
+ it('separates projected delay from delivered late',()=>{
+  expect(deliveryTiming({...order,eta:'2026-12-08T10:00:00Z'},[],new Date('2026-12-01')).outcome).toBe('Projected delay');
+  expect(deliveryTiming(completed,[],new Date('2026-12-20')).outcome).toBe('Delivered late');
+ });
+ it('does not change an on-time delivery as the current date advances',()=>{
+  expect(deliveryTiming({...completed,delivered_at:'2026-12-07T10:00:00Z'},[],new Date('2027-01-10')).outcome).toBe('Delivered on time');
+ });
+ it('does not treat last update as proof of delivery',()=>{
+  expect(deliveryTiming({...completed,delivered_at:null},[]).outcome).toBe('Delivery time not supplied');
+ });
+ it('uses Amsterdam calendar days across midnight',()=>{
+  expect(deliveryTiming({...completed,delivered_at:'2026-12-07T23:30:00Z'},[]).outcome).toBe('Delivered late');
+ });
+ it('ignores a delivery from the warehouse-to-printing leg',()=>{
+  const upstream={meta:{message_type:'delivered',source:'dhl',sent_at:'2026-12-08T10:00:00Z'},data:{order_number:order.order_number,leg:'warehouse_to_printing',delivered_at:'2026-12-08T10:00:00Z'}};
+  expect(deliveryTiming({...completed,delivered_at:null},[upstream]).outcome).toBe('Delivery time not supplied');
+ });
+});

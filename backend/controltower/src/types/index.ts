@@ -1,4 +1,6 @@
 export interface OrderSummary {
+  eta: string | null;
+  delivered_at: string | null;
   order_number: string;
   customer_type: string;
   status: string;
