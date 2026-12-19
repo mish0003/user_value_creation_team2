@@ -105,6 +105,7 @@ Scenario A (Christmas rush) and scenario B (problems in the chain) from the clie
 | P11 | No update in time | Control tower: look at demo order ORD-2026-000123 | An alert *No status update from Warehouse for … hours*, urgency High, with the responsible partner and a next action | | |
 | P12 | Projected delay vs. delivered late | Control tower: look at an order that will be late, and at one that was delivered late | Two different labels: *Projected delay* and *Delivered late* | | |
 | P13 | A partner is down for a moment (outbox) | Get a job to *Started* first. Then `docker compose stop controltower`. Printing: press **Printed / ready to ship**. Then `docker compose start controltower` and wait 30 seconds | Printing works while the control tower is down and says it will tell the control tower automatically. After the restart the order becomes *Printed Ready* and the *printed* event is there **once** (outbox retry) | | |
+| P15 | Stuck in customs, reported by DHL | DHL: on the *HK > Warehouse* shipment SHP-000301 choose **Report problem > Stuck in customs**. Check the control tower, then press **In transit** on the same shipment | DHL: step 3 of the progress bar is red and says *Stuck in customs*. Control tower, *Current problems*: an alert *Shipment stuck in customs*, which closes after *In transit* | | |
 | P14 | DHL is down for a moment. **Do this test last** | Get the last job of an order to *Started* first. Then `docker compose stop dhl`. Printing: press **Printed / ready to ship**. Then `docker compose start dhl` and wait 30 seconds | While DHL is down: the job is *Printed*, the page shows a warning and *Waiting for DHL booking*, and the control tower still says *Sent to print*. After the restart: **one** *Printing > Customer* shipment for the order, and the control tower shows *Printed Ready* with **one** *printed* event | | |
 
 ---
@@ -114,7 +115,7 @@ Scenario A (Christmas rush) and scenario B (problems in the chain) from the clie
 | | |
 |---|---|
 | **Smoke test** | … of 8 Pass |
-| **System test** | … of 24 Pass |
+| **System test** | … of 25 Pass |
 | **Issues found** | (GitHub issue numbers) |
 | **Release v0.3.0 approved** | Yes or No, with name and date |
 
@@ -135,7 +136,7 @@ A first run on `dev` (commit `c245d60`) to find problems before the code freeze 
 
 **Changed on `dev` after this dry run**, so these steps were updated on 18 December: the control tower dashboard (#299, #311), the DHL page (#323) and the warehouse *Order* button (#319, P2). P14 is new. P1 to P4, P8 and P14 were run again on 18 December on `dev` (commit `eecfce9`) together with #321, with the same API calls the buttons make: 6 of 6 Pass.
 
-**Updated on 19 December** for the new web shop (#336): the steps of F1, P3 and P4. P3, P4 and the order buttons of F1 were tried by clicking on `dev` (commit `5f17b75`): all Pass.
+**Updated on 19 December** for the new web shop (#336): the steps of F1, P3 and P4. P3, P4 and the order buttons of F1 were tried by clicking on `dev` (commit `5f17b75`): all Pass. P15 is new (#337) and was tried by clicking on `dev` (commit `3bc5522`): Pass.
 
 Findings for the team (no blockers):
 
