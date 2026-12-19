@@ -6,6 +6,7 @@ import {
 	getStepBarClass,
 	getStepLabel,
 	getStepLabelClass,
+	hasExtraShortageLabel,
 } from './shipments.js';
 
 describe('DHL shipment helpers', () => {
@@ -31,6 +32,24 @@ describe('DHL shipment helpers', () => {
 
 		expect(getStepBarClass('unknown', 2)).toBe('bg-[#d50029]');
 		expect(getStepLabel('unknown', 'In transit', 2)).toBe('Package lost');
+	});
+
+	it('shows capacity shortage on step 3 and stacks under an existing problem status', () => {
+		expect(getStepBarClass('in_transit', 2, true)).toBe('bg-[#d50029]');
+		expect(getStepLabel('in_transit', 'In transit', 2, true)).toBe('Capacity shortage');
+		expect(getStepLabelClass('in_transit', 2, true)).toContain('text-[#d50029]');
+		expect(hasExtraShortageLabel('in_transit', 2, true)).toBe(false);
+
+		expect(getStepBarClass('booked', 2, true)).toBe('bg-[#d50029]');
+		expect(getStepLabel('booked', 'In transit', 2, true)).toBe('Capacity shortage');
+
+		expect(getStepBarClass('failed_delivery', 2, true)).toBe('bg-[#d50029]');
+		expect(getStepLabel('failed_delivery', 'In transit', 2, true)).toBe('Delivery failed');
+		expect(hasExtraShortageLabel('failed_delivery', 2, true)).toBe(true);
+
+		expect(getStepBarClass('delivered', 2, true)).toBe('bg-[#16A34A]');
+		expect(getStepLabel('delivered', 'In transit', 2, true)).toBe('In transit');
+		expect(hasExtraShortageLabel('delivered', 2, true)).toBe(false);
 	});
 
 	it('uses yellow for completed steps and gray for remaining steps', () => {
