@@ -64,6 +64,32 @@ describe('the customs alert per held shipment (US-CT-05, review of #253)', () =>
     const alerts = buildCustomsAlerts([hold('ASN-000044', 'SKU02LW', '2026-12-07T10:00:00Z'), hold('ASN-000046', 'SKU03MP', '2026-12-07T11:00:00Z', 'Schiphol', '2026-12-10')], now);
     expect(alerts.map((alert) => alert.reference)).toEqual(['PO-2026-000046', 'PO-2026-000044']);
   });
+
+  it('shows a DHL stuck_in_customs alert and closes it once DHL marks it in_transit', () => {
+    const stuck = event('stuck_in_customs', '2026-12-08T08:00:00Z', {
+      order_number: 'PO-2026-000045',
+      shipment_id: 'SHP-000301',
+      leg: 'hk_to_warehouse',
+      reason: 'stuck_in_customs',
+    }, 'dhl');
+    const resumed = event('in_transit', '2026-12-08T09:00:00Z', {
+      order_number: 'PO-2026-000045',
+      shipment_id: 'SHP-000301',
+      leg: 'hk_to_warehouse',
+      eta: '2026-12-15T16:00:00Z',
+    }, 'dhl');
+
+    expect(buildCustomsAlerts([stuck], now)).toEqual([{
+      reference: 'PO-2026-000045',
+      customer_type: null,
+      exception_type: 'customs_hold',
+      issue: 'Shipment stuck in customs: SHP-000301 (PO-2026-000045)',
+      urgency: 'Medium',
+      responsible_party: 'DHL',
+      next_action: 'Contact DHL about the customs hold on SHP-000301',
+    }]);
+    expect(buildCustomsAlerts([stuck, resumed], now)).toEqual([]);
+  });
 });
 
 describe('customs events in the activity log', () => {

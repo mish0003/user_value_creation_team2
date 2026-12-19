@@ -15,6 +15,7 @@ describe('DHL shipment helpers', () => {
 		expect(getProgressStep('in_transit')).toBe(3);
 		expect(getProgressStep('failed_delivery')).toBe(3);
 		expect(getProgressStep('unknown')).toBe(3);
+		expect(getProgressStep('stuck_in_customs')).toBe(3);
 		expect(getProgressStep('delivered')).toBe(4);
 	});
 
@@ -31,6 +32,10 @@ describe('DHL shipment helpers', () => {
 
 		expect(getStepBarClass('unknown', 2)).toBe('bg-[#d50029]');
 		expect(getStepLabel('unknown', 'In transit', 2)).toBe('Package lost');
+
+		expect(getStepBarClass('stuck_in_customs', 2)).toBe('bg-[#d50029]');
+		expect(getStepLabel('stuck_in_customs', 'In transit', 2)).toBe('Stuck in customs');
+		expect(getStepLabelClass('stuck_in_customs', 2)).toContain('text-[#d50029]');
 	});
 
 	it('uses yellow for completed steps and gray for remaining steps', () => {

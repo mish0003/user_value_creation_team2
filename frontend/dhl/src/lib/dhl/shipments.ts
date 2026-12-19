@@ -15,18 +15,27 @@ export const STATUS_OPTIONS = [
 	{ value: 'delivered', label: 'Delivered' },
 	{ value: 'failed_delivery', label: 'Failed delivery' },
 	{ value: 'unknown', label: 'Unknown' },
+	{ value: 'stuck_in_customs', label: 'Stuck in customs' },
 ];
 
 export function getProgressStep(status: string): number {
 	if (status === 'booked') return 1;
 	if (status === 'picked_up') return 2;
-	if (status === 'in_transit' || status === 'failed_delivery' || status === 'unknown') return 3;
+	if (
+		status === 'in_transit' ||
+		status === 'failed_delivery' ||
+		status === 'unknown' ||
+		status === 'stuck_in_customs'
+	) {
+		return 3;
+	}
 	if (status === 'delivered') return 4;
 	return 1;
 }
 
 export function getStepBarClass(status: string, stepIndex: number): string {
-	const isProblem = status === 'failed_delivery' || status === 'unknown';
+	const isProblem =
+		status === 'failed_delivery' || status === 'unknown' || status === 'stuck_in_customs';
 	if (isProblem && stepIndex === 2) return 'bg-[#d50029]';
 	if (status === 'delivered') return 'bg-[#16A34A]';
 	if (stepIndex + 1 <= getProgressStep(status)) return 'bg-[#FFCC00]';
@@ -36,11 +45,13 @@ export function getStepBarClass(status: string, stepIndex: number): string {
 export function getStepLabel(status: string, label: string, stepIndex: number): string {
 	if (status === 'failed_delivery' && stepIndex === 2) return 'Delivery failed';
 	if (status === 'unknown' && stepIndex === 2) return 'Package lost';
+	if (status === 'stuck_in_customs' && stepIndex === 2) return 'Stuck in customs';
 	return label;
 }
 
 export function getStepLabelClass(status: string, stepIndex: number): string {
-	const isProblem = status === 'failed_delivery' || status === 'unknown';
+	const isProblem =
+		status === 'failed_delivery' || status === 'unknown' || status === 'stuck_in_customs';
 	if (isProblem && stepIndex === 2) return 'font-bold text-[#d50029]';
 	if (stepIndex + 1 <= getProgressStep(status)) return 'font-bold text-gray-900';
 	return 'text-gray-400';
