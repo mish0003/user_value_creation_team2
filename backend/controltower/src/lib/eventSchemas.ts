@@ -75,6 +75,7 @@ export const EVENT_DATA_SCHEMAS = {
   }).passthrough(),
   // Same payloads sent by DHL PR #238.
   shipment_unknown: z.object({order_number:orderNumber,shipment_id:shipmentId,reason:z.literal('package_lost')}).passthrough(),
+  stuck_in_customs: z.object({order_number:shipmentReference,shipment_id:shipmentId,leg:shipmentLeg.optional(),reason:z.string().min(1).optional()}).passthrough(),
   capacity_shortage: z.object({capacity_date:date,affected_order_numbers:z.array(orderNumber).min(1),affected_shipment_ids:z.array(shipmentId).optional(),reason:z.string().optional()}).passthrough(),
   capacity_shortage_ended: z.object({capacity_date:date,affected_order_numbers:z.array(orderNumber).min(1),affected_shipment_ids:z.array(shipmentId).optional()}).passthrough(),
   // US-CT-03: the warehouse reports a SKU whose available stock dropped below its reorder point (WH-05).
@@ -150,6 +151,7 @@ export const EVENT_SOURCES: Record<EventType, string> = {
   delivery_failed: 'dhl',
   po_dispatched: 'hongkong',
   shipment_unknown: 'dhl',
+  stuck_in_customs: 'dhl',
   capacity_shortage: 'dhl',
   capacity_shortage_ended: 'dhl',
   low_stock: 'warehouse',

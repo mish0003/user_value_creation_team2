@@ -21,6 +21,7 @@ export const examples: Record<string, { source: string; data: Record<string, unk
     delivery_address: address, required_delivery_date: '2026-12-04', promised_delivery_date: '2026-12-04',
   } },
   shipment_unknown: {source:'dhl',data:{order_number:'ORD-2026-000123',shipment_id:'SHP-000312',reason:'package_lost'}},
+  stuck_in_customs: {source:'dhl',data:{order_number:'PO-2026-000045',shipment_id:'SHP-000301',leg:'hk_to_warehouse',reason:'stuck_in_customs'}},
   capacity_shortage: {source:'dhl',data:{capacity_date:'2026-12-05',affected_order_numbers:['ORD-2026-000123'],affected_shipment_ids:['SHP-000312']}},
   capacity_shortage_ended: {source:'dhl',data:{capacity_date:'2026-12-05',affected_order_numbers:['ORD-2026-000123'],affected_shipment_ids:['SHP-000312']}},
   rejected_demand: { source: 'webshop', data: { customer_type: 'B2B', lines: [{ sku: 'SKU02LW', requested: 5, available: 3 }] } },

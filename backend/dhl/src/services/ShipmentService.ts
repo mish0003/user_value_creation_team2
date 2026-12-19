@@ -93,6 +93,10 @@ export class ShipmentService {
         throw new ConflictError('Delivered shipments cannot change status');
       }
 
+      if (input.status === 'stuck_in_customs' && existing.leg !== 'hk_to_warehouse') {
+        throw new ConflictError('Stuck in customs is only allowed for Hong Kong to Warehouse shipments');
+      }
+
       const now = new Date();
       const eventTime = input.timestamp ?? now;
       const logEventType = input.status === 'failed_delivery' ? 'delivery_failed' : input.status;
@@ -111,9 +115,17 @@ export class ShipmentService {
             create: {
               messageId: randomUUID(),
               eventType: logEventType,
-              reason: input.status === 'unknown' ? 'package_lost' : (input.reason ?? null),
+              reason:
+                input.status === 'unknown'
+                  ? 'package_lost'
+                  : input.status === 'stuck_in_customs'
+                    ? 'stuck_in_customs'
+                    : (input.reason ?? null),
               nextAttemptDate: input.nextAttemptDate ?? null,
-              resolved: input.status !== 'failed_delivery' && input.status !== 'unknown',
+              resolved:
+                input.status !== 'failed_delivery' &&
+                input.status !== 'unknown' &&
+                input.status !== 'stuck_in_customs',
               createdAt: eventTime,
             },
           },
@@ -138,6 +150,9 @@ export class ShipmentService {
       } else if (input.status === 'unknown') {
         ctEventType = 'shipment_unknown';
         ctEventData.reason = 'package_lost';
+      } else if (input.status === 'stuck_in_customs') {
+        ctEventType = 'stuck_in_customs';
+        ctEventData.reason = 'stuck_in_customs';
       }
 
       const outboxMessages: OutboxRow[] = [];
