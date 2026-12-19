@@ -17,31 +17,49 @@ export const STATUS_OPTIONS = [
 	{ value: 'unknown', label: 'Unknown' },
 ];
 
+export function isProblemStatus(status: string): boolean {
+	return status === 'failed_delivery' || status === 'unknown';
+}
+
 export function getProgressStep(status: string): number {
 	if (status === 'booked') return 1;
 	if (status === 'picked_up') return 2;
-	if (status === 'in_transit' || status === 'failed_delivery' || status === 'unknown') return 3;
+	if (status === 'in_transit' || isProblemStatus(status)) return 3;
 	if (status === 'delivered') return 4;
 	return 1;
 }
 
-export function getStepBarClass(status: string, stepIndex: number): string {
-	const isProblem = status === 'failed_delivery' || status === 'unknown';
-	if (isProblem && stepIndex === 2) return 'bg-[#d50029]';
+export function getStepBarClass(status: string, stepIndex: number, hasShortage = false): string {
+	const activeShortage = hasShortage && status !== 'delivered';
+	if ((isProblemStatus(status) || activeShortage) && stepIndex === 2) return 'bg-[#d50029]';
 	if (status === 'delivered') return 'bg-[#16A34A]';
 	if (stepIndex + 1 <= getProgressStep(status)) return 'bg-[#FFCC00]';
 	return 'bg-gray-200';
 }
 
-export function getStepLabel(status: string, label: string, stepIndex: number): string {
+export function getStepLabel(
+	status: string,
+	label: string,
+	stepIndex: number,
+	hasShortage = false,
+): string {
 	if (status === 'failed_delivery' && stepIndex === 2) return 'Delivery failed';
 	if (status === 'unknown' && stepIndex === 2) return 'Package lost';
+	if (hasShortage && status !== 'delivered' && stepIndex === 2) return 'Capacity shortage';
 	return label;
 }
 
-export function getStepLabelClass(status: string, stepIndex: number): string {
-	const isProblem = status === 'failed_delivery' || status === 'unknown';
-	if (isProblem && stepIndex === 2) return 'font-bold text-[#d50029]';
+export function hasExtraShortageLabel(
+	status: string,
+	stepIndex: number,
+	hasShortage = false,
+): boolean {
+	return stepIndex === 2 && hasShortage && isProblemStatus(status);
+}
+
+export function getStepLabelClass(status: string, stepIndex: number, hasShortage = false): string {
+	const activeShortage = hasShortage && status !== 'delivered';
+	if ((isProblemStatus(status) || activeShortage) && stepIndex === 2) return 'font-bold text-[#d50029]';
 	if (stepIndex + 1 <= getProgressStep(status)) return 'font-bold text-gray-900';
 	return 'text-gray-400';
 }
