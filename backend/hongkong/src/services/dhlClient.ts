@@ -1,4 +1,3 @@
-import { createMeta } from '../lib/messages.js';
 import {
   BLANKS_SIZE,
   DHL_LEG,
@@ -17,39 +16,33 @@ export interface DhlBookingRequest {
   lines: { sku: string; quantity: number }[];
 }
 
-// Books the transport Hong Kong → warehouse with DHL (POST /api/bookings, create_booking like Printing sends).
+// The data of the create_booking message for the transport Hong Kong → warehouse (as Printing sends it).
 // The purchase order number is the booking's order_number, so the shipment shows up in DHL under PO-2026-000045.
-// Returns DHL's shipment_id, or null when DHL_URL is not set (no booking).
-// Throws an Error with a readable message when DHL cannot be reached or refuses.
-export async function bookDhlTransport(request: DhlBookingRequest): Promise<string | null> {
-  const url = getDhlBookingsUrl();
-  if (!url) return null;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      meta: createMeta('create_booking'),
-      data: {
-        order_number: request.poNumber,
-        leg: DHL_LEG,
-        product_type: describeContents(request.lines),
-        size: BLANKS_SIZE,
-        weight_kg: estimateWeightKg(request.lines),
-        pickup_address: HONG_KONG_SUPPLIER_ADDRESS,
-        delivery_address: WAREHOUSE_ADDRESS,
-      },
-    }),
-    signal: AbortSignal.timeout(DHL_TIMEOUT_MS),
-  });
+// The outbox saves it together with the dispatch and sends it to POST /api/bookings (S3-17).
+export function bookingData(request: DhlBookingRequest) {
+  return {
+    order_number: request.poNumber,
+    leg: DHL_LEG,
+    product_type: describeContents(request.lines),
+    size: BLANKS_SIZE,
+    weight_kg: estimateWeightKg(request.lines),
+    pickup_address: HONG_KONG_SUPPLIER_ADDRESS,
+    delivery_address: WAREHOUSE_ADDRESS,
+  };
+}
 
-  const body = (await response.json().catch(() => null)) as { data?: { shipment_id?: unknown }; error?: { message?: string; details?: { message?: string }[] } } | null;
+// Whether DHL already has a Hong Kong → warehouse booking for this purchase order (GET /api/shipments).
+// DHL does not recognise a repeated create_booking message and would book the transport twice, so the outbox
+// asks this before it sends a booking (S3-17: never processed twice). Throws when DHL cannot be reached.
+export async function hasDhlBooking(poNumber: string): Promise<boolean> {
+  const bookingsUrl = getDhlBookingsUrl();
+  if (!bookingsUrl) throw new Error('DHL_URL is not set');
+  const url = `${bookingsUrl.replace(/\/bookings$/, '/shipments')}?order_number=${encodeURIComponent(poNumber)}&leg=${DHL_LEG}`;
+
+  const response = await fetch(url, { signal: AbortSignal.timeout(DHL_TIMEOUT_MS) });
   if (!response.ok) {
-    // e.g. 400 when this DHL version does not know PO numbers or the leg yet
-    throw new Error(`${response.status} ${body?.error?.details?.[0]?.message ?? body?.error?.message ?? response.statusText}`);
+    throw new Error(`HTTP ${response.status} when asking DHL for the bookings of ${poNumber}`);
   }
-  const shipmentId = body?.data?.shipment_id;
-  if (typeof shipmentId !== 'string') {
-    throw new Error('DHL did not return a shipment_id');
-  }
-  return shipmentId;
+  const body = (await response.json().catch(() => null)) as { data?: { shipments?: unknown[] } } | null;
+  return (body?.data?.shipments?.length ?? 0) > 0;
 }

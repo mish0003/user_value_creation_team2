@@ -60,10 +60,10 @@ describe('POST /api/purchase-orders/{po_number}/customs-hold (US-HK-09)', () => 
     expect(body.data.warning).toBeNull();
   });
 
-  it('warns when the control tower was not told', async () => {
+  it('warns when the control tower was not told yet, and that it is sent again automatically', async () => {
     placeHold.mockResolvedValue({ purchaseOrder, controlTowerNotified: false, controlTowerError: 'fetch failed' });
     const body = await (await post('PO-2026-000044/customs-hold', hold)).json();
-    expect(body.data.warning).toBe('The customs hold is saved, but the control tower was not told: fetch failed');
+    expect(body.data.warning).toBe('The customs hold is saved, but the control tower was not told yet: fetch failed. It is sent again automatically.');
   });
 
   it('returns 400 that names each wrong field: no location, a date that does not exist', async () => {
