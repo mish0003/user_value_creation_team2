@@ -61,7 +61,7 @@ The smoke test answers one question: *does the new version start and does every 
 | S5 | Every frontend loads | Open ports 5171 to 5176 | Each page loads without an error message | | |
 | S6 | Every frontend gets data from its backend | Look at each start page | Web shop: products with stock. Warehouse: orders and stock. Hong Kong: purchase orders. Printing: print queue. DHL: shipments. Control tower: open orders and alerts | | |
 | S7 | The proxy names work | Open http://controltower.localhost and http://printing.localhost | Same pages as on the port numbers | | |
-| S8 | The unit tests pass in the pipeline | CI runs on pull requests, not on pushes to `dev`. Open the last merged pull request of the release on GitHub | **CI passed** for all services | | |
+| S8 | The unit tests pass in the pipeline | On GitHub, open **Actions**, choose **CI** and open the newest run on `dev`. It must be the release commit | The run is green for all services | | |
 
 ---
 
@@ -75,7 +75,7 @@ Write down the order numbers you create; you need them in the next tests.
 
 | # | Test | Steps | Expected result | Result | Notes |
 |---|---|---|---|---|---|
-| F1 | Customer places an order | Web shop: log in as `fiona@example.com` (password `gifts4u-demo`), add a mug and a T-shirt to the order, upload a photo for the mug and write a text for the T-shirt, place the order | Confirmation with an order number `ORD-…`. Control tower: the order is in the open orders with status *Received Reserved* | | |
+| F1 | Customer places an order | Web shop: log in as `fiona@example.com` (password `gifts4u-demo`), add a mug and a T-shirt to the order, upload a photo for the mug and write a text for the T-shirt. Press **Continue to delivery**, fill in the details, press **Review order**, then **Confirm order** | Confirmation with an order number `ORD-…`. Control tower: the order is in the open orders with status *Received Reserved* | | |
 | F2 | Stock is reserved | Warehouse: open the Orders tab | The order is in *Orders to pick*. Stock tab: the reserved quantity went up | | |
 | F3 | Print jobs arrive | Printing: open the print queue | Right after F1: one print job per order line, with status *Waiting for blanks* | | |
 | F4 | Warehouse sends the blanks to print | Warehouse: press **Sent to print** for the order and confirm | The order moves to *Finished in the warehouse*. DHL: a new shipment on the leg *Warehouse > Printing*. Control tower: status *Sent to print* | | |
@@ -94,8 +94,8 @@ Scenario A (Christmas rush) and scenario B (problems in the chain) from the clie
 |---|---|---|---|---|---|
 | P1 | Low stock | Web shop: order **16 × stuffed animal (white, M)**: 25 in stock, re-order point 10. (The T-shirt is already below its re-order point in the demo data, but the warehouse only reports a SKU after an order, a goods receipt or a stock correction.) | Warehouse: the SKU shows *Below reorder point*. Control tower: a **low stock** alert under *Current problems* and a reorder task under *Tasks* | | |
 | P2 | Reorder at Hong Kong and goods receipt | Warehouse, Stock tab: press **Order** on the stuffed animal from P1, then **Send to Hong Kong**. Hong Kong: press **Dispatch** on the new purchase order. DHL: deliver the *HK > Warehouse* shipment. Warehouse: book the new purchase order in on the **Goods receipt** tab | The new purchase order shows in Hong Kong and under *Goods receipt* in the warehouse. DHL has a *HK > Warehouse* shipment. Control tower: *po dispatched* in the activity log; after the goods receipt the low-stock alert from P1 **closes** | | |
-| P3 | Out of stock (rejected demand) | Web shop: order more of a product than is in stock, for example 500 mugs | The customer sees that the product is no longer available. Control tower: a **rejected demand** task under *Tasks* | | |
-| P4 | B2B priority | After P3, log in as the business customer `orders@zeelandevents.example` (password `gifts4u-demo`) and also order more than is in stock | Control tower, *Tasks*: both rejected-demand tasks have the same urgency, and the **B2B** task is above the B2C task | | |
+| P3 | Out of stock (rejected demand) | The web shop does not let a customer continue with more than the stock, so the stock must drop while the customer is ordering. Web shop, as `fiona@example.com`: add **20 × stuffed animal (brown, S)** (30 in stock), press **Continue to delivery** and fill in the details. Warehouse, Stock tab: press **Correct** on SKU01SB, enter **15** and press **Save correction**. Web shop: press **Review order** | The customer sees *We only have 15 of Stuffed animal S, Brown*. Control tower: a **rejected demand** task under *Tasks* | | |
+| P4 | B2B priority | After P3, log in as the business customer `orders@zeelandevents.example` (password `gifts4u-demo`). The stuffed animals of P3 are still in the order: change the quantity to **15**. Then do the same steps as in P3, but correct the stock to **12** | Control tower, *Tasks*: both rejected-demand tasks have the same urgency, and the **B2B** task is above the B2C task | | |
 | P5 | Customs hold | Hong Kong: dispatch PO-2026-000045, open it, place it **on customs hold**; later **release** it | Control tower, *Current problems*: an open alert *Shipment held in customs*, which closes after the release | | |
 | P6 | Print machine breakdown | Use a job of an order from this test run (the control tower does not know the demo print jobs). Printing: tick the job, set the expected repair time, press **Report machine breakdown** | Printing: red breakdown banner. Control tower: a **print breakdown** exception on the order | | |
 | P7 | Machine repaired | Printing: tick the same job, press **Machine repaired** | The job goes back to its old status. Control tower: the breakdown exception closes | | |
@@ -103,9 +103,9 @@ Scenario A (Christmas rush) and scenario B (problems in the chain) from the clie
 | P9 | Failed delivery | DHL: on a *Printing > Customer* shipment choose **Report problem > Failed delivery: Not home** and pick the next attempt date | Control tower: a **failed delivery** alert; the promised date moves to the next attempt when that is later | | |
 | P10 | Package lost | DHL: on another *Printing > Customer* shipment choose **Report problem > Unknown status (package lost)** | Control tower: a **shipment unknown** exception on the order | | |
 | P11 | No update in time | Control tower: look at demo order ORD-2026-000123 | An alert *No status update from Warehouse for … hours*, urgency High, with the responsible partner and a next action | | |
-| P12 | Projected delay vs. delivered late | Control tower: look at an order that will be late, and at one that was delivered late (needs #305) | Two different labels: *Projected delay* and *Delivered late* | | |
+| P12 | Projected delay vs. delivered late | Control tower: look at an order that will be late, and at one that was delivered late | Two different labels: *Projected delay* and *Delivered late* | | |
 | P13 | A partner is down for a moment (outbox) | Get a job to *Started* first. Then `docker compose stop controltower`. Printing: press **Printed / ready to ship**. Then `docker compose start controltower` and wait 30 seconds | Printing works while the control tower is down and says it will tell the control tower automatically. After the restart the order becomes *Printed Ready* and the *printed* event is there **once** (outbox retry) | | |
-| P14 | DHL is down for a moment (needs #321). **Do this test last** | Get the last job of an order to *Started* first. Then `docker compose stop dhl`. Printing: press **Printed / ready to ship**. Then `docker compose start dhl` and wait 30 seconds | While DHL is down: the job is *Printed*, the page shows a warning and *Waiting for DHL booking*, and the control tower still says *Sent to print*. After the restart: **one** *Printing > Customer* shipment for the order, and the control tower shows *Printed Ready* with **one** *printed* event | | |
+| P14 | DHL is down for a moment. **Do this test last** | Get the last job of an order to *Started* first. Then `docker compose stop dhl`. Printing: press **Printed / ready to ship**. Then `docker compose start dhl` and wait 30 seconds | While DHL is down: the job is *Printed*, the page shows a warning and *Waiting for DHL booking*, and the control tower still says *Sent to print*. After the restart: **one** *Printing > Customer* shipment for the order, and the control tower shows *Printed Ready* with **one** *printed* event | | |
 
 ---
 
@@ -134,6 +134,8 @@ A first run on `dev` (commit `c245d60`) to find problems before the code freeze 
 | P12 | Not tested: *projected delay* and *delivered late* are in #305, not on `dev` yet |
 
 **Changed on `dev` after this dry run**, so these steps were updated on 18 December: the control tower dashboard (#299, #311), the DHL page (#323) and the warehouse *Order* button (#319, P2). P14 is new. P1 to P4, P8 and P14 were run again on 18 December on `dev` (commit `eecfce9`) together with #321, with the same API calls the buttons make: 6 of 6 Pass.
+
+**Updated on 19 December** for the new web shop (#336): the steps of F1, P3 and P4. P3, P4 and the order buttons of F1 were tried by clicking on `dev` (commit `5f17b75`): all Pass.
 
 Findings for the team (no blockers):
 
