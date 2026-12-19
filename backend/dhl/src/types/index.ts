@@ -13,6 +13,7 @@ export const SHIPMENT_STATUSES = [
   'delivered',
   'failed_delivery',
   'unknown',
+  'stuck_in_customs',
 ] as const;
 
 export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];

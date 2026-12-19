@@ -15,10 +15,11 @@ export const STATUS_OPTIONS = [
 	{ value: 'delivered', label: 'Delivered' },
 	{ value: 'failed_delivery', label: 'Failed delivery' },
 	{ value: 'unknown', label: 'Unknown' },
+	{ value: 'stuck_in_customs', label: 'Stuck in customs' },
 ];
 
 export function isProblemStatus(status: string): boolean {
-	return status === 'failed_delivery' || status === 'unknown';
+	return status === 'failed_delivery' || status === 'unknown' || status === 'stuck_in_customs';
 }
 
 export function getProgressStep(status: string): number {
@@ -45,6 +46,7 @@ export function getStepLabel(
 ): string {
 	if (status === 'failed_delivery' && stepIndex === 2) return 'Delivery failed';
 	if (status === 'unknown' && stepIndex === 2) return 'Package lost';
+	if (status === 'stuck_in_customs' && stepIndex === 2) return 'Stuck in customs';
 	if (hasShortage && status !== 'delivered' && stepIndex === 2) return 'Capacity shortage';
 	return label;
 }

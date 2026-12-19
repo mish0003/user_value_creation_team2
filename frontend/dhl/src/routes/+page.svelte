@@ -566,7 +566,7 @@
 											/>
 										{/if}
 
-										{#if shipment.status === 'booked' || shipment.status === 'picked_up' || shipment.status === 'failed_delivery' || shipment.status === 'unknown'}
+										{#if shipment.status === 'booked' || shipment.status === 'picked_up' || shipment.status === 'failed_delivery' || shipment.status === 'unknown' || shipment.status === 'stuck_in_customs'}
 											<SplitStatusButton
 												label="In transit"
 												pickerTitle="Pick a custom ETA date/time for In transit"
@@ -657,6 +657,16 @@
 												>
 													Unknown status (package lost)
 												</button>
+
+												{#if shipment.leg === 'hk_to_warehouse'}
+													<button
+														type="button"
+														onclick={() => setStatus(shipment.shipment_id, 'stuck_in_customs')}
+														class="w-full text-left px-2.5 py-1.5 rounded bg-white text-[#1A1A1A] hover:bg-gray-100 cursor-pointer"
+													>
+														Stuck in customs
+													</button>
+												{/if}
 											</div>
 										{/if}
 									</div>

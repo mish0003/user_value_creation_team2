@@ -26,7 +26,7 @@ const shipmentQuerySchema = z.object({
 
 const updateStatusSchema = z
   .object({
-    status: z.enum(['picked_up', 'in_transit', 'delivered', 'failed_delivery', 'unknown']),
+    status: z.enum(['picked_up', 'in_transit', 'delivered', 'failed_delivery', 'unknown', 'stuck_in_customs']),
     eta: z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }).optional(),
     timestamp: z.string().datetime({ offset: true, message: 'Use an ISO 8601 timestamp' }).optional(),
     reason: z.enum(FAILED_DELIVERY_REASONS).optional(),
