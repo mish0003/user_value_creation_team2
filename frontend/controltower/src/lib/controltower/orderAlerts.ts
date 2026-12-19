@@ -76,16 +76,23 @@ export function buildOrderAlerts(orders: OrderOverview[], events: ControlTowerEv
     };
     let [issue, owner, action] = details[type] ?? [type.replaceAll('_', ' ') || 'Unspecified exception', order.responsible_partner ?? 'Operations coordinator', 'Review this exception with the responsible partner'];
     if(type==='carrier_capacity_shortage'){const dates=capacityDates(order.order_number,events);issue+=dates.length?` on ${dates.join(', ')}`:'';}
+    let urgency = urgencyFor(order, events, now);
+    if (type === 'carrier_capacity_shortage' || type === 'shipment_unknown') {
+      urgency = 'High';
+    }
     if (type === 'failed_delivery') {
       const alert = failed.find((item) => item.order_number === order.order_number)!;
       issue = `Failed delivery: ${alert.reason.replaceAll('_', ' ')}`;
       owner = alert.responsible_partner;
       action = alert.next_action;
+      if (alert.reason === 'incorrect_address') {
+        urgency = 'High';
+      }
     }
     if (type === 'print_breakdown') {
       const repairTime = expectedRepairTime(events, order.order_number);
       if (repairTime) issue = `Printing machine breakdown – expected repair: ${repairTime}`;
     }
-    return { order_number: order.order_number, exception_type: type, issue, urgency: urgencyFor(order, events, now), responsible_party: owner, next_action: action };
+    return { order_number: order.order_number, exception_type: type, issue, urgency, responsible_party: owner, next_action: action };
   }));
 }

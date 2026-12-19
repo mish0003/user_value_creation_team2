@@ -11,6 +11,8 @@
 		getStepBarClass,
 		getStepLabel,
 		getStepLabelClass,
+		hasExtraShortageLabel,
+		isProblemStatus,
 	} from '#lib/dhl/shipments.js';
 
 	type Address = {
@@ -103,12 +105,14 @@
 	}
 
 	let openShipments = $derived(shipments.filter((s) => s.status !== 'delivered'));
+	let shortageShipmentIds = $derived(
+		new Set(shortages.flatMap((s) => s.affected_shipments.map((a) => a.shipment_id))),
+	);
 	let problemCount = $derived(
 		shipments.filter(
 			(s) =>
-				s.status === 'failed_delivery' ||
-				s.status === 'unknown' ||
-				s.status === 'stuck_in_customs',
+				isProblemStatus(s.status) ||
+				(s.status !== 'delivered' && shortageShipmentIds.has(s.shipment_id)),
 		).length,
 	);
 	let deliveredCount = $derived(shipments.filter((s) => s.status === 'delivered').length);
@@ -531,10 +535,18 @@
 
 							<div class="grid grid-cols-4 gap-2 pt-1">
 								{#each PROGRESS_STEPS as label, idx}
+									{@const hasShortage = shortageShipmentIds.has(shipment.shipment_id)}
 									<div class="space-y-1">
-										<div class="h-1.5 rounded-sm {getStepBarClass(shipment.status, idx)}"></div>
-										<div class="text-[11px] {getStepLabelClass(shipment.status, idx)}">
-											{getStepLabel(shipment.status, label, idx)}
+										<div
+											class="h-1.5 rounded-sm {getStepBarClass(shipment.status, idx, hasShortage)}"
+										></div>
+										<div
+											class="text-[11px] leading-tight {getStepLabelClass(shipment.status, idx, hasShortage)}"
+										>
+											<div>{getStepLabel(shipment.status, label, idx, hasShortage)}</div>
+											{#if hasExtraShortageLabel(shipment.status, idx, hasShortage)}
+												<div>Capacity shortage</div>
+											{/if}
 										</div>
 									</div>
 								{/each}
