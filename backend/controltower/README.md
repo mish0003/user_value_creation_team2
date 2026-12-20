@@ -16,9 +16,9 @@ npm run dev
 
 The migration scripts initialize a fresh SQLite file through the same Prisma adapter before applying migrations. The API listens on port `3006`. `DATABASE_URL` chooses this service's SQLite file. The optional seed creates one demo order while preserving an existing order's state. The template's initial migration is retained for developers who already created the placeholder database. The new migration replaces the car table with the order projection.
 
-From `backend/api-gateway/`, copy its `.env.example`, install dependencies and run `npm run dev`. Its default port is `3000`. From `frontend/`, copy its `.env.example`, install dependencies and run `npm run dev`. Open `http://localhost:5173/controltower`.
+Run the gateway separately from `backend/api-gateway/` (port 3000). Run the standalone Control Tower frontend from `frontend/controltower/`: copy `.env.example` if needed, run `npm ci`, then `npm run dev`. Open `http://localhost:5176/`. With Docker Compose and Caddy, use `http://controltower.localhost/`.
 
-The dashboard is part of the team's shared SvelteKit app. It uses the existing `#lib/api.js` helper to call `/controltower/api/orders` through `VITE_GATEWAY_URL`. The gateway forwards that to `/api/orders` on this service. This follows the current dev branch layout and the merged Printing and DHL implementations. The earlier standalone frontend and direct SQLite implementation have been replaced.
+The frontend calls `/controltower/api/...` through `VITE_GATEWAY_URL` (default `http://localhost:3000`). The gateway forwards those requests to this service on port 3006. All six partners have their own frontend; the old shared frontend on port 5173 is no longer used.
 
 ## Interface and integration
 
@@ -34,7 +34,7 @@ Status updates remain partner-driven: the `orders` table is filled only by `POST
 
 ## Receiving events
 
-`POST /api/events` takes the envelope from contracts.md section 2, with `meta.message_type` set to one of the 12 event types in section 6, one of the two warehouse stock events (US-CT-03) or one of the two Hong Kong customs events (US-CT-05) below.
+`POST /api/events` takes the envelope from contracts.md section 2, with `meta.message_type` set to an event type and source accepted by `src/lib/eventSchemas.ts` (order, printing, DHL, warehouse stock and Hong Kong customs events).
 
 | Case | Answer |
 | --- | --- |
@@ -50,7 +50,7 @@ Every event is stored once in the `events` table, with the full envelope as JSON
 - `responsible_partner` is the partner that has to act next: `received_reserved` → warehouse, `sent_to_print` → printing, `printed_ready` → dhl, `in_transit` → dhl, `delivered` → none.
 - `delivery_failed` opens `failed_delivery`; the next `in_transit` or `delivered` closes it. It also moves `promised_delivery_date` to its `next_attempt_date` when that is later, unless the order is already delivered (US-CT-23); the web shop's My orders shows the new date within a minute. A resent `order_created` never moves the date back. `print_breakdown` opens `print_breakdown` on every affected order; `print_repaired` closes it.
 - `last_update_at` is the `meta.sent_at` of the newest event for the order.
-- `rejected_demand`, `po_dispatched`, `low_stock`, `low_stock_resolved` and `goods_received` only go to the feed. `print_started` and `picked_up` only update `last_update_at`.
+- `rejected_demand`, `po_dispatched`, `low_stock`, `low_stock_resolved` and `goods_received` only go to the feed. `print_started` updates `last_update_at`; final-leg `picked_up` also advances the order to `picked_up`. DHL events for upstream legs stay in the feed without advancing customer delivery.
 
 ### Low-stock alert (US-CT-03)
 
@@ -155,3 +155,7 @@ npm run build
 ```
 
 With the API running, `npm run test:api` checks the health probe and the order list, and sends a test order through `POST /api/events` (new event, repeated `message_id`, status change, unknown type, feed filter). Run `npm test`, `npm run check` and `npm run build` in `frontend/` for the shared application. Control Tower tests use the same Vitest route/service mocking pattern as Printing and DHL. Live migration and seeded-order checks verify the Prisma/SQLite integration.
+
+## Customer contact (Sprint 3 S3-30)
+
+The detail response includes nullable `data.contact`: `{name,email,phone}` from the newest webshop `order_created` event for that exact order. This is the account customer who placed the order, using the `contact` object added by S3-07. It is not the delivery recipient. Legacy orders without this object show an explicit unavailable message. The detail page shows the customer name and accessible email/phone actions. No contact fields are fabricated or backfilled from delivery addresses.
