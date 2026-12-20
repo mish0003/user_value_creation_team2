@@ -100,8 +100,11 @@ export function checkRegisterForm(form: RegisterForm): Record<string, string> {
 	return fields;
 }
 
+// An error answer of the web shop API; details names the wrong fields
+type ErrorBody = { error?: { message?: string; details?: { field?: string; message: string }[] } } | null;
+
 // Turns an API error into a message and per-field messages for the form
-function toFailure(status: number, body: any): AuthOutcome {
+function toFailure(status: number, body: ErrorBody): AuthOutcome {
 	const error = body?.error;
 	const fields: Record<string, string> = {};
 	for (const detail of error?.details ?? []) {

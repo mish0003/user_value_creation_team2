@@ -156,11 +156,14 @@ export function formatDate(dateText: string): string {
 	return `${day}-${month}-${year}`;
 }
 
-type Answer = { ok: true; body: any } | { ok: false; status: number; error: any } | { ok: false; status: 0; error: null };
+// The error in an answer of the web shop API. What details holds depends on the code.
+type ApiError = { code?: string; details?: unknown[] } | null;
+
+type Answer<T> = { ok: true; body: { data: T } } | { ok: false; status: number; error: ApiError };
 
 // Sends the order to the web shop. We use fetch here instead of api(), because we need the error details.
 // Only a logged-in customer can order (US-WS-02), so the token goes with the request.
-async function send(path: string, form: OrderForm, token: string | null, request: typeof fetch): Promise<Answer> {
+async function send<T>(path: string, form: OrderForm, token: string | null, request: typeof fetch): Promise<Answer<T>> {
 	try {
 		const response = await request(`${GATEWAY_URL}/webshop/api/orders${path}`, {
 			method: 'POST',
@@ -175,33 +178,33 @@ async function send(path: string, form: OrderForm, token: string | null, request
 }
 
 // The errors that "Review order" and "Confirm order" handle the same way
-function commonError(status: number, error: any): { kind: 'error'; message: string; loginRequired?: LoginReason } {
+function commonError(status: number, error: ApiError): { kind: 'error'; message: string; loginRequired?: LoginReason } {
 	if (status === 401) {
 		// TOKEN_EXPIRED: the 7 days are over. Otherwise the token is missing, invalid or logged out.
 		return { kind: 'error', message: SOMETHING_WRONG, loginRequired: error?.code === 'TOKEN_EXPIRED' ? 'expired' : 'login' };
 	}
 	if (error?.code === 'VALIDATION_ERROR') {
-		return { kind: 'error', message: fieldsToFix((error.details ?? []).map((d: { field: string }) => d.field)) };
+		return { kind: 'error', message: fieldsToFix(((error.details ?? []) as { field: string }[]).map((d) => d.field)) };
 	}
 	return { kind: 'error', message: SOMETHING_WRONG };
 }
 
 // "Review order" (US-WS-07, US-WS-08): the web shop checks the order and the stock, and reserves nothing.
 export async function reviewOrder(form: OrderForm, token: string | null, request: typeof fetch = fetch): Promise<ReviewOutcome> {
-	const answer = await send('/review', form, token, request);
+	const answer = await send<OrderReview>('/review', form, token, request);
 	if (answer.ok) return { kind: 'review', review: answer.body.data };
 	if (answer.error?.code === 'INSUFFICIENT_STOCK') {
-		return { kind: 'shortage', shortfalls: answer.error.details ?? [] };
+		return { kind: 'shortage', shortfalls: (answer.error.details ?? []) as Shortfall[] };
 	}
 	return commonError(answer.status, answer.error);
 }
 
 // "Confirm order" (US-WS-04, US-WS-09): the warehouse reserves the stock and the web shop stores the order.
 export async function placeOrder(form: OrderForm, token: string | null, request: typeof fetch = fetch): Promise<PlaceOrderOutcome> {
-	const answer = await send('', form, token, request);
+	const answer = await send<{ order: PlacedOrder }>('', form, token, request);
 	if (!answer.ok) {
 		if (answer.error?.code === 'INSUFFICIENT_STOCK') {
-			return { kind: 'no_longer_available', shortfalls: answer.error.details ?? [] };
+			return { kind: 'no_longer_available', shortfalls: (answer.error.details ?? []) as Shortfall[] };
 		}
 		// The warehouse did not answer the web shop: nothing was reserved or stored, so ordering again is safe.
 		// Without a clear answer the order may have been placed.
@@ -256,7 +259,7 @@ async function getMine(path: string, token: string | null, request: typeof fetch
 	}
 }
 
-function failure(status: number, error: any, message: string): { ok: false; message: string; loginRequired?: LoginReason; notFound?: boolean } {
+function failure(status: number, error: ApiError, message: string): { ok: false; message: string; loginRequired?: LoginReason; notFound?: boolean } {
 	if (status === 401) return { ok: false, message, loginRequired: error?.code === 'TOKEN_EXPIRED' ? 'expired' : 'login' };
 	if (status === 404) return { ok: false, message: ORDER_NOT_FOUND, notFound: true };
 	return { ok: false, message };

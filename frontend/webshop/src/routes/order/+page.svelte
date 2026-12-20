@@ -114,8 +114,8 @@
 
 	// US-WS-05: a photo per order line. It is uploaded straight away, and can be replaced or removed until
 	// the order is confirmed. photoBusy and photoErrors are per line id.
-	let photoBusy = $state<Record<string, boolean>>({});
-	let photoErrors = $state<Record<string, string>>({});
+	const photoBusy = $state<Record<string, boolean>>({});
+	const photoErrors = $state<Record<string, string>>({});
 
 	async function choosePhoto(lineId: string, event: Event & { currentTarget: HTMLInputElement }) {
 		const input = event.currentTarget;
