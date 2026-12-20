@@ -453,7 +453,7 @@
 							onchange={() => saveFilter(LEG_FILTER_KEY, selectedLeg)}
 							class="border border-gray-300 rounded px-3 py-1.5 font-normal bg-white text-[#1A1A1A]"
 						>
-							{#each LEG_OPTIONS as option}
+							{#each LEG_OPTIONS as option (option.value)}
 								<option value={option.value}>{option.label}</option>
 							{/each}
 						</select>
@@ -467,7 +467,7 @@
 							onchange={() => saveFilter(STATUS_FILTER_KEY, selectedStatus)}
 							class="border border-gray-300 rounded px-3 py-1.5 font-normal bg-white text-[#1A1A1A]"
 						>
-							{#each STATUS_OPTIONS as option}
+							{#each STATUS_OPTIONS as option (option.value)}
 								<option value={option.value}>{option.label}</option>
 							{/each}
 						</select>
@@ -534,7 +534,7 @@
 							</div>
 
 							<div class="grid grid-cols-4 gap-2 pt-1">
-								{#each PROGRESS_STEPS as label, idx}
+								{#each PROGRESS_STEPS as label, idx (idx)}
 									{@const hasShortage = shortageShipmentIds.has(shipment.shipment_id)}
 									<div class="space-y-1">
 										<div
@@ -707,7 +707,7 @@
 												<div class="text-gray-600">No events logged yet.</div>
 											{:else}
 												<ul class="space-y-1.5">
-													{#each selectedShipment.logs as log}
+													{#each selectedShipment.logs as log, idx (idx)}
 														<li class="flex items-start justify-between gap-2 pb-1.5 border-b border-gray-100 last:border-b-0 last:pb-0">
 															<div>
 																<span class="text-gray-600">{formatLabel(log.event_type)}</span>
@@ -767,7 +767,7 @@
 					class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-gray-50 cursor-pointer"
 				>
 					<span class="text-sm font-bold text-[#1A1A1A]">
-						Capacity shortages{#if shortages.length > 0}{' '}({shortages.length} active){/if}
+						Capacity shortages {shortages.length > 0 ? `(${shortages.length} active)` : ''}
 					</span>
 					<span class="text-gray-500 text-xs">{shortagePanelOpen ? '▴' : '▾'}</span>
 				</button>
@@ -841,7 +841,7 @@
 									Active shortages
 								</div>
 								<ul class="space-y-4">
-									{#each shortages as shortage}
+									{#each shortages as shortage, idx (idx)}
 										<li class="space-y-3 pb-4 border-b border-gray-100 last:border-b-0 last:pb-0">
 											<div class="space-y-0.5">
 												<div class="text-sm font-bold text-[#1A1A1A]">{shortage.capacity_date}</div>
@@ -853,7 +853,7 @@
 											<div class="space-y-1">
 												<div class="font-semibold text-[#1A1A1A]">Affected shipments:</div>
 												<ul class="space-y-1">
-													{#each shortage.affected_shipments as affected}
+													{#each shortage.affected_shipments as affected, idx (idx)}
 														<li class="py-0.5 text-gray-600">
 															{affected.shipment_id} / {affected.order_number}
 														</li>
