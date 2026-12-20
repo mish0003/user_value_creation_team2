@@ -77,7 +77,7 @@
 </script>
 
 <svelte:head>
-	<title>{poNumber} – Hong Kong supplier</title>
+	<title>{poNumber} | Hong Kong supplier</title>
 </svelte:head>
 
 <div class="page">
@@ -150,7 +150,7 @@
 						<dt>ETA warehouse</dt>
 						<dd>{shipment.eta}</dd>
 						<dt>Control tower told of dispatch</dt>
-						<dd>{shipment.dispatch_notice_sent ? 'Yes' : 'No – use Resend on the purchase order list'}</dd>
+						<dd>{shipment.dispatch_notice_sent ? 'Yes' : 'Not yet. It is sent again automatically.'}</dd>
 						{#if shipment.status === 'in_customs'}
 							<dt>Customs location</dt>
 							<dd>{shipment.customs_location ?? '-'}</dd>
@@ -240,31 +240,23 @@
 	}
 
 	.status {
-		padding: 0.1rem 0.5rem;
-		border-radius: 4px;
-		background: #eee;
 		font-size: 1rem;
-		font-weight: normal;
 	}
 
 	/* Same colours as the list: amber still to dispatch, green dispatched. Red: held in customs. */
 	.status.received {
-		background: #fff4e5;
 		color: #8a4b00;
 	}
 
 	.status.dispatched {
-		background: #e6f4ea;
 		color: #1e6b34;
 	}
 
 	.status.in_transit {
-		background: #e8f0fe;
 		color: #1a4d8f;
 	}
 
 	.status.in_customs {
-		background: #fdecea;
 		color: #b00020;
 	}
 

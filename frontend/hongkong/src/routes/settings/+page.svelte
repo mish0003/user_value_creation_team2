@@ -42,7 +42,7 @@
 </script>
 
 <svelte:head>
-	<title>Lead time – Hong Kong supplier</title>
+	<title>Lead time | Hong Kong supplier</title>
 </svelte:head>
 
 <div class="page">
