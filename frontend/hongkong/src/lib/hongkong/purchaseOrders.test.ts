@@ -39,7 +39,7 @@ describe('totalQuantity', () => {
 
 describe('statusLabel (US-HK-03)', () => {
 	it('tells the supplier that a received purchase order still has to be dispatched', () => {
-		expect(statusLabel('received')).toBe('Received – to dispatch');
+		expect(statusLabel('received')).toBe('To dispatch');
 	});
 
 	it('shows a dispatched purchase order as Dispatched', () => {

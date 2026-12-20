@@ -56,7 +56,7 @@ export const REFRESH_INTERVAL_MS = 5000;
 // The status as the supplier reads it (US-HK-03). The page colours it per status:
 // received = still to dispatch, dispatched = done (Sprint 2 demo Q&A: colours show the happy flow at a glance).
 const STATUS_LABELS: Record<string, string> = {
-	received: 'Received – to dispatch',
+	received: 'To dispatch',
 	dispatched: 'Dispatched'
 };
 
