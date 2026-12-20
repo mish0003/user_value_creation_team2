@@ -24,7 +24,7 @@ The frontend calls `/controltower/api/...` through `VITE_GATEWAY_URL` (default `
 
 - `GET /health` retains the template probe with service and environment.
 - `GET /api/health` returns `{ "status": "ok", "service": "controltower" }` for the shared skeleton convention.
-- `GET /api/orders` returns the seven overview fields from contracts.md v1.1 section 5.5 in `data.orders[]`. Metadata uses `message_id`, `message_type`, `source`, `sent_at` and `version: 1`.
+- `GET /api/orders` returns the seven overview fields from contracts.md v1.1 section 5.5 in `data.orders[]`. The response also includes nullable `eta` and `delivered_at` delivery evidence. Metadata uses `message_id`, `message_type`, `source`, `sent_at` and `version: 1`.
 - `POST /api/events` receives events from every partner (T21). See *Receiving events* below.
 - `GET /api/events?source=dhl&order_number=ORD-2026-000123` returns the message feed, newest first. Both filters are optional. Each entry is `{ event_id, received_at, meta, data }`, where `meta` and `data` are the envelope exactly as the partner sent it.
 
@@ -58,7 +58,7 @@ The warehouse sends two stock events. They are about a SKU, not an order, so the
 
 - `low_stock` opens the alert, with a reorder task: order the SKU from the Hong Kong supplier (with the quantity, when `reorder_quantity` is sent). Urgency is High when nothing is available, otherwise Medium.
 - `goods_received` with a line for that SKU, sent after the `low_stock`, closes it. A new `low_stock` opens it again.
-- `low_stock_resolved` for that SKU, sent after the `low_stock`, closes it too: the stock is back at or above the reorder point without a goods receipt (a stock correction, a release, a sellable return or a lower reorder point in the warehouse).
+- `low_stock_resolved` for that SKU, sent after the `low_stock`, closes it too: the stock is back at or above the reorder point without a goods receipt (a stock correction, a release or a lower reorder point in the warehouse).
 - While the SKU stays below, the warehouse sends `low_stock` again when a warehouse action changes the numbers (e.g. a stock correction); the alert shows the newest one.
 - If Hong Kong already dispatched that SKU (`po_dispatched`) and that purchase order has not been received yet, the next action is to register its goods receipt on arrival.
 - If that shipment is held in customs (`customs_hold`, see below), the next action is to follow up with the Hong Kong supplier instead.
