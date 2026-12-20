@@ -23,6 +23,25 @@ jobs:
           echo "services=$services" >> "$GITHUB_OUTPUT"
           echo "Found: $services"
 
+  # LO5 Quality 2.2: one linter with our coding standards (eslint.config.js) for every backend and frontend.
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
   service:
     name: ${{ matrix.name }}
     needs: discover
@@ -77,12 +96,13 @@ jobs:
   # The only required status check for branch protection.
   ci-passed:
     name: CI passed
-    needs: [discover, service]
+    needs: [discover, lint, service]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - run: |
           if [ "${{ needs.discover.result }}" != "success" ]; then exit 1; fi
+          if [ "${{ needs.lint.result }}" != "success" ]; then echo "The linter found errors"; exit 1; fi
           case "${{ needs.service.result }}" in
             success|skipped) echo "OK" ;;
             *) echo "One or more services failed"; exit 1 ;;
@@ -90,7 +110,7 @@ jobs:
   # LO3 Pipeline 2.1: tell the team when a build fails.
   notify-failure:
     name: Notify on failure
-    needs: [discover, service]
+    needs: [discover, lint, service]
     if: failure() && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:

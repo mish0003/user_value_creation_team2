@@ -39,6 +39,18 @@ See [products/products.md](products/products.md) for the list of analysis/design
 - [code/backend/](code/backend/) — an **example** microservice backend (auth service, catalog service and API gateway). It shows the expected setup and conventions; adapt, rename or replace the services to fit your own case. See [code/backend/README.md](code/backend/README.md) for how to run it.
 - [code/frontend/](code/frontend/) — empty; add your frontend here.
 
+## Linter
+
+ESLint checks our coding standards in every backend and frontend. The rules are in [eslint.config.js](eslint.config.js). Run this from the root folder:
+
+```bash
+npm install        # only the first time
+npm run lint       # shows what is wrong
+npm run lint:fix   # fixes the simple things by itself
+```
+
+The pipeline runs the same check, and a pull request with a lint error cannot be merged.
+
 ## Running with Docker
 
 Make sure Docker Desktop is running, then from the root folder run:
