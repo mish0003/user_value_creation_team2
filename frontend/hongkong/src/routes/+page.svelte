@@ -72,19 +72,14 @@
 </script>
 
 <svelte:head>
-	<title>Hong Kong supplier – purchase orders</title>
+	<title>Purchase orders | Hong Kong supplier</title>
 </svelte:head>
 
 <div class="page">
 	<section class="hero" aria-labelledby="page-heading">
 		<HongKongFlag flowerOnly class="hero-flower" />
 		<div class="hero-text">
-			<p class="eyebrow">Gifts-4-U warehouse</p>
 			<h1 id="page-heading">Purchase orders</h1>
-			<p>
-				Purchase orders from the Gifts-4-U warehouse, newest first. New orders appear by themselves. Open a PO number for
-				its lines and shipments.
-			</p>
 		</div>
 		{#if hasLoaded}
 			<dl class="stats">
@@ -233,21 +228,6 @@
 		position: relative;
 	}
 
-	.hero-text p {
-		max-width: 46ch;
-		margin: 0;
-		color: #fff2f0;
-	}
-
-	.hero .eyebrow {
-		margin-bottom: 0.35rem;
-		color: #ffe4a3;
-		font-size: 12.5px;
-		font-weight: 700;
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
-	}
-
 	.stats {
 		position: relative;
 		display: grid;
@@ -345,7 +325,6 @@
 	}
 
 	.po-number {
-		font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 		font-size: 13px;
 		font-weight: 700;
 		white-space: nowrap;
@@ -384,7 +363,7 @@
 	}
 
 	code {
-		font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+		font-family: inherit;
 		font-size: 12.5px;
 		font-weight: 600;
 	}
@@ -404,18 +383,15 @@
 
 	/* Amber: still to dispatch. Green: dispatched. The label says the same in words. */
 	.status {
-		background: #f1ece6;
 		color: var(--hk-ink);
 	}
 
 	.status.received,
 	.status.partially_dispatched {
-		background: #fff1d6;
 		color: #7a4500;
 	}
 
 	.status.dispatched {
-		background: #e3f3e7;
 		color: #1b5e30;
 	}
 
