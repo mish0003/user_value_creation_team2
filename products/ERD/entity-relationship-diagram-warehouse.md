@@ -1,3 +1,3 @@
-# Entity Reletionship Diagram for the warehouse
+# Entity Relationship Diagram for the warehouse
 
 ![ERD-warehouse](entity-relationship-diagram-warehouse.drawio.png)
