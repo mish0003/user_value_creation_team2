@@ -13,7 +13,7 @@ cp .env.example .env
 # Install the packages; this also generates the Prisma client
 npm install
 
-# Create the database with the print_jobs and print_job_statuses tables
+# Create the database with the print_jobs, print_job_statuses and outbox_messages tables
 npm run prisma:migrate
 
 # Add 3 demo print jobs
@@ -136,7 +136,7 @@ Since S3-19 the DHL booking goes through the same outbox (target `dhl`), so the 
 
 ## Database
 
-Two tables, as in the printing ERD (`products/ERD/entity-relationship-diagram-printing.md`):
+Three tables, as in the printing ERD (`products/ERD/entity-relationship-diagram-printing.md`):
 
 **`print_jobs`** – one row per order line:
 
@@ -158,6 +158,15 @@ Two tables, as in the printing ERD (`products/ERD/entity-relationship-diagram-pr
 | `machine_breakdown` | Machine breakdown |
 
 `print_jobs.status` and `print_jobs.status_before_breakdown` are foreign keys to `print_job_statuses.code`, so only an allowed status can be stored. A new status needs a migration that adds its row.
+
+**`outbox_messages`** – the messages to the control tower and DHL (see "Outbox" above):
+
+- `target` is `controltower` or `dhl`, and `message_type` is for example `printed` or `create_booking`
+- `payload` is the full JSON message, so every retry sends exactly the same message
+- `attempts` and `last_error` say how often it was tried and why the last try failed
+- `sent_at` is `NULL` until the message is delivered
+- `claimed_until` is only filled while the message is being sent
+- the table has no foreign key to `print_jobs`; the order number is inside the message
 
 The Prisma client is generated into `src/generated/prisma` and is not committed. Run `npm run prisma:generate` after changing `prisma/schema.prisma`.
 
@@ -191,7 +200,7 @@ src/
     └── index.ts             # The API shape of a print job
 
 prisma/
-├── schema.prisma            # The print_jobs and print_job_statuses tables
+├── schema.prisma            # The print_jobs, print_job_statuses and outbox_messages tables
 ├── seed.ts                  # 3 demo print jobs
 └── migrations/
 
