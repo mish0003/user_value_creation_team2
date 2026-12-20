@@ -1,17 +1,14 @@
 <mxfile host="app.diagrams.net">
   <diagram name="Print part use cases" id="print-part-uc-v2">
-    <mxGraphModel dx="1204" dy="727" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1050" pageHeight="720" math="0" shadow="0">
+    <mxGraphModel dx="751" dy="456" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1050" pageHeight="720" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
         <mxCell id="boundary" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;verticalAlign=top;fontStyle=1;fontSize=14;strokeColor=#666666;strokeWidth=2;fontColor=default;" value="&lt;strong style=&quot;font-family: -apple-system, BlinkMacSystemFont, &amp;quot;Segoe UI&amp;quot;, Roboto, sans-serif; text-align: start;&quot;&gt;&lt;code style=&quot;background-image: none; background-position: 0% 0%; background-size: auto; background-repeat: repeat; background-attachment: scroll; background-origin: padding-box; background-clip: border-box; padding: 2px 4px; border-radius: 3px; word-break: break-word;&quot;&gt;&lt;font style=&quot;font-size: 18px;&quot;&gt;«system» Printing service&lt;/font&gt;&lt;/code&gt;&lt;/strong&gt;" vertex="1">
-          <mxGeometry height="660" width="640" x="200" y="20" as="geometry" />
+          <mxGeometry height="690" width="650" x="200" y="20" as="geometry" />
         </mxCell>
         <mxCell id="a_webshop" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;" value="Web shop" vertex="1">
           <mxGeometry height="60" width="30" x="60" y="40" as="geometry" />
-        </mxCell>
-        <mxCell id="a_warehouse" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;" value="Warehouse" vertex="1">
-          <mxGeometry height="60" width="30" x="60" y="130" as="geometry" />
         </mxCell>
         <mxCell id="a_operator" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;" value="PRINTZ operator" vertex="1">
           <mxGeometry height="60" width="30" x="60" y="390" as="geometry" />
@@ -26,7 +23,7 @@
           <mxGeometry height="56" width="190" x="240" y="50" as="geometry" />
         </mxCell>
         <mxCell id="uc2" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="Mark blanks ready" vertex="1">
-          <mxGeometry height="56" width="190" x="240" y="130" as="geometry" />
+          <mxGeometry height="56" width="200" x="630" y="395" as="geometry" />
         </mxCell>
         <mxCell id="uc3" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="View print job list" vertex="1">
           <mxGeometry height="56" width="190" x="220" y="220" as="geometry" />
@@ -52,13 +49,13 @@
         <mxCell id="uc9" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="Book shipment at DHL" vertex="1">
           <mxGeometry height="56" width="200" x="630" y="490" as="geometry" />
         </mxCell>
-        <mxCell id="note" parent="1" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=6;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" value="&lt;b&gt;Print job status&lt;/b&gt;&lt;br&gt;waiting_for_blanks → ready_to_print → started → printed&lt;br&gt;machine_breakdown → back to ready_to_print after repair" vertex="1">
-          <mxGeometry height="90" width="260" x="560" y="570" as="geometry" />
+        <mxCell id="note" parent="1" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingRight=10;spacingTop=6;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" value="&lt;b&gt;Print job status&lt;/b&gt;&lt;br&gt;waiting_for_blanks → ready_to_print → started → printed&lt;br&gt;machine_breakdown → back to the old status after repair&lt;br&gt;&lt;br&gt;DHL is booked once per order, when the last print job of the order is printed" vertex="1">
+          <mxGeometry height="140" width="260" x="560" y="560" as="geometry" />
         </mxCell>
         <mxCell id="l1" edge="1" parent="1" source="a_webshop" style="endArrow=none;html=1;" target="uc1" value="">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="l2" edge="1" parent="1" source="a_warehouse" style="endArrow=none;html=1;" target="uc2" value="">
+        <mxCell id="l2" edge="1" parent="1" source="a_dhl" style="endArrow=none;html=1;" target="uc2" value="">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="l3" edge="1" parent="1" source="a_operator" style="endArrow=none;html=1;" target="uc3" value="">
