@@ -63,8 +63,8 @@
       <h2 id="contact-heading">Customer contact</h2>
       {#if order.contact}
         <p>{order.contact.name}</p>
-        <p>{#if emailLink(order.contact.email)}<a href={emailLink(order.contact.email)} aria-label={`Email ${order.contact.name}`}><span aria-hidden="true">✉</span> {order.contact.email}</a>{:else}{order.contact.email}{/if}</p>
-        <p>{#if phoneLink(order.contact.phone)}<a href={phoneLink(order.contact.phone)} aria-label={`Call ${order.contact.name}`}><span aria-hidden="true">☎</span> {order.contact.phone}</a>{:else}{order.contact.phone}{/if}</p>
+        <p>{#if emailLink(order.contact.email)}<a href={emailLink(order.contact.email)}><span aria-hidden="true">✉</span> {order.contact.email}</a>{:else}{order.contact.email}{/if}</p>
+        <p>{#if phoneLink(order.contact.phone)}<a href={phoneLink(order.contact.phone)}><span aria-hidden="true">☎</span> {order.contact.phone}</a>{:else}{order.contact.phone}{/if}</p>
       {:else}<p>Customer contact details were not supplied with this order.</p>{/if}
     </section>
     <h2>Open exceptions</h2>
