@@ -60,7 +60,7 @@ ordersRouter.get('/:orderNumber', asyncHandler(async (req, res) => {
   }
   res.json({
     meta: createMeta('order_status'),
-    data: { ...toOrderSummary(result.order), last_event: result.lastEvent, eta: result.eta, delivered_at: result.deliveredAt ?? null },
+    data: { ...toOrderSummary(result.order), last_event: result.lastEvent, eta: result.eta, delivered_at: result.deliveredAt ?? null, contact:result.contact ?? null },
   });
 }));
 
