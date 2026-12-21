@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PartnerFlow from '#lib/controltower/PartnerFlow.svelte';
   import { onMount } from 'svelte';
   import { formatTimestamp } from '#lib/controltower/time.ts';
   import { formatPlanningDate } from '#lib/controltower/capacityPlanning.ts';
@@ -121,19 +122,7 @@
 
   <section class="supply-overview" aria-labelledby="supply-heading">
     <div class="section-heading"><h2 id="supply-heading">Supply chain</h2><button aria-pressed={selectedPartner==='all'} onclick={()=>selectedPartner='all'}>All partners</button></div>
-    <div class="supply-routes">
-      <p><strong>Customer orders:</strong> Web shop → Warehouse → DHL → Printing → DHL → Customer</p>
-      <p><strong>Replenishment:</strong> Hong Kong supplier → DHL → Warehouse</p>
-    </div>
-    <div class="partner-overview">
-      {#each stages as stage(stage.key)}
-        <button class:selected={selectedPartner===stage.key} aria-pressed={selectedPartner===stage.key} onclick={()=>choosePartner(stage.key)}>
-          <strong>{stage.label}</strong>
-          <span>Awaiting update: {isLoading||unavailable?'Not available':stage.orders}</span>
-          <span class:has-problems={stage.problems>0}>Problems: {isLoading||partial?'Not available':stage.problems}</span>
-        </button>
-      {/each}
-    </div>
+    <PartnerFlow {stages} selected={selectedPartner} loading={isLoading} ordersUnavailable={unavailable} problemsUnavailable={partial} onselect={choosePartner} />
   </section>
 
   <section class="problem-overview" aria-labelledby="problem-heading">
