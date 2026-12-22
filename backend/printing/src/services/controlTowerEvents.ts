@@ -46,13 +46,5 @@ export function savePrintRepairedEvent(
   }, database);
 }
 
-// "printed": sets the order to printed_ready (US-PR-09: once per order, when all its print jobs are printed)
-export function savePrintedEvent(
-  jobs: { id: number; orderNumber: string }[],
-  database: OutboxDatabase,
-): Promise<OutboxRow> {
-  return outboxService.save('printed', {
-    order_number: jobs[0].orderNumber,
-    print_job_ids: jobs.map((job) => job.id),
-  }, database);
-}
+// "printed" (sets the order to printed_ready) is saved in OutboxService.afterBooking (S3-19):
+// it may only go out after DHL has the booking (BR4), and the booking is now sent by the outbox.

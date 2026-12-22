@@ -2,6 +2,7 @@ import { api } from '#lib/api.js';
 import type { OrderOverview } from './orders';
 
 export interface OrderDetail extends OrderOverview {
+  contact?: {name:string;email:string;phone:string}|null;
   last_event: { message_type: string; source: string; sent_at: string } | null;
   eta: string | null;
 }

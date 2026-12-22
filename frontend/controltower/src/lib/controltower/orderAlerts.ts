@@ -64,29 +64,35 @@ export function expectedRepairTime(events: ControlTowerEvent[], orderNumber: str
 
 export function buildOrderAlerts(orders: OrderOverview[], events: ControlTowerEvent[], now = new Date()): OrderAlert[] {
   const failed = buildFailedDeliveryAlerts(orders, [...events].sort((a, b) => Date.parse(b.meta.sent_at) - Date.parse(a.meta.sent_at)));
-  return orders.flatMap((order) => order.open_exceptions.map((type) => {
+  return orders.flatMap((order) => order.open_exceptions.filter(type => type !== 'return').map((type) => {
     const details: Record<string, [string, string, string]> = {
       out_of_stock: ['Stock shortage', 'Warehouse', 'Contact warehouse to arrange replenishment'],
       in_customs: ['Shipment held in customs', 'Hong Kong supplier', 'Contact supplier to resolve the customs hold'],
       print_breakdown: ['Printing machine breakdown', 'Printing', 'Contact printing to confirm repair time and affected orders'],
       shipment_unknown: ['Shipment location unknown', 'DHL', 'Contact DHL to locate the package and confirm recovery'],
       carrier_capacity_shortage: ['Carrier capacity shortage', 'DHL', 'Contact DHL to arrange delivery capacity'],
-      return: ['Return follow-up', 'Operations coordinator', 'Review the return and agree a reprint or refund'],
       missed_status_update: ['Partner status update missing', order.responsible_partner ?? 'Operations coordinator', 'Contact the responsible partner to request a status update'],
       late_delivery: ['Delivery delayed', order.responsible_partner ?? 'Operations coordinator', 'Contact the responsible partner to confirm the delivery plan'],
     };
     let [issue, owner, action] = details[type] ?? [type.replaceAll('_', ' ') || 'Unspecified exception', order.responsible_partner ?? 'Operations coordinator', 'Review this exception with the responsible partner'];
     if(type==='carrier_capacity_shortage'){const dates=capacityDates(order.order_number,events);issue+=dates.length?` on ${dates.join(', ')}`:'';}
+    let urgency = urgencyFor(order, events, now);
+    if (type === 'carrier_capacity_shortage' || type === 'shipment_unknown') {
+      urgency = 'High';
+    }
     if (type === 'failed_delivery') {
       const alert = failed.find((item) => item.order_number === order.order_number)!;
       issue = `Failed delivery: ${alert.reason.replaceAll('_', ' ')}`;
       owner = alert.responsible_partner;
       action = alert.next_action;
+      if (alert.reason === 'incorrect_address') {
+        urgency = 'High';
+      }
     }
     if (type === 'print_breakdown') {
       const repairTime = expectedRepairTime(events, order.order_number);
       if (repairTime) issue = `Printing machine breakdown – expected repair: ${repairTime}`;
     }
-    return { order_number: order.order_number, exception_type: type, issue, urgency: urgencyFor(order, events, now), responsible_party: owner, next_action: action };
+    return { order_number: order.order_number, exception_type: type, issue, urgency, responsible_party: owner, next_action: action };
   }));
 }

@@ -4,8 +4,10 @@ import { AppError } from '../lib/errors.js';
 import { calculateEta, formatAsnNumber } from '../lib/dispatch.js';
 import { resolveDispatchQuantities, type DispatchQuantity } from '../lib/partialDispatch.js';
 import { calculatePlannedDispatchDate, DEFAULT_LEAD_TIME_DAYS } from '../lib/purchaseOrders.js';
-import { sendPoDispatched } from './partnerClients.js';
-import { bookDhlTransport } from './dhlClient.js';
+import { getDhlBookingsUrl } from '../lib/dhl.js';
+import { poDispatchedData } from './partnerClients.js';
+import { bookingData } from './dhlClient.js';
+import { outboxService, type DeliveryResult } from './OutboxService.js';
 
 // Lines in line order and shipments newest first, so the latest ETA is shipments[0]
 const purchaseOrderInclude = {
@@ -23,9 +25,8 @@ export interface DispatchResult {
   purchaseOrder: PurchaseOrderWithShipments;
   controlTowerNotified: boolean;
   controlTowerError?: string;
-  // Only after Dispatch: whether DHL booked the transport to the warehouse, its shipment id, or why not
+  // Only after Dispatch: whether DHL booked the transport to the warehouse, or why not yet
   dhlBooked?: boolean;
-  dhlShipmentId?: string;
   dhlError?: string;
 }
 
@@ -101,10 +102,12 @@ export class PurchaseOrderService {
 
   // The Dispatch button (HK-03, T20). In one transaction: one shipment with every line in full,
   // ETA = today + the lead time from the settings page (US-HK-07), and the purchase order becomes dispatched.
-  // Then the dispatch notice goes to the control tower. If that fails, the dispatch stays and the page offers Resend.
   // US-HK-11: with quantities, a line may ship fewer units than ordered (demo "dispatch fewer units").
+  // S3-17: the DHL booking and the dispatch notice are saved in the outbox in the same transaction, so they can
+  // never get lost, and then sent right away. If DHL or the control tower is down, the outbox sends them again
+  // every 10 seconds; the dispatch itself stays.
   async dispatch(poNumber: string, now = new Date(), quantities?: DispatchQuantity[]): Promise<DispatchResult> {
-    await prisma.$transaction(async (tx) => {
+    const messages = await prisma.$transaction(async (tx) => {
       const purchaseOrder = await tx.purchaseOrder.findUnique({ where: { poNumber }, include: { lines: true } });
       if (!purchaseOrder) {
         throw new AppError(404, 'NOT_FOUND', `Purchase order ${poNumber} does not exist`);
@@ -117,7 +120,7 @@ export class PurchaseOrderService {
       const setting = await tx.setting.findUnique({ where: { id: 1 } });
       const leadTimeDays = setting?.leadTimeDays ?? DEFAULT_LEAD_TIME_DAYS;
 
-      await tx.shipment.create({
+      const shipment = await tx.shipment.create({
         data: {
           asnNumber: formatAsnNumber(poNumber),
           purchaseOrderId: purchaseOrder.id,
@@ -129,66 +132,68 @@ export class PurchaseOrderService {
         },
       });
       await tx.purchaseOrder.update({ where: { id: purchaseOrder.id }, data: { status: 'dispatched' } });
-    });
 
-    // DHL picks the shipment up in Hong Kong (leg hk_to_warehouse). Like the control tower notice, a failed booking
-    // keeps the dispatch; the answer then says so.
-    const dhl = await this.bookDhl(poNumber);
-    return { ...(await this.notifyControlTower(poNumber)), ...dhl };
-  }
-
-  // Books the DHL transport of the new shipment with the units it contains
-  private async bookDhl(poNumber: string): Promise<Pick<DispatchResult, 'dhlBooked' | 'dhlShipmentId' | 'dhlError'>> {
-    const shipment = (await this.getPurchaseOrder(poNumber))!.shipments[0];
-    try {
-      const shipmentId = await bookDhlTransport({
-        poNumber,
-        lines: shipment.lines.map((line) => ({ sku: line.purchaseOrderLine.sku, quantity: line.quantity })),
-      });
-      // null: DHL_URL is not set, so nothing was booked
-      return shipmentId === null ? {} : { dhlBooked: true, dhlShipmentId: shipmentId };
-    } catch (error) {
-      return { dhlBooked: false, dhlError: error instanceof Error ? error.message : 'unknown error' };
-    }
-  }
-
-  // The Resend button: sends the dispatch notice again, with the same message_id, after the control tower was down
-  async resendDispatchNotice(poNumber: string): Promise<DispatchResult> {
-    const purchaseOrder = await this.getPurchaseOrder(poNumber);
-    if (!purchaseOrder) {
-      throw new AppError(404, 'NOT_FOUND', `Purchase order ${poNumber} does not exist`);
-    }
-    if (purchaseOrder.shipments.length === 0) {
-      throw new AppError(409, 'INVALID_STATUS', `Purchase order ${poNumber} has not been dispatched yet`);
-    }
-    return this.notifyControlTower(poNumber);
-  }
-
-  // Sends po_dispatched for the newest shipment and records when it was delivered
-  private async notifyControlTower(poNumber: string): Promise<DispatchResult> {
-    const purchaseOrder = (await this.getPurchaseOrder(poNumber))!;
-    const shipment = purchaseOrder.shipments[0];
-
-    try {
-      await sendPoDispatched({
-        messageId: shipment.poDispatchedMessageId,
+      const lines = [...purchaseOrder.lines].sort((a, b) => a.lineNumber - b.lineNumber);
+      const saved = [];
+      // DHL picks the shipment up in Hong Kong (leg hk_to_warehouse). Without DHL_URL nothing is booked.
+      if (getDhlBookingsUrl()) {
+        saved.push(await outboxService.save('dhl', 'create_booking', bookingData({
+          poNumber,
+          lines: lines.map((line) => ({ sku: line.sku, quantity: shipped.get(line.id)! })),
+        }), tx));
+      }
+      // The dispatch notice keeps the message_id the shipment stores, so a resend is recognised as the same message
+      saved.push(await outboxService.save('controltower', 'po_dispatched', poDispatchedData({
         poNumber,
         dispatchedAt: shipment.dispatchedAt,
         eta: shipment.eta,
-        lines: shipment.lines.map((line) => ({
-          line_number: line.purchaseOrderLine.lineNumber,
-          sku: line.purchaseOrderLine.sku,
-          quantity: line.quantity,
+        lines: lines.map((line) => ({
+          line_number: line.lineNumber,
+          sku: line.sku,
+          quantity: shipped.get(line.id)!,
           // US-HK-11: only a line shipped short carries ordered_quantity, so the control tower sees what is missing
-          ...(line.quantity < line.purchaseOrderLine.quantity ? { ordered_quantity: line.purchaseOrderLine.quantity } : {}),
+          ...(shipped.get(line.id)! < line.quantity ? { ordered_quantity: line.quantity } : {}),
         })),
-      });
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : 'unknown error';
-      return { purchaseOrder, controlTowerNotified: false, controlTowerError: reason };
+      }), tx, shipment.poDispatchedMessageId));
+      return saved;
+    });
+
+    const deliveries = await outboxService.deliverNow(messages);
+    const purchaseOrder = (await this.getPurchaseOrder(poNumber))!;
+    return { purchaseOrder, ...controlTowerOutcome(deliveries), ...dhlOutcome(deliveries) };
+  }
+
+  // The Resend button. The outbox already sends a waiting dispatch notice every 10 seconds; Resend does not wait
+  // for that and sends the waiting messages right now. The notice keeps its message_id, so it is never shown twice.
+  async resendDispatchNotice(poNumber: string): Promise<DispatchResult> {
+    const before = await this.getPurchaseOrder(poNumber);
+    if (!before) {
+      throw new AppError(404, 'NOT_FOUND', `Purchase order ${poNumber} does not exist`);
+    }
+    if (before.shipments.length === 0) {
+      throw new AppError(409, 'INVALID_STATUS', `Purchase order ${poNumber} has not been dispatched yet`);
     }
 
-    await prisma.shipment.update({ where: { id: shipment.id }, data: { poDispatchedSentAt: new Date() } });
-    return { purchaseOrder: (await this.getPurchaseOrder(poNumber))!, controlTowerNotified: true };
+    const deliveries = await outboxService.deliverPending();
+    const purchaseOrder = (await this.getPurchaseOrder(poNumber))!;
+    if (purchaseOrder.shipments[0].poDispatchedSentAt) {
+      return { purchaseOrder, controlTowerNotified: true };
+    }
+    // Not delivered: the reason of the failed attempt, or the retry timer is sending it at this very moment
+    const failed = deliveries.find((delivery) => delivery.message_type === 'po_dispatched' && !delivery.delivered);
+    return { purchaseOrder, controlTowerNotified: false, controlTowerError: failed?.error ?? 'it is being sent right now' };
   }
+}
+
+// Whether the control tower got the dispatch notice that was just sent, or why not yet
+function controlTowerOutcome(deliveries: DeliveryResult[]): Pick<DispatchResult, 'controlTowerNotified' | 'controlTowerError'> {
+  const notice = deliveries.find((delivery) => delivery.target === 'controltower');
+  return notice?.delivered ? { controlTowerNotified: true } : { controlTowerNotified: false, controlTowerError: notice?.error ?? 'unknown error' };
+}
+
+// Whether DHL booked the transport, or why not yet; nothing when no booking was made (DHL_URL not set)
+function dhlOutcome(deliveries: DeliveryResult[]): Pick<DispatchResult, 'dhlBooked' | 'dhlError'> {
+  const booking = deliveries.find((delivery) => delivery.target === 'dhl');
+  if (!booking) return {};
+  return booking.delivered ? { dhlBooked: true } : { dhlBooked: false, dhlError: booking.error ?? 'unknown error' };
 }

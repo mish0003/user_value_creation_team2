@@ -15,7 +15,7 @@
  function changeRole(){saveRole(role);void refresh();}
  onMount(()=>{from=today();date=from;to=new Date(Date.parse(from)+13*86400000).toISOString().slice(0,10);role=loadRole();void refresh();});
 </script>
-<svelte:head><title>Capacity planning — Control Tower</title></svelte:head>
+<svelte:head><title>Capacity planning - Control Tower</title></svelte:head>
 <h1>Capacity planning</h1>
 <p>Compare forecast orders due with supervisor-entered daily planning limits.</p>
 <label>Role <select bind:value={role} onchange={changeRole}><option value="operator">Operator</option><option value="supervisor">Supervisor</option></select></label>
@@ -35,9 +35,9 @@
  <label>Orders per day <input type="number" min="0" max="1000000" step="1" bind:value={limit} required/></label>
  <label>Your name <input bind:value={operator} maxlength="100" required/></label>
  <button disabled={busy}>Save limit</button><button type="button" disabled={busy||!date} onclick={remove}>Remove limit</button></form>
- <details><summary>Who supplied these limits?</summary><ul>{#each days as day}{#each ['printing','dhl'] as p}{@const plan=p==='printing'?day.printing:day.dhl}{#if plan.updated_by}<li>{formatPlanningDate(day.date)} — {p}: {plan.planned_orders} orders, entered by {plan.updated_by} at {formatPlanningTimestamp(plan.updated_at!)} (Amsterdam)</li>{/if}{/each}{/each}</ul></details>
+ <details><summary>Who supplied these limits?</summary><ul>{#each days as day (day.date)}{#each ['printing','dhl'] as p (p)}{@const plan=p==='printing'?day.printing:day.dhl}{#if plan.updated_by}<li>{formatPlanningDate(day.date)} - {p}: {plan.planned_orders} orders, entered by {plan.updated_by} at {formatPlanningTimestamp(plan.updated_at!)} (Amsterdam)</li>{/if}{/each}{/each}</ul></details>
  </section>
 {/if}
 <style>
- section{margin:1.5rem 0}form{display:flex;align-items:end;gap:1rem;flex-wrap:wrap;margin:1rem 0}label{display:flex;flex-direction:column;gap:.4rem}input,select,button{padding:.6rem;font:inherit}.table-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.75rem;border-bottom:1px solid #ddd}caption{text-align:left;margin-bottom:.75rem}.over,[role=alert]{color:#b00020}.over{font-weight:700}.planning-note{border-left:3px solid #1a4d8f;padding-left:1rem}
+ section{margin:1.5rem 0}form{display:flex;align-items:end;gap:1rem;flex-wrap:wrap;margin:1rem 0}label{display:flex;flex-direction:column;gap:.4rem}input,select,button{padding:.6rem;font:inherit}.table-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.75rem;border-bottom:1px solid #ddd}caption{text-align:left;margin-bottom:.75rem}.over,[role=alert]{color:#b00020}.over{font-weight:700}.planning-note{padding:0}
 </style>

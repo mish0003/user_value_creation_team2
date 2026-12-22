@@ -39,7 +39,7 @@ describe('totalQuantity', () => {
 
 describe('statusLabel (US-HK-03)', () => {
 	it('tells the supplier that a received purchase order still has to be dispatched', () => {
-		expect(statusLabel('received')).toBe('Received – to dispatch');
+		expect(statusLabel('received')).toBe('To dispatch');
 	});
 
 	it('shows a dispatched purchase order as Dispatched', () => {
@@ -93,19 +93,19 @@ describe('dispatchPurchaseOrder', () => {
 });
 
 describe('dispatchPurchaseOrder with the DHL booking', () => {
-	it('names the DHL transport that was booked', async () => {
+	it('says that the DHL transport is booked', async () => {
 		const request = vi.fn().mockReturnValue(
-			answer(200, { data: { purchase_order: { eta: '2026-12-14' }, control_tower_notified: true, dhl_booked: true, dhl_shipment_id: 'SHP-000313', warning: null } })
+			answer(200, { data: { purchase_order: { eta: '2026-12-14' }, control_tower_notified: true, dhl_booked: true, warning: null } })
 		);
 		expect((await dispatchPurchaseOrder(purchaseOrder, request)).message).toBe(
-			'PO-2026-000045 is dispatched (ETA warehouse 2026-12-14). The control tower was told. DHL transport SHP-000313 is booked.'
+			'PO-2026-000045 is dispatched (ETA warehouse 2026-12-14). The control tower was told. The DHL transport to the warehouse is booked.'
 		);
 	});
 
 	it('warns when DHL could not book the transport', async () => {
-		const warning = 'DHL could not book the transport to the warehouse: fetch failed. Book it in the DHL app.';
+		const warning = 'DHL could not book the transport to the warehouse yet: fetch failed. The booking is sent again automatically.';
 		const request = vi.fn().mockReturnValue(
-			answer(200, { data: { purchase_order: { eta: '2026-12-14' }, control_tower_notified: true, dhl_booked: false, dhl_shipment_id: null, warning } })
+			answer(200, { data: { purchase_order: { eta: '2026-12-14' }, control_tower_notified: true, dhl_booked: false, warning } })
 		);
 		expect(await dispatchPurchaseOrder(purchaseOrder, request)).toEqual({ kind: 'warning', message: warning });
 	});

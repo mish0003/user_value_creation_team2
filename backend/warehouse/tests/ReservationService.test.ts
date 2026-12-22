@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Fake database and fake partners, so the test needs no SQLite, no printing and no control tower.
 // $transaction runs the callback with the same fake "tx", like Prisma does with the real database.
 // vi.hoisted makes the fakes exist before vi.mock runs.
-const { tx, sendBlanksShipmentBooking, sendSentToPrintEvent } = vi.hoisted(() => ({
+const { tx, deliver } = vi.hoisted(() => ({
   tx: {
     reservation: {
       findFirst: vi.fn(),
@@ -15,16 +15,20 @@ const { tx, sendBlanksShipmentBooking, sendSentToPrintEvent } = vi.hoisted(() =>
     },
     inventory: { findMany: vi.fn(), update: vi.fn() },
     stockMovement: { create: vi.fn() },
+    outboxMessage: { create: vi.fn() },
   },
-  sendBlanksShipmentBooking: vi.fn(),
-  sendSentToPrintEvent: vi.fn(),
+  deliver: vi.fn(),
 }));
 vi.mock('../src/lib/prisma.js', () => ({
   prisma: { ...tx, $transaction: vi.fn(async (callback: (t: typeof tx) => unknown) => callback(tx)) },
 }));
-vi.mock('../src/services/partnerClients.js', () => ({ sendBlanksShipmentBooking, sendSentToPrintEvent }));
+vi.mock('../src/services/OutboxService.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/services/OutboxService.js')>()),
+  outboxService: { deliver },
+}));
 
 import { ReservationService } from '../src/services/ReservationService.js';
+import { deliversAll, failsFor, savedData, savesOutboxRows } from './fakeOutbox.js';
 
 const service = new ReservationService();
 
@@ -42,8 +46,8 @@ beforeEach(() => {
     ...data,
     stock: { sku: data.stockId === mug.id ? 'SKU02LW' : 'SKU01MW' },
   }));
-  sendBlanksShipmentBooking.mockResolvedValue('SHP-000312');
-  sendSentToPrintEvent.mockResolvedValue(undefined);
+  tx.outboxMessage.create.mockImplementation(savesOutboxRows());
+  deliver.mockImplementation(deliversAll());
 });
 
 describe('reserveOrder', () => {
@@ -165,30 +169,32 @@ describe('sendOrderToPrint', () => {
       data: { stockId: mug.id, movementType: 'SHIPMENT', quantityChange: -2, orderNumber: 'ORD-2026-000101', operatorId: 'Jan de Vries' },
     });
     // One DHL booking for the order's blanks, from the warehouse to printing; DHL tells printing when they arrive
-    expect(sendBlanksShipmentBooking).toHaveBeenCalledWith({
+    // Both messages are saved in the outbox in the same transaction, then sent (S3-13)
+    expect(savedData(tx.outboxMessage.create, 'create_booking')).toEqual([{
       order_number: 'ORD-2026-000101',
       leg: 'warehouse_to_printing',
       product_type: 'Mug',
       size: 'L',
       weight_kg: 0.9, // 2 mugs of 450 g; no addresses: DHL knows them for this leg
-    });
-    expect(sendSentToPrintEvent).toHaveBeenCalledWith('ORD-2026-000101');
-    expect(result).toMatchObject({ dhlBooked: true, dhlShipmentId: 'SHP-000312', controlTowerNotified: true });
+    }]);
+    expect(savedData(tx.outboxMessage.create, 'sent_to_print')).toEqual([{ order_number: 'ORD-2026-000101' }]);
+    expect(tx.outboxMessage.create.mock.calls.map(([arg]) => arg.data.target)).toEqual(['dhl', 'controltower']);
+    expect(result).toMatchObject({ dhlBooked: true, dhlShipmentId: 'SHP-000312', dhlRetrying: false, controlTowerNotified: true });
   });
 
   // The blanks are physically picked, so the change stays even when a partner is down
-  it('keeps the blanks picked and reports a partner that cannot be reached', async () => {
+  it('keeps the blanks picked, and the booking in the outbox, when DHL cannot be reached', async () => {
     tx.reservation.findMany.mockResolvedValueOnce([reservedLine]).mockResolvedValueOnce([]);
-    sendBlanksShipmentBooking.mockRejectedValue(new Error('400 weight_kg is required'));
+    deliver.mockImplementation(failsFor('fetch failed', 'dhl'));
 
     const result = await service.sendOrderToPrint('ORD-2026-000101', null);
 
     expect(tx.stockMovement.create).toHaveBeenCalled();
-    expect(sendSentToPrintEvent).toHaveBeenCalled(); // the control tower is still told
     expect(result).toMatchObject({
       dhlBooked: false,
-      dhlError: '400 weight_kg is required',
-      controlTowerNotified: true,
+      dhlError: 'fetch failed',
+      dhlRetrying: true, // the outbox keeps sending the booking
+      controlTowerNotified: true, // the control tower is still told
     });
   });
 
@@ -199,10 +205,12 @@ describe('sendOrderToPrint', () => {
 
     const result = await service.sendOrderToPrint('ORD-2026-000101', null);
 
-    expect(sendBlanksShipmentBooking).not.toHaveBeenCalled();
+    expect(savedData(tx.outboxMessage.create, 'create_booking')).toEqual([]);
+    expect(savedData(tx.outboxMessage.create, 'sent_to_print')).toHaveLength(1);
     expect(result).toMatchObject({
       dhlBooked: false,
-      dhlError: 'the weight of a product in this order is not set, so DHL was not booked',
+      dhlError: 'the weight of a product in this order is not set',
+      dhlRetrying: false, // nothing to retry: there is no booking
     });
   });
 
@@ -210,7 +218,7 @@ describe('sendOrderToPrint', () => {
     tx.reservation.findMany.mockResolvedValueOnce([{ ...reservedLine, status: 'picked' }]);
 
     await expect(service.sendOrderToPrint('ORD-2026-000102', null)).rejects.toMatchObject({ status: 409, code: 'DUPLICATE' });
-    expect(sendBlanksShipmentBooking).not.toHaveBeenCalled();
+    expect(tx.outboxMessage.create).not.toHaveBeenCalled();
   });
 
   it('returns 404 NOT_FOUND for an order without reservations', async () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { describeContents, estimateWeightKg, getDhlBookingsUrl, HONG_KONG_SUPPLIER_ADDRESS, WAREHOUSE_ADDRESS } from '../src/lib/dhl.js';
-import { bookDhlTransport } from '../src/services/dhlClient.js';
+import { bookingData, hasDhlBooking } from '../src/services/dhlClient.js';
 
 // The DHL booking of a dispatched purchase order (leg hk_to_warehouse, DHL story US-LSP-10)
 const fetchMock = vi.fn();
@@ -41,18 +41,9 @@ describe('what DHL gets', () => {
   });
 });
 
-describe('bookDhlTransport', () => {
-  it('books leg hk_to_warehouse with the PO number, contents, weight and both addresses', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ data: { shipment_id: 'SHP-000313', leg: 'hk_to_warehouse', status: 'booked' } }), { status: 201 }));
-
-    expect(await bookDhlTransport(request)).toBe('SHP-000313');
-
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://dhl:3005/api/bookings');
-    expect(init.method).toBe('POST');
-    const body = JSON.parse(init.body);
-    expect(body.meta).toMatchObject({ message_type: 'create_booking', source: 'hongkong', version: 1 });
-    expect(body.data).toEqual({
+describe('bookingData', () => {
+  it('books leg hk_to_warehouse with the PO number, contents, weight and both addresses', () => {
+    expect(bookingData(request)).toEqual({
       order_number: 'PO-2026-000045',
       leg: 'hk_to_warehouse',
       product_type: 'Blanks: SKU02LW × 200, SKU01SB × 100',
@@ -62,20 +53,26 @@ describe('bookDhlTransport', () => {
       delivery_address: WAREHOUSE_ADDRESS,
     });
   });
+});
 
-  it('gives a readable error when DHL refuses the booking', async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: { code: 'VALIDATION_ERROR', message: 'Validation failed', details: [{ field: 'data.order_number', message: 'order_number must match ORD-YYYY-NNNNNN' }] } }), { status: 400 }));
-    await expect(bookDhlTransport(request)).rejects.toThrow('400 order_number must match ORD-YYYY-NNNNNN');
+// Before the outbox sends a booking, it asks DHL whether the purchase order already has one (S3-17)
+describe('hasDhlBooking', () => {
+  it('asks DHL for the hk_to_warehouse shipments of the purchase order', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ data: { shipments: [{ shipment_id: 'SHP-000313' }] } }), { status: 200 }));
+
+    expect(await hasDhlBooking('PO-2026-000045')).toBe(true);
+    expect(fetchMock.mock.calls[0][0]).toBe('http://dhl:3005/api/shipments?order_number=PO-2026-000045&leg=hk_to_warehouse');
   });
 
-  it('gives a readable error when DHL cannot be reached', async () => {
+  it('is false when DHL has no booking for it yet', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ data: { shipments: [] } }), { status: 200 }));
+    expect(await hasDhlBooking('PO-2026-000045')).toBe(false);
+  });
+
+  it('throws when DHL answers with an error or cannot be reached', async () => {
+    fetchMock.mockResolvedValue(new Response('{}', { status: 500 }));
+    await expect(hasDhlBooking('PO-2026-000045')).rejects.toThrow('HTTP 500');
     fetchMock.mockRejectedValue(new TypeError('fetch failed'));
-    await expect(bookDhlTransport(request)).rejects.toThrow('fetch failed');
-  });
-
-  it('books nothing without DHL_URL', async () => {
-    vi.stubEnv('DHL_URL', '');
-    expect(await bookDhlTransport(request)).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(hasDhlBooking('PO-2026-000045')).rejects.toThrow('fetch failed');
   });
 });

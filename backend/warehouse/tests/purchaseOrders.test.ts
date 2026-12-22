@@ -5,11 +5,11 @@ import type { AddressInfo } from 'node:net';
 // Replace the real services with fake ones, so the endpoint tests need no SQLite database.
 // The service itself is tested in PurchaseOrderService.test.ts.
 const { purchaseOrderService, stockAlertService } = vi.hoisted(() => ({
-  purchaseOrderService: { getPurchaseOrders: vi.fn(), receiveGoods: vi.fn(), markArrived: vi.fn() },
+  purchaseOrderService: { getPurchaseOrders: vi.fn(), receiveGoods: vi.fn(), markArrived: vi.fn(), createPurchaseOrder: vi.fn() },
   stockAlertService: { checkLowStock: vi.fn(), getAlerts: vi.fn() },
 }));
 vi.mock('../src/services/index.js', () => ({
-  inventoryService: {}, reservationService: {}, stockCorrectionService: {}, stockAlertService, purchaseOrderService, reorderSettingsService: {}, returnService: {},
+  inventoryService: {}, reservationService: {}, stockCorrectionService: {}, stockAlertService, purchaseOrderService, reorderSettingsService: {},
 }));
 
 import { app } from '../src/app.js';
@@ -130,7 +130,7 @@ describe('POST /api/purchase-orders/:po_number/receipt', () => {
     const body = await (await post('/api/purchase-orders/PO-2026-000046/receipt',
       receiptBody([{ line_number: 1, sku: 'SKU03MP', quantity: 150 }]))).json();
 
-    expect(body.data.warning).toBe('Goods received, but the control tower was not told (fetch failed)');
+    expect(body.data.warning).toBe('Goods received, but the control tower has not been told yet (fetch failed); the warehouse keeps trying');
   });
 
   it('counts the lines whose quantity differs from the order', async () => {
@@ -189,6 +189,54 @@ describe('POST /api/purchase-orders/:po_number/receipt', () => {
     const response = await post('/api/purchase-orders/PO-2026-000046/receipt', receiptBody([]));
 
     expect(response.status).toBe(400);
+  });
+});
+
+describe('POST /api/purchase-orders (S3-12)', () => {
+  const newOrder = (data: unknown) => post('/api/purchase-orders', { meta: { message_type: 'create_purchase_order' }, data });
+  const created = { ...order, poNumber: 'PO-2026-000047', status: 'SENT_TO_SUPPLIER', triggerType: 'MANUAL_OVERRIDE' };
+
+  it('creates a purchase order for one SKU and answers 201 with it', async () => {
+    purchaseOrderService.createPurchaseOrder.mockResolvedValue({ order: created, hongKongNotified: true });
+
+    const response = await newOrder({ sku: 'SKU03MP', quantity: 150 });
+    const body = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(purchaseOrderService.createPurchaseOrder).toHaveBeenCalledWith('SKU03MP', 150);
+    expect(body.meta.message_type).toBe('purchase_order_created');
+    expect(body.data).toMatchObject({
+      purchase_order: { po_number: 'PO-2026-000047', status: 'SENT_TO_SUPPLIER', trigger_type: 'MANUAL_OVERRIDE' },
+      hong_kong_notified: true,
+      warning: null,
+    });
+  });
+
+  it('still answers 201 with a warning while Hong Kong has not received it', async () => {
+    purchaseOrderService.createPurchaseOrder.mockResolvedValue({
+      order: { ...created, status: 'PENDING' }, hongKongNotified: false, hongKongError: 'fetch failed',
+    });
+
+    const body = await (await newOrder({ sku: 'SKU03MP', quantity: 150 })).json();
+
+    expect(body.data.purchase_order.status).toBe('PENDING');
+    expect(body.data.warning).toBe('Hong Kong has not received it yet (fetch failed); the warehouse keeps trying');
+  });
+
+  it('returns 400 VALIDATION_ERROR for a wrong SKU or a quantity below 1', async () => {
+    expect((await newOrder({ sku: 'mug', quantity: 150 })).status).toBe(400);
+    expect((await newOrder({ sku: 'SKU03MP', quantity: 0 })).status).toBe(400);
+    expect((await newOrder({ sku: 'SKU03MP', quantity: 2.5 })).status).toBe(400);
+    expect(purchaseOrderService.createPurchaseOrder).not.toHaveBeenCalled();
+  });
+
+  it('passes on 404 NOT_FOUND for a SKU that is not on the product list', async () => {
+    purchaseOrderService.createPurchaseOrder.mockRejectedValue(new AppError(404, 'NOT_FOUND', 'SKU SKU09XX is not on the product list'));
+
+    const response = await newOrder({ sku: 'SKU09XX', quantity: 5 });
+
+    expect(response.status).toBe(404);
+    expect((await response.json()).error.code).toBe('NOT_FOUND');
   });
 });
 

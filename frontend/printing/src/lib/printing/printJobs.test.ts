@@ -15,6 +15,7 @@ import {
 	canAutoRefresh,
 	formatUpdateTime,
 	canMarkPrinted,
+	isWaitingForDhlBooking,
 	isWaitingForOtherJobs,
 	canBeAffectedByBreakdown,
 	canBeRepaired,
@@ -60,8 +61,8 @@ describe('which button a print job shows', () => {
 		expect(canMarkPrinted(printJob({ status: 'started' }))).toBe(true);
 	});
 
-	it('shows "Retry DHL booking" for a printed job without a shipment', () => {
-		expect(canMarkPrinted(printJob({ status: 'printed', shipment_id: null }))).toBe(true);
+	it('shows no button for a printed job without a shipment: the DHL booking is retried automatically (S3-19)', () => {
+		expect(canMarkPrinted(printJob({ status: 'printed', shipment_id: null }))).toBe(false);
 	});
 
 	it('shows no button when the job is printed and booked', () => {
@@ -74,16 +75,21 @@ describe('one package per order (US-PR-09)', () => {
 	const printedLine1 = printJob({ print_job_id: 4, line_number: 1, status: 'printed' });
 	const startedLine2 = printJob({ print_job_id: 5, line_number: 2, status: 'started' });
 
-	it('shows "Waiting for other jobs" instead of Retry while another job of the order is not printed', () => {
+	it('shows "Waiting for other jobs" while another job of the order is not printed', () => {
 		const allJobs = [printedLine1, startedLine2];
 		expect(isWaitingForOtherJobs(printedLine1, allJobs)).toBe(true);
-		expect(canMarkPrinted(printedLine1, allJobs)).toBe(false);
+		expect(isWaitingForDhlBooking(printedLine1, allJobs)).toBe(false);
 	});
 
-	it('shows Retry again when all jobs of the order are printed but DHL failed', () => {
+	it('shows "Waiting for DHL booking" when all jobs are printed but DHL has no booking yet (S3-19)', () => {
 		const allJobs = [printedLine1, { ...startedLine2, status: 'printed' }];
 		expect(isWaitingForOtherJobs(printedLine1, allJobs)).toBe(false);
-		expect(canMarkPrinted(printedLine1, allJobs)).toBe(true);
+		expect(isWaitingForDhlBooking(printedLine1, allJobs)).toBe(true);
+	});
+
+	it('shows no waiting text once the order has its DHL shipment', () => {
+		const booked = { ...printedLine1, shipment_id: 'SHP-000320' };
+		expect(isWaitingForDhlBooking(booked, [booked])).toBe(false);
 	});
 
 	it('does not wait for jobs of another order', () => {
@@ -105,6 +111,7 @@ describe('one package per order (US-PR-09)', () => {
 			'fetch',
 			fakeAnswer({
 				jobs_still_to_print: 0,
+				dhl_booked: true,
 				control_tower_notified: true,
 				warning: null,
 				print_job: { shipment_id: 'SHP-000320' }
@@ -117,6 +124,24 @@ describe('one package per order (US-PR-09)', () => {
 			kind: 'success',
 			message: 'Order ORD-2026-000104 is ready to ship as one package (DHL shipment SHP-000320).'
 		});
+	});
+
+	it('shows the warning when DHL is not reachable: printed, and the booking follows automatically (S3-19)', async () => {
+		const warning = 'Printed. DHL is not reachable now; the shipment will be booked automatically.';
+		vi.stubGlobal(
+			'fetch',
+			fakeAnswer({
+				jobs_still_to_print: 0,
+				dhl_booked: false,
+				control_tower_notified: false,
+				warning,
+				print_job: { shipment_id: null }
+			})
+		);
+
+		const outcome = await markPrinted(printJob({ status: 'started' }));
+
+		expect(outcome).toEqual({ kind: 'warning', message: warning });
 	});
 });
 

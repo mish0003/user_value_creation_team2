@@ -1,5 +1,7 @@
 <script lang="ts">
+  import DeliveryIndicator from '#lib/controltower/DeliveryIndicator.svelte';
   import { formatTimestamp } from '#lib/controltower/time.ts';
+  import {emailLink,phoneLink} from '#lib/controltower/contactLinks.ts';
   import { page } from '$app/state';
   import { loadOrderDetail, type OrderDetail } from '#lib/controltower/orderDetail.ts';
   import ReservationStatus from '#lib/controltower/ReservationStatus.svelte';
@@ -51,12 +53,22 @@
       <dt>Status</dt><dd>{label(order.status)}</dd>
       <dt>Promised delivery date</dt><dd>{order.promised_delivery_date}</dd>
       <dt>Customer type</dt><dd>{order.customer_type}</dd>
-      <dt>Next update from</dt><dd>{order.responsible_partner ?? 'None — delivery complete'}</dd>
+      <dt>Next update from</dt><dd>{order.responsible_partner ?? 'None - delivery complete'}</dd>
       <dt>Last update</dt><dd><time datetime={order.last_update_at}>{formatTimestamp(order.last_update_at)}</time></dd>
+      <dt>Delivery outcome</dt><dd><DeliveryIndicator {order} events={[]} /></dd>
+      <dt>Actual delivery</dt><dd>{formatTimestamp(order.delivered_at)}</dd>
       <dt>Delivery ETA</dt><dd>{formatTimestamp(order.eta)}</dd>
     </dl>
+    <section aria-labelledby="contact-heading">
+      <h2 id="contact-heading">Customer contact</h2>
+      {#if order.contact}
+        <p>{order.contact.name}</p>
+        <p>{#if emailLink(order.contact.email)}<a href={emailLink(order.contact.email)}><span aria-hidden="true">✉</span> {order.contact.email}</a>{:else}{order.contact.email}{/if}</p>
+        <p>{#if phoneLink(order.contact.phone)}<a href={phoneLink(order.contact.phone)}><span aria-hidden="true">☎</span> {order.contact.phone}</a>{:else}{order.contact.phone}{/if}</p>
+      {:else}<p>Customer contact details were not supplied with this order.</p>{/if}
+    </section>
     <h2>Open exceptions</h2>
-    {#if order.open_exceptions.length}<ul>{#each order.open_exceptions as exception}<li>{label(exception)}</li>{/each}</ul>{:else}<p>No open exceptions.</p>{/if}
+    {#if order.open_exceptions.length}<ul>{#each order.open_exceptions as exception, i (i)}<li>{label(exception)}</li>{/each}</ul>{:else}<p>No open exceptions.</p>{/if}
     <h2>Last partner event</h2>
     {#if order.last_event}<p>{label(order.last_event.message_type)} from {order.last_event.source} at <time datetime={order.last_event.sent_at}>{formatTimestamp(order.last_event.sent_at)}</time></p>{:else}<p>No partner event recorded for this order.</p>{/if}
     <ReservationStatus orderNumber={page.params.orderNumber ?? ''} />

@@ -9,17 +9,21 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 // insert into outbox_messages fail, like a full disk or a crash between the two writes. Then the status
 // change must be rolled back too, so there is never a changed job without a queued event.
 
-// No network: DHL always books, the control tower always answers
-vi.mock('../src/services/partnerClients.js', () => ({
-  PARTNER_TIMEOUT_MS: 5000,
+// No network: fake DHL and a fake control tower. They answer, unless a test makes DHL go down.
+const { findCustomerShipment, postBooking } = vi.hoisted(() => ({ findCustomerShipment: vi.fn(), postBooking: vi.fn() }));
+// The real bookingData is kept, so the booking saved in the outbox is the real one
+vi.mock('../src/services/partnerClients.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/services/partnerClients.js')>()),
   postEnvelope: vi.fn(async () => null),
-  bookShipment: vi.fn(async () => 'SHP-000312'),
+  findCustomerShipment,
+  postBooking,
 }));
 
 let directory: string;
 // Loaded after DATABASE_URL points to the temporary database
 let prisma: typeof import('../src/lib/prisma.js').prisma;
 let service: import('../src/services/PrintJobService.js').PrintJobService;
+let outboxService: import('../src/services/OutboxService.js').OutboxService;
 
 beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), 'printing-outbox-'));
@@ -37,12 +41,16 @@ beforeAll(async () => {
   ({ prisma } = await import('../src/lib/prisma.js'));
   const { PrintJobService } = await import('../src/services/PrintJobService.js');
   service = new PrintJobService();
+  ({ outboxService } = await import('../src/services/OutboxService.js'));
 });
 
 beforeEach(async () => {
   await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS outbox_down');
   await prisma.outboxMessage.deleteMany();
   await prisma.printJob.deleteMany();
+  // DHL is up: it has no shipment for the order yet, and books it
+  findCustomerShipment.mockReset().mockResolvedValue({ shipmentId: null, error: null });
+  postBooking.mockReset().mockResolvedValue({ shipmentId: 'SHP-000312', error: null });
 });
 
 afterAll(async () => {
@@ -125,24 +133,58 @@ describe('Machine breakdown and repair', () => {
   });
 });
 
-describe('Printed / ready to ship', () => {
-  it('keeps no shipment number when the printed event cannot be saved; a second click books and saves both', async () => {
+describe('Printed / ready to ship (S3-19: the DHL booking goes through the outbox)', () => {
+  it('books DHL and then tells the control tower, and both messages are marked as sent', async () => {
+    const job = await createJob('started');
+
+    const result = await service.markPrinted(job.id);
+
+    expect(result).toMatchObject({ dhlBooked: true, controlTowerNotified: true });
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { id: job.id } })).shipmentId).toBe('SHP-000312');
+    const messages = await prisma.outboxMessage.findMany({ orderBy: { id: 'asc' } });
+    expect(messages.map((message) => [message.target, message.messageType])).toEqual([
+      ['dhl', 'create_booking'],
+      ['controltower', 'printed'],
+    ]);
+    expect(messages.every((message) => message.sentAt !== null)).toBe(true);
+  });
+
+  it('does not save "printed" when the booking cannot be saved, so the operator can simply try again', async () => {
     const job = await createJob('started');
     await breakTheOutbox();
 
     await expect(service.markPrinted(job.id)).rejects.toThrow();
 
-    // The product is printed (step 6 is kept on purpose), but without a shipment number:
-    // that is the "Retry DHL booking" state, so the operator can click again
-    const afterFailure = await prisma.printJob.findUniqueOrThrow({ where: { id: job.id } });
-    expect(afterFailure).toMatchObject({ status: 'printed', shipmentId: null });
+    // "printed" and the booking are saved together, so neither is saved
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe('started');
     expect(await prisma.outboxMessage.count()).toBe(0);
+    expect(postBooking).not.toHaveBeenCalled();
+  });
 
-    await prisma.$executeRawUnsafe('DROP TRIGGER outbox_down');
+  it('keeps the booking when DHL is down; the retry books it later and tells the control tower once', async () => {
+    const logger = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const job = await createJob('started');
+    findCustomerShipment.mockResolvedValue({ shipmentId: null, error: 'fetch failed' }); // DHL is down
+
     const result = await service.markPrinted(job.id);
 
-    expect(result.printJob.shipmentId).toBe('SHP-000312');
-    const [message] = await prisma.outboxMessage.findMany();
-    expect(message.messageType).toBe('printed');
+    // The product is printed, the booking waits in the outbox, and the control tower hears nothing yet (BR4)
+    expect(result).toMatchObject({ dhlBooked: false, controlTowerNotified: false });
+    expect(await prisma.printJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({ status: 'printed', shipmentId: null });
+    const [waiting] = await prisma.outboxMessage.findMany();
+    expect(waiting).toMatchObject({ target: 'dhl', sentAt: null, attempts: 1, lastError: 'fetch failed', claimedUntil: null });
+
+    // DHL is back: the retry timer books it
+    findCustomerShipment.mockResolvedValue({ shipmentId: null, error: null });
+    await outboxService.deliverPending();
+    // A second round finds nothing left to send
+    await outboxService.deliverPending();
+
+    expect((await prisma.printJob.findUniqueOrThrow({ where: { id: job.id } })).shipmentId).toBe('SHP-000312');
+    expect(postBooking).toHaveBeenCalledOnce();
+    const printed = await prisma.outboxMessage.findMany({ where: { messageType: 'printed' } });
+    expect(printed).toHaveLength(1);
+    expect(printed[0].sentAt).not.toBeNull();
+    logger.mockRestore();
   });
 });

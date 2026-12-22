@@ -166,11 +166,11 @@ function dispatchAnswer(messageType: string, result: Awaited<ReturnType<typeof p
       control_tower_notified: result.controlTowerNotified,
       // After Dispatch: whether DHL booked the transport to the warehouse (null for Resend, which does not book)
       dhl_booked: result.dhlBooked ?? null,
-      dhl_shipment_id: result.dhlShipmentId ?? null,
-      // Only filled when the control tower or DHL could not be reached; the purchase order stays dispatched
+      // Only filled when the control tower or DHL could not be reached; the purchase order stays dispatched and
+      // the outbox sends the message again every 10 seconds (S3-17)
       warning: [
-        result.controlTowerNotified ? null : `Dispatched, but the control tower was not told: ${result.controlTowerError}. Press Resend to try again.`,
-        result.dhlBooked === false ? `DHL could not book the transport to the warehouse: ${result.dhlError}. Book it in the DHL app.` : null,
+        result.controlTowerNotified ? null : `Dispatched, but the control tower was not told yet: ${result.controlTowerError}. It is sent again automatically; press Resend to try right now.`,
+        result.dhlBooked === false ? `DHL could not book the transport to the warehouse yet: ${result.dhlError}. The booking is sent again automatically.` : null,
       ].filter((message) => message !== null).join(' ') || null,
     },
   };
@@ -197,7 +197,7 @@ purchaseOrdersRouter.post('/:po_number/dispatch', asyncHandler(async (req, res) 
   res.json(dispatchAnswer('po_dispatch_result', result));
 }));
 
-// POST /api/purchase-orders/{po_number}/dispatch-notice – the Resend button: sends po_dispatched again
+// POST /api/purchase-orders/{po_number}/dispatch-notice – the Resend button: sends the waiting messages now instead of in 10 seconds
 purchaseOrdersRouter.post('/:po_number/dispatch-notice', asyncHandler(async (req, res) => {
   const { po_number: poNumber } = poNumberParamsSchema.parse(req.params);
   const result = await purchaseOrderService.resendDispatchNotice(poNumber);

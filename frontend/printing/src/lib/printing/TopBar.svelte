@@ -7,7 +7,7 @@
 </script>
 
 <header class="top">
-	<a class="logo" href="/" aria-label="PRINTZ – back to the print queue">PRINT<span>Z</span></a>
+	<a class="logo" href="/" aria-label="PRINTZ, back to the print queue">PRINT<span>Z</span></a>
 	{#if subtitle}<span class="subtitle">{subtitle}</span>{/if}
 
 	{#if counts}
@@ -63,9 +63,7 @@
 	}
 	dt {
 		opacity: 0.75;
-		font-size: 12px;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
+		font-size: 13px;
 	}
 	dd {
 		margin: 0;

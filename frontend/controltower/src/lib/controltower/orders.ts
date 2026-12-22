@@ -1,6 +1,8 @@
 import { api } from '#lib/api.js';
 
 export interface OrderOverview {
+  eta?: string | null;
+  delivered_at?: string | null;
   order_number: string;
   customer_type: 'B2C' | 'B2B';
   status: string;

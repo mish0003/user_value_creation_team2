@@ -1,4 +1,5 @@
 import { GATEWAY_URL } from '#lib/api.js';
+import { SOMETHING_WRONG } from './messages';
 
 // The logged-in customer as the web shop API returns it (login, register, GET /api/auth/me)
 export type Customer = {
@@ -99,14 +100,19 @@ export function checkRegisterForm(form: RegisterForm): Record<string, string> {
 	return fields;
 }
 
+// An error answer of the web shop API; details names the wrong fields
+type ErrorBody = { error?: { message?: string; details?: { field?: string; message: string }[] } } | null;
+
 // Turns an API error into a message and per-field messages for the form
-function toFailure(status: number, body: any): AuthOutcome {
+function toFailure(status: number, body: ErrorBody): AuthOutcome {
 	const error = body?.error;
 	const fields: Record<string, string> = {};
 	for (const detail of error?.details ?? []) {
 		if (detail?.field) fields[detail.field] = detail.message;
 	}
-	return { ok: false, message: error?.message ?? `The web shop answered ${status}.`, fields };
+	// From 500 the problem is on our side, and the message of the API is a technical one
+	if (status >= 500 || !error?.message) return { ok: false, message: SOMETHING_WRONG, fields: {} };
+	return { ok: false, message: error.message, fields };
 }
 
 async function send(path: string, payload: unknown, request: typeof fetch): Promise<AuthOutcome> {
@@ -118,7 +124,7 @@ async function send(path: string, payload: unknown, request: typeof fetch): Prom
 			body: JSON.stringify(payload)
 		});
 	} catch {
-		return { ok: false, message: `The web shop could not be reached. Is the API gateway running on ${GATEWAY_URL}?`, fields: {} };
+		return { ok: false, message: SOMETHING_WRONG, fields: {} };
 	}
 	const body = await response.json().catch(() => null);
 	if (!response.ok) return toFailure(response.status, body);

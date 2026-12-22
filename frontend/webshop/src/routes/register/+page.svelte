@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { checkRegisterForm, register, MIN_PASSWORD_LENGTH, type RegisterForm } from '#lib/webshop/auth.js';
+	import { CHECK_DETAILS } from '#lib/webshop/messages.js';
 	import { session } from '#lib/webshop/session.svelte.js';
 
 	// US-WS-01: a personal account orders as B2C, a business account as B2B
-	let form = $state<RegisterForm>({
+	const form = $state<RegisterForm>({
 		first_name: '',
 		last_name: '',
 		email: '',
@@ -33,7 +34,8 @@
 
 		if (!outcome.ok) {
 			fieldErrors = outcome.fields;
-			errorMessage = outcome.message;
+			// A wrong field says what is wrong next to the field itself
+			errorMessage = Object.keys(outcome.fields).length > 0 ? CHECK_DETAILS : outcome.message;
 			return;
 		}
 		// Registering also logs in, so the customer can order straight away
@@ -43,18 +45,17 @@
 </script>
 
 <svelte:head>
-	<title>GIFTS-4-U – register</title>
+	<title>Create an account | GIFTS-4-U</title>
 </svelte:head>
 
 <div class="mx-auto max-w-xl">
 	<h1>Create an account</h1>
-	<p class="hint mt-2">You need an account to add photos and to place an order.</p>
 
-	<form class="mt-8 grid gap-8" onsubmit={handleSubmit} novalidate>
+	<form class="card mt-6 grid gap-8 p-6 sm:p-8" onsubmit={handleSubmit} novalidate>
 		<fieldset>
 			<legend class="mb-3 font-semibold">Account type</legend>
 			<div class="grid gap-3 sm:grid-cols-2">
-				{#each [{ value: 'personal', title: 'Personal', text: 'I order for myself (B2C)' }, { value: 'business', title: 'Business', text: 'I order on behalf of my company (B2B)' }] as option (option.value)}
+				{#each [{ value: 'personal', title: 'Personal', text: 'I order for myself' }, { value: 'business', title: 'Business', text: 'I order for my company' }] as option (option.value)}
 					<label
 						class="grid cursor-pointer grid-cols-[auto_1fr] items-start gap-3 rounded-md border border-ink/20 p-4 hover:border-ink/40 has-[:checked]:border-brand has-[:checked]:bg-brand-soft has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand"
 					>

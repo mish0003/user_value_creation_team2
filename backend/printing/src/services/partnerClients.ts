@@ -1,4 +1,3 @@
-import { createMeta } from '../lib/messages.js';
 import { getDhlUrl, PRINT_SHOP_ADDRESS } from '../lib/partners.js';
 import { totalWeightKg } from '../lib/weights.js';
 
@@ -29,39 +28,20 @@ interface PartnerAnswer {
   error?: { message?: string };
 }
 
-// Sends one JSON message in the meta/data format and returns the parsed answer.
-// Throws an Error with a readable message when the partner cannot be reached or answers with an error.
-async function postMessage(url: string, messageType: string, data: object): Promise<PartnerAnswer | null> {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ meta: createMeta(messageType), data }),
-    signal: AbortSignal.timeout(PARTNER_TIMEOUT_MS),
-  });
-
-  // Some errors have no JSON body; then we only use the HTTP status
-  const body = (await response.json().catch(() => null)) as PartnerAnswer | null;
-  if (!response.ok) {
-    const reason = body?.error?.message ?? response.statusText;
-    throw new Error(`${response.status} ${reason}`);
-  }
-  return body;
-}
-
 // The different values in a list, written as one text: ['Mug', 'Mug', 'T-shirt'] -> 'Mug, T-shirt'
 export function describeDistinct(values: string[]): string {
   return [...new Set(values)].join(', ');
 }
 
-// POST /bookings at DHL (contracts.md, section 5.3, US-PR-09): ONE booking for the whole order,
+// The "data" of the DHL booking (contracts.md, section 5.3, US-PR-09): ONE booking for the whole order,
 // when all its print jobs are printed. All jobs of an order go to the same address, so they share one package.
 // DHL takes one product type, size and weight, so for a mixed order we send the list and the total weight.
-// Returns the shipment_id, e.g. SHP-000312.
-export async function bookShipment(jobs: PrintJobForShipping[]): Promise<string> {
+// S3-19: the booking is saved in the outbox and sent from there, so it is made once and every retry sends the same text.
+export function bookingData(jobs: PrintJobForShipping[]) {
   // All jobs belong to the same order and have the same delivery address; take it from the first one
   const first = jobs[0];
 
-  const body = await postMessage(`${getDhlUrl()}/bookings`, 'create_booking', {
+  return {
     order_number: first.orderNumber,
     product_type: describeDistinct(jobs.map((job) => job.productType)),
     size: describeDistinct(jobs.map((job) => job.size ?? NO_SIZE)),
@@ -75,13 +55,51 @@ export async function bookShipment(jobs: PrintJobForShipping[]): Promise<string>
       city: first.city,
       country: first.country,
     },
-  });
+  };
+}
 
-  const shipmentId = body?.data?.shipment_id;
-  if (typeof shipmentId !== 'string') {
-    throw new Error('DHL did not return a shipment_id');
+// The answer of a DHL call: the shipment number, or the reason why there is none
+export interface BookingAnswer {
+  shipmentId: string | null;
+  error: string | null;
+}
+
+// S3-19: asks DHL if it already has a shipment to the customer for this order (GET /shipments?order_number=...&leg=...).
+// The outbox asks this before every send, so a booking that DHL made but did not confirm in time is never made twice.
+// Returns { shipmentId: null, error: null } when DHL has none, and an error when DHL cannot be reached.
+export async function findCustomerShipment(orderNumber: string): Promise<BookingAnswer> {
+  const query = new URLSearchParams({ order_number: orderNumber, leg: 'print_to_customer' });
+  try {
+    const response = await fetch(`${getDhlUrl()}/shipments?${query}`, { signal: AbortSignal.timeout(PARTNER_TIMEOUT_MS) });
+    if (!response.ok) return { shipmentId: null, error: `HTTP ${response.status} when asking DHL for shipments` };
+    const body = (await response.json().catch(() => null)) as { data?: { shipments?: { shipment_id?: unknown }[] } } | null;
+    const found = body?.data?.shipments?.find((shipment) => typeof shipment.shipment_id === 'string');
+    return { shipmentId: found ? String(found.shipment_id) : null, error: null };
+  } catch (error) {
+    return { shipmentId: null, error: error instanceof Error ? error.message : 'unknown error' };
   }
-  return shipmentId;
+}
+
+// S3-19: sends one saved booking (the full JSON message from the outbox) to DHL and reads the shipment number.
+// It never throws, so the outbox can save the reason and try again later.
+export async function postBooking(payload: string): Promise<BookingAnswer> {
+  try {
+    const response = await fetch(`${getDhlUrl()}/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      signal: AbortSignal.timeout(PARTNER_TIMEOUT_MS),
+    });
+    const body = (await response.json().catch(() => null)) as PartnerAnswer | null;
+    if (!response.ok) {
+      return { shipmentId: null, error: `HTTP ${response.status}${body?.error?.message ? `: ${body.error.message}` : ''}` };
+    }
+    const shipmentId = body?.data?.shipment_id;
+    if (typeof shipmentId !== 'string') return { shipmentId: null, error: 'DHL did not return a shipment_id' };
+    return { shipmentId, error: null };
+  } catch (error) {
+    return { shipmentId: null, error: error instanceof Error ? error.message : 'unknown error' };
+  }
 }
 
 // #288: the events to the control tower are in controlTowerEvents.ts; they go through the outbox.

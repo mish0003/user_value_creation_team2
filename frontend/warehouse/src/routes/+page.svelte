@@ -25,11 +25,13 @@
 		purchaseOrderLabel,
 		receiptLinesFor,
 		receiptLinesError,
+		createPurchaseOrder,
+		orderQuantityError,
 		receiveGoods,
 		type PurchaseOrder,
 		type ReceiptLine
 	} from '#lib/warehouse/goodsReceipt.js';
-	import { changedStockCells, loadOperatorName, saveOperatorName } from '#lib/warehouse/ui.js';
+	import { changedStockCells, loadOperatorName, matchesStockSearch, saveOperatorName } from '#lib/warehouse/ui.js';
 	import Toast from '#lib/warehouse/Toast.svelte';
 	import ConfirmAction from '#lib/warehouse/ConfirmAction.svelte';
 
@@ -94,7 +96,11 @@
 
 	// Stock table: only the SKUs below their reorder point, when the toggle is on
 	let onlyBelowReorderPoint = $state(false);
-	let shownStock = $derived(onlyBelowReorderPoint ? stock.filter((row) => row.below_reorder_point) : stock);
+	// Stock search (S3-15): part of the SKU or name, so a product is found without scrolling
+	let stockSearch = $state('');
+	let shownStock = $derived(
+		stock.filter((row) => (!onlyBelowReorderPoint || row.below_reorder_point) && matchesStockSearch(row, stockSearch))
+	);
 	// The stock cells whose number just changed ("SKU:field"), so they light up for about a second
 	let flashing = $state<Record<string, boolean>>({});
 	let correctionQuantityInput = $state<HTMLInputElement | null>(null);
@@ -108,8 +114,12 @@
 	let correctionQuantity = $state<number | null>(null);
 	let isCorrecting = $state(false);
 	// Only SKUs on the product list can be corrected, like they are the only ones that can be reserved
-	let correctableStock = $derived(stock.filter((row) => row.on_product_list));
-	let correctionRow = $derived(stock.find((row) => row.sku === correctionSku));
+
+	// Purchase order by hand (S3-12): the SKU whose Order form is open and how many to order from Hong Kong
+	let orderSku = $state('');
+	let orderQuantity = $state<number | null>(null);
+	let isOrdering = $state(false);
+	let orderQuantityInput = $state<HTMLInputElement | null>(null);
 
 	// Goods receipt form (US-WH-09): the open purchase orders to Hong Kong and the quantities that arrived
 	let purchaseOrders = $state<PurchaseOrder[]>([]);
@@ -201,18 +211,71 @@
 			const corrected = replaceStockRow(stock, result.row);
 			highlightChanges(stock, corrected);
 			stock = corrected;
-			correctionQuantity = null;
+			await closeCorrection();
 		}
 		await refresh();
 	}
 
-	// "Correct" on a stock row: fills in the correction form's SKU and puts the cursor in the quantity field
-	async function startCorrection(row: StockRow) {
-		correctionSku = row.sku;
+	// "Correct" on a stock row: opens the correction form under that row and puts the cursor in the quantity field.
+	// Pressing it again (it then reads "Close") closes the form.
+	async function toggleCorrection(row: StockRow) {
 		correctionQuantity = null;
+		if (correctionSku === row.sku) {
+			await closeCorrection();
+			return;
+		}
+		orderSku = ''; // one form at a time
+		correctionSku = row.sku;
 		await tick();
 		correctionQuantityInput?.focus();
-		correctionQuantityInput?.scrollIntoView({ block: 'center' });
+	}
+
+	async function closeCorrection() {
+		const sku = correctionSku;
+		correctionSku = '';
+		correctionQuantity = null;
+		await tick();
+		document.getElementById(`correct-${sku}`)?.focus();
+	}
+
+	// "Order" on a stock row (S3-12): opens the purchase order form under that row, filled in with the SKU's reorder
+	// quantity, and puts the cursor in the quantity field. Pressing it again (it then reads "Close") closes the form.
+	async function toggleOrderForm(row: StockRow) {
+		if (orderSku === row.sku) {
+			await closeOrderForm();
+			return;
+		}
+		correctionSku = ''; // one form at a time
+		correctionQuantity = null;
+		orderSku = row.sku;
+		orderQuantity = row.reorder_quantity;
+		await tick();
+		orderQuantityInput?.select();
+	}
+
+	async function closeOrderForm() {
+		const sku = orderSku;
+		orderSku = '';
+		orderQuantity = null;
+		await tick();
+		document.getElementById(`order-${sku}`)?.focus();
+	}
+
+	// "Send to Hong Kong": saves the purchase order and sends it to Hong Kong, then reloads the tables,
+	// so the stock in Hong Kong goes up and the purchase order shows under Goods receipt
+	async function handlePurchaseOrder(event: SubmitEvent) {
+		event.preventDefault();
+		const error = orderQuantityError(orderQuantity);
+		if (error || orderQuantity === null) {
+			outcome = { kind: 'error', message: error ?? 'Enter the quantity to order.' };
+			return;
+		}
+
+		isOrdering = true;
+		outcome = await createPurchaseOrder(orderSku, orderQuantity);
+		isOrdering = false;
+		if (outcome.kind !== 'error') await closeOrderForm();
+		await refresh();
 	}
 
 	// The operator name is remembered in this browser (there is no login in the warehouse)
@@ -478,53 +541,22 @@
 		<!-- 1. Stock (US-WH-02, US-WH-03, US-WH-15) -->
 		<section id="stock" aria-labelledby="stock-heading" class="grid gap-3">
 			<div class="flex flex-wrap items-end justify-between gap-3">
-				<div>
-					<h2 id="stock-heading">Stock</h2>
-					<p class="hint">
-						Total owned = Hong Kong + in transit + Middelburg. Available = Middelburg − reserved; only that can be sold.
-					</p>
+				<h2 id="stock-heading">Stock</h2>
+				<div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+					<input
+						type="search"
+						class="input w-64"
+						placeholder="Search SKU or name"
+						aria-label="Search stock by SKU or name"
+						bind:value={stockSearch}
+						onkeydown={(event) => event.key === 'Escape' && (stockSearch = '')}
+					/>
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" class="size-4 accent-accent" bind:checked={onlyBelowReorderPoint} />
+						Only below reorder point
+					</label>
 				</div>
-				<label class="flex items-center gap-2 text-sm">
-					<input type="checkbox" class="size-4 accent-accent" bind:checked={onlyBelowReorderPoint} />
-					Only below reorder point
-				</label>
 			</div>
-
-			{#if !isLoading && !errorMessage}
-				<form class="card flex flex-wrap items-end gap-3 p-3" onsubmit={handleCorrection} aria-labelledby="correction-heading">
-					<h3 id="correction-heading" class="w-full">Stock correction</h3>
-					<label class="field">
-						SKU
-						<select class="input min-w-56" bind:value={correctionSku}>
-							<option value="" disabled>Choose a SKU</option>
-							{#each correctableStock as row (row.sku)}
-								<option value={row.sku}>{row.sku} – {row.name}</option>
-							{/each}
-						</select>
-					</label>
-					<label class="field">
-						Corrected quantity in Middelburg
-						<input
-							class="input num w-40"
-							type="number"
-							min="0"
-							step="1"
-							bind:value={correctionQuantity}
-							bind:this={correctionQuantityInput}
-							placeholder="e.g. 5"
-						/>
-					</label>
-					<button type="submit" class="btn-primary" disabled={isCorrecting}>{isCorrecting ? 'Saving…' : 'Save correction'}</button>
-					{#if correctionRow}
-						<p class="hint w-full">
-							Now <span class="tabular-nums">{correctionRow.quantity_on_hand}</span> in Middelburg,
-							<span class="tabular-nums">{correctionRow.quantity_reserved}</span> reserved, re-order point
-							<span class="tabular-nums">{correctionRow.reorder_point}</span>. The quantity cannot be lower than the reserved
-							stock.
-						</p>
-					{/if}
-				</form>
-			{/if}
 
 			{#if isLoading}
 				<div class="card overflow-hidden" aria-busy="true" aria-label="Loading stock">
@@ -550,79 +582,155 @@
 						<caption class="sr-only">Stock per SKU and where it is</caption>
 						<thead class="sticky top-0 z-10 bg-surface text-xs text-ink-soft">
 							<tr class="border-b border-line">
-								<th scope="col" class="px-3 py-2 text-left font-semibold">SKU</th>
-								<th scope="col" class="px-3 py-2 text-left font-semibold">Name</th>
-								<th scope="col" class="num px-3 py-2 font-semibold">Price</th>
-								<th scope="col" class="num px-3 py-2 font-semibold">Hong Kong</th>
-								<th scope="col" class="num px-3 py-2 font-semibold">In transit</th>
-								<th scope="col" class="num px-3 py-2 font-semibold">Middelburg</th>
-								<th scope="col" class="num px-3 py-2 font-semibold">Total owned</th>
-								<th scope="col" class="num px-3 py-2 font-semibold">Reserved</th>
-								<th scope="col" class="num px-3 py-2 font-semibold">Available</th>
-								<th scope="col" class="num px-3 py-2 font-semibold">Reorder point</th>
-								<th scope="col" class="px-3 py-2 text-left font-semibold">Status</th>
-								<th scope="col" class="px-3 py-2 text-left font-semibold">On product list</th>
-								<th scope="col" class="px-3 py-2"><span class="sr-only">Correct</span></th>
+								<th scope="col" class="px-2 py-2 text-left font-semibold">SKU</th>
+								<th scope="col" class="px-2 py-2 text-left font-semibold">Name</th>
+								<th scope="col" class="num px-2 py-2 font-semibold">Price</th>
+								<th scope="col" class="num px-2 py-2 font-semibold">Hong Kong</th>
+								<th scope="col" class="num px-2 py-2 font-semibold">In transit</th>
+								<th scope="col" class="num px-2 py-2 font-semibold">Middelburg</th>
+								<th scope="col" class="num px-2 py-2 font-semibold" title="Hong Kong + in transit + Middelburg">Total owned</th>
+								<th scope="col" class="num px-2 py-2 font-semibold">Reserved</th>
+								<th scope="col" class="num px-2 py-2 font-semibold" title="Middelburg − reserved; only this can be sold">Available</th>
+								<th scope="col" class="num px-2 py-2 font-semibold">Reorder point</th>
+								<th scope="col" class="px-2 py-2 text-left font-semibold">Status</th>
+								<th scope="col" class="px-2 py-2"><span class="sr-only">Actions</span></th>
 							</tr>
 						</thead>
 						<tbody>
 							{#each shownStock as row (row.sku)}
-								<tr class="border-b border-line last:border-b-0 hover:bg-surface">
-									<th
-										scope="row"
-										class="border-l-4 px-3 py-2 text-left font-mono text-xs font-semibold {row.below_reorder_point
-											? 'border-l-warning-edge'
-											: 'border-l-transparent'}"
-									>
-										{row.sku}
-									</th>
-									<td class="px-3 py-2 whitespace-nowrap">
+								{@const isCorrectionOpen = correctionSku === row.sku}
+								{@const isOrderOpen = orderSku === row.sku}
+								{@const isOpen = isCorrectionOpen || isOrderOpen}
+								<tr class="border-b border-line last:border-b-0 hover:bg-surface {isOpen ? 'border-b-0 bg-surface' : ''}">
+									<th scope="row" class="px-2 py-2 text-left font-semibold whitespace-nowrap">{row.sku}</th>
+									<td class="px-2 py-2 whitespace-nowrap">
 										{row.name}
 										<span class="hint ml-1">{[row.size, row.colour].filter(Boolean).join(' · ')}</span>
 									</td>
-									<td class="num px-3 py-2">{formatPrice(row.unit_price_cents)}</td>
+									<td class="num px-2 py-2">{formatPrice(row.unit_price_cents)}</td>
 									{#each [['quantity_hong_kong', row.quantity_hong_kong], ['quantity_in_transit', row.quantity_in_transit], ['quantity_on_hand', row.quantity_on_hand]] as [field, value] (field)}
-										<td class="num px-3 py-2" class:flash={flashing[`${row.sku}:${field}`]}>{value}</td>
+										<td class="num px-2 py-2" class:flash={flashing[`${row.sku}:${field}`]}>{value}</td>
 									{/each}
-									<td class="num px-3 py-2 font-semibold" class:flash={flashing[`${row.sku}:quantity_owned`]}>
+									<td class="num px-2 py-2 font-semibold" class:flash={flashing[`${row.sku}:quantity_owned`]}>
 										{row.quantity_owned}
 									</td>
-									<td class="num px-3 py-2" class:flash={flashing[`${row.sku}:quantity_reserved`]}>{row.quantity_reserved}</td>
-									<td class="num px-3 py-2 font-semibold" class:flash={flashing[`${row.sku}:available_quantity`]}>
+									<td class="num px-2 py-2" class:flash={flashing[`${row.sku}:quantity_reserved`]}>{row.quantity_reserved}</td>
+									<td class="num px-2 py-2 font-semibold" class:flash={flashing[`${row.sku}:available_quantity`]}>
 										{row.available_quantity}
 									</td>
-									<td class="num px-3 py-2 text-ink-soft" class:flash={flashing[`${row.sku}:reorder_point`]}>
+									<td class="num px-2 py-2 text-ink-soft" class:flash={flashing[`${row.sku}:reorder_point`]}>
 										{row.reorder_point}
 									</td>
-									<td class="px-3 py-2">
-										<div class="flex flex-wrap items-center gap-1.5">
-											{#if row.below_reorder_point}
-												<span class="badge-warning">{stockStatusLabel(row)}</span>
-											{:else}
-												<span class="badge-neutral">OK</span>
-											{/if}
-											{#if row.low_stock_alert_open}
-												<span class="hint">{lowStockAlertText(row)}</span>
-											{/if}
-										</div>
+									<td class="px-2 py-2">
+										{#if row.below_reorder_point}
+											<span class="font-semibold whitespace-nowrap text-warning">{stockStatusLabel(row)}</span>
+										{/if}
+										{#if row.low_stock_alert_open}
+											<span class="hint block">{lowStockAlertText(row)}</span>
+										{/if}
+										{#if !row.on_product_list}
+											<span class="hint block">Not sold in the web shop</span>
+										{/if}
 									</td>
-									<td class="px-3 py-2">{row.on_product_list ? 'Yes' : 'No – not sold in the web shop'}</td>
-									<td class="px-3 py-2 text-right">
+									<td class="px-2 py-2 text-right">
 										{#if row.on_product_list}
-											<button
-												type="button"
-												class="btn-quiet"
-												onclick={() => startCorrection(row)}
-												aria-label="Correct the stock of {row.sku}"
-											>
-												Correct
-											</button>
+											<div class="flex justify-end gap-2">
+												<button
+													type="button"
+													id="order-{row.sku}"
+													class="btn-quiet"
+													aria-expanded={isOrderOpen}
+													onclick={() => toggleOrderForm(row)}
+													aria-label="{isOrderOpen ? 'Close the order of' : 'Order from Hong Kong:'} {row.sku}"
+												>
+													{isOrderOpen ? 'Close' : 'Order'}
+												</button>
+												<button
+													type="button"
+													id="correct-{row.sku}"
+													class="btn-quiet"
+													aria-expanded={isCorrectionOpen}
+													onclick={() => toggleCorrection(row)}
+													aria-label="{isCorrectionOpen ? 'Close' : 'Correct'} the stock of {row.sku}"
+												>
+													{isCorrectionOpen ? 'Close' : 'Correct'}
+												</button>
+											</div>
 										{/if}
 									</td>
 								</tr>
+								{#if isOrderOpen}
+									<tr class="border-b border-line bg-surface last:border-b-0">
+										<td colspan="12" class="px-3 pb-3">
+											<form
+												class="flex flex-wrap items-end gap-3 border-t border-line pt-3"
+												onsubmit={handlePurchaseOrder}
+												aria-label="Order {row.sku} from Hong Kong"
+											>
+												<label class="field">
+													Quantity to order from Hong Kong
+													<input
+														class="input num w-40"
+														type="number"
+														min="1"
+														step="1"
+														bind:value={orderQuantity}
+														bind:this={orderQuantityInput}
+														onkeydown={(event) => event.key === 'Escape' && closeOrderForm()}
+													/>
+												</label>
+												<button type="button" class="btn-secondary" onclick={closeOrderForm}>Cancel</button>
+												<button type="submit" class="btn-primary" disabled={isOrdering}>
+													{isOrdering ? 'Sending…' : 'Send to Hong Kong'}
+												</button>
+												<p class="hint basis-full">
+													Filled in with the reorder quantity of {row.sku}. The purchase order then shows under Goods receipt.
+												</p>
+											</form>
+										</td>
+									</tr>
+								{/if}
+								{#if isCorrectionOpen}
+									<tr class="border-b border-line bg-surface last:border-b-0">
+										<td colspan="12" class="px-3 pb-3">
+											<form
+												class="flex flex-wrap items-end gap-3 border-t border-line pt-3"
+												onsubmit={handleCorrection}
+												aria-label="Correct the stock of {row.sku}"
+											>
+												<label class="field">
+													Counted quantity in Middelburg
+													<input
+														class="input num w-40"
+														type="number"
+														min="0"
+														step="1"
+														bind:value={correctionQuantity}
+														bind:this={correctionQuantityInput}
+														onkeydown={(event) => event.key === 'Escape' && closeCorrection()}
+														placeholder="e.g. 5"
+													/>
+												</label>
+												<button type="button" class="btn-secondary" onclick={closeCorrection}>Cancel</button>
+												<button type="submit" class="btn-primary" disabled={isCorrecting}>
+													{isCorrecting ? 'Saving…' : 'Save correction'}
+												</button>
+												<p class="hint basis-full">
+													Now <span class="tabular-nums">{row.quantity_on_hand}</span> in Middelburg,
+													<span class="tabular-nums">{row.quantity_reserved}</span> reserved. The quantity cannot be lower than
+													the reserved stock.
+												</p>
+											</form>
+										</td>
+									</tr>
+								{/if}
 							{:else}
 								<tr>
-									<td colspan="13" class="px-3 py-4 text-ink-soft">No SKU is below its reorder point.</td>
+									<td colspan="12" class="px-3 py-4 text-ink-soft">
+										{stockSearch.trim()
+											? `No product matches "${stockSearch.trim()}"${onlyBelowReorderPoint ? ' below its reorder point' : ''}.`
+											: 'No SKU is below its reorder point.'}
+									</td>
 								</tr>
 							{/each}
 						</tbody>
@@ -665,7 +773,7 @@
 									{#each receiptLines as line (line.line_number)}
 										<tr class="border-b border-line last:border-b-0">
 											<td class="py-1.5 pr-3 tabular-nums">{line.line_number}</td>
-											<td class="py-1.5 pr-3 font-mono text-xs font-semibold">{line.sku}</td>
+											<td class="py-1.5 pr-3 font-semibold">{line.sku}</td>
 											<td class="num py-1.5 pr-3">{line.requested_quantity}</td>
 											<td class="num py-1.5">
 												<input

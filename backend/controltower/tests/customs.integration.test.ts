@@ -7,7 +7,7 @@ import Database from 'better-sqlite3';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { envelope, example } from './helpers/events.js';
+import { example } from './helpers/events.js';
 
 // US-CT-05 through real HTTP and a real SQLite database. A customs hold is a supply problem: the warehouse only accepts
 // orders whose stock it reserved, so no order waits for a held shipment. The messages go to the feed; no order changes.

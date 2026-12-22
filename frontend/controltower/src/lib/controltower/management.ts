@@ -1,6 +1,6 @@
 import { api } from '#lib/api.js';
 import type { Role } from './role';
-export type Metric = 'on_time_delivery_rate' | 'cycle_time_hours' | 'return_rate' | 'stock_shortages' | 'print_turnaround_hours';
+export type Metric = 'on_time_delivery_rate' | 'cycle_time_hours' | 'stock_shortages' | 'print_turnaround_hours';
 export interface Evidence {
     reference: string;
     order_number: string | null;
@@ -11,7 +11,6 @@ export interface Week {
     delivered_orders: number;
     on_time_delivery_rate: number | null;
     cycle_time_hours: number | null;
-    return_rate: number | null;
     stock_shortages: number;
     print_turnaround_hours: number | null;
     evidence: Record<Metric, Evidence[]>;
@@ -24,7 +23,7 @@ export interface Report {
         orders: number;
     }[];
 }
-export const metricNames: Record<Metric, string> = { on_time_delivery_rate: 'On-time delivery rate', cycle_time_hours: 'Average order cycle time', return_rate: 'Return rate', stock_shortages: 'Stock shortage reports', print_turnaround_hours: 'Average print turnaround' };
+export const metricNames: Record<Metric, string> = { on_time_delivery_rate: 'On-time delivery rate', cycle_time_hours: 'Average order cycle time', stock_shortages: 'Stock shortage reports', print_turnaround_hours: 'Average print turnaround' };
 export function formatMetric(key: Metric, value: number | null) {
     if (value === null)
         return 'Not available';

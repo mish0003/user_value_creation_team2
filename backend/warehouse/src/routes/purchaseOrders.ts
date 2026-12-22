@@ -90,6 +90,37 @@ purchaseOrdersRouter.get('/', asyncHandler(async (req, res) => {
   });
 }));
 
+// Body of POST /api/purchase-orders in the meta/data format; only "data" is used (S3-12).
+// One SKU and how many to order from Hong Kong.
+const newPurchaseOrderSchema = z.object({
+  data: z.object({
+    sku: z.string().refine(isValidSku, SKU_FORMAT_MESSAGE), // WH-01: e.g. SKU02LW
+    quantity: z.number().int().positive().max(100_000),
+  }),
+});
+
+// POST /api/purchase-orders – a purchase order made by hand on the warehouse page (S3-12).
+// Saves it as PENDING with the next PO number and sends create_purchase_order to Hong Kong through the outbox.
+// When Hong Kong accepted it, the answer shows SENT_TO_SUPPLIER; otherwise it stays PENDING with a warning,
+// and the outbox keeps sending it until Hong Kong has it.
+// Our own endpoint for our own page (contracts.md, section 5: services add their own frontend endpoints).
+purchaseOrdersRouter.post('/', asyncHandler(async (req, res) => {
+  const { data } = newPurchaseOrderSchema.parse(req.body);
+
+  const result = await purchaseOrderService.createPurchaseOrder(data.sku, data.quantity);
+
+  res.status(201).json({
+    meta: createMeta('purchase_order_created'),
+    data: {
+      purchase_order: toPurchaseOrderSummary(result.order),
+      hong_kong_notified: result.hongKongNotified,
+      warning: result.hongKongNotified
+        ? null
+        : `Hong Kong has not received it yet (${result.hongKongError}); the warehouse keeps trying`,
+    },
+  });
+}));
+
 // Optional body of POST /api/purchase-orders/{po_number}/arrived: DHL may send its shipment id
 const arrivedSchema = z.object({
   data: z.object({ shipment_id: z.string().min(1).optional() }).optional(),
@@ -147,7 +178,7 @@ purchaseOrdersRouter.post('/:po_number/receipt', asyncHandler(async (req, res) =
       control_tower_notified: result.controlTowerNotified,
       warning: result.controlTowerNotified
         ? null
-        : `Goods received, but the control tower was not told (${result.controlTowerError})`,
+        : `Goods received, but the control tower has not been told yet (${result.controlTowerError}); the warehouse keeps trying`,
       quantity_mismatches: mismatches,
     },
   });

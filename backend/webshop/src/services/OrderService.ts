@@ -5,7 +5,7 @@ import { formatOrderNumber } from '../lib/orderNumber.js';
 import { cleanText, photoUrl } from '../lib/photos.js';
 import { calculatePromisedDeliveryDate, isRequiredDateAllowed } from '../lib/deliveryDate.js';
 import { customerTypeFor } from '../lib/accounts.js';
-import { findShortfalls, linesOverLimit, MAX_B2C_QUANTITY_PER_LINE, numberLines, totalQuantityBySku, type RequestedLine } from '../lib/orderRules.js';
+import { findShortfalls, numberLines, totalQuantityBySku, type RequestedLine } from '../lib/orderRules.js';
 import {
   fetchAvailableQuantity,
   getControlTowerOrder,
@@ -35,6 +35,7 @@ export interface AddressInput {
 export interface PlaceOrderInput {
   lines: RequestedLine[];
   delivery_address: AddressInput;
+  phone: string; // for questions about the order; goes to the control tower with the name and email of the account
   required_delivery_date?: string; // YYYY-MM-DD; empty means the promised date
 }
 
@@ -121,7 +122,7 @@ export class OrderService {
   }
 
   // Checks everything about an order that can be checked without reserving stock:
-  // every product exists, the quantities are allowed for this customer, and the required date is not too early.
+  // every product exists, the photos belong to this customer, and the preferred date is not too early.
   async prepareOrder(input: PlaceOrderInput, customer: Customer, now = new Date()): Promise<PreparedOrder> {
     const customerType = customerTypeFor(customer.accountType);
 
@@ -143,19 +144,11 @@ export class OrderService {
         (line.photo_file && notOwned.has(line.photo_file) ? [{ field: `lines.${index}.photo_file`, message: 'Upload this photo again' }] : [])));
     }
 
-    // US-WS-06: only a business account may order more than 1000 of a product
-    const overLimit = linesOverLimit(input.lines, customerType);
-    if (overLimit.length > 0) {
-      throw new AppError(400, 'VALIDATION_ERROR', `You can order at most ${MAX_B2C_QUANTITY_PER_LINE} per product. For larger quantities, use a business account.`, overLimit.map((index) => ({
-        field: `lines.${index}.quantity`, message: `must be at most ${MAX_B2C_QUANTITY_PER_LINE}`,
-      })));
-    }
-
-    // US-WS-07: promised = order date + 5 working days; the required date may not be earlier
+    // US-WS-07: promised = order date + 5 working days; the date the customer prefers may not be earlier
     const { promisedDeliveryDate } = this.getDeliveryDates(now);
     const requiredDeliveryDate = input.required_delivery_date || promisedDeliveryDate;
     if (!isRequiredDateAllowed(requiredDeliveryDate, promisedDeliveryDate)) {
-      throw new AppError(400, 'VALIDATION_ERROR', `The required delivery date may not be before ${promisedDeliveryDate}`, [
+      throw new AppError(400, 'VALIDATION_ERROR', `The preferred delivery date may not be before ${promisedDeliveryDate}`, [
         { field: 'required_delivery_date', message: `must be ${promisedDeliveryDate} or later` },
       ]);
     }
@@ -230,6 +223,7 @@ export class OrderService {
             postalCode: address.postal_code,
             city: address.city,
             country: address.country,
+            contactPhone: input.phone,
             requiredDeliveryDate,
             promisedDeliveryDate,
             createdAt: now,
@@ -267,12 +261,18 @@ export class OrderService {
 
         // Event for the control tower: new order, status received_reserved (contracts.md, section 6).
         // company_name is the company of a business account (US-WS-06), null for B2C.
+        // contact is the customer who placed the order, so the control tower can reach them; the recipient can be someone else.
         const orderCreated = {
           meta: createMeta('order_created'),
           data: {
             order_number: orderNumber,
             customer_type: customerType,
             company_name: customer.companyName,
+            contact: {
+              name: `${customer.firstName} ${customer.lastName}`,
+              email: customer.email,
+              phone: input.phone,
+            },
             lines: lines.map((line) => ({
               line_number: line.line_number,
               sku: line.sku,

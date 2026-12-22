@@ -37,8 +37,8 @@ let mugAvailableBefore; // available mugs before this run reserves anything (US-
 let mugBeforePick; // the mug's stock row just before 'Sent to print' (US-WH-10)
 let animalOnHandBefore; // SKU01MW on hand before the stock correction, to put it back afterwards (US-WH-15)
 let receivedPoNumber; // the purchase order received by the goods receipt test (US-WH-09)
-let mugBeforeReturn; // the mug's stock row just before the sellable return (US-WH-11)
-const PICK_QUANTITY = 2; // mugs sent to print for ORDER_C: 1 comes back sellable, 1 written off (US-WH-11)
+let createdPoNumber; // the purchase order made by hand (S3-12)
+const PICK_QUANTITY = 2; // mugs sent to print for ORDER_C (US-WH-10)
 let animalReorderBefore; // SKU01MW reorder point and quantity before the change, to put them back (US-WH-16)
 
 // A POST /api/reservations body for one mug (contracts.md, section 5.1)
@@ -441,6 +441,40 @@ const tests = [
     check: (res) => res.data.error.code === 'NOT_FOUND',
   },
   {
+    // S3-12: a purchase order made by hand is saved (PENDING until Hong Kong accepted it) and sent to Hong Kong
+    // through the outbox; the ordered quantity counts as stock in Hong Kong
+    name: 'Create a purchase order by hand', expect: 201,
+    fn: async () => {
+      const before = await stockRowOf('SKU03MP');
+      const res = await request('POST', '/api/purchase-orders', {
+        body: { meta: { message_type: 'create_purchase_order', source: 'smoke-test', version: 1 }, data: { sku: 'SKU03MP', quantity: 5 } },
+      });
+      createdPoNumber = res.data.data?.purchase_order?.po_number;
+      return { status: res.status, data: { answer: res.data.data, before, after: await stockRowOf('SKU03MP') } };
+    },
+    check: (res) => /^PO-\d{4}-\d{6}$/.test(res.data.answer.purchase_order.po_number)
+      && ['PENDING', 'SENT_TO_SUPPLIER'].includes(res.data.answer.purchase_order.status)
+      && res.data.answer.purchase_order.trigger_type === 'MANUAL_OVERRIDE'
+      && res.data.answer.purchase_order.lines[0].sku === 'SKU03MP' && res.data.answer.purchase_order.lines[0].requested_quantity === 5
+      && typeof res.data.answer.hong_kong_notified === 'boolean'
+      && res.data.after.quantity_hong_kong === res.data.before.quantity_hong_kong + 5,
+  },
+  {
+    name: 'A purchase order made by hand shows under goods receipt', expect: 200,
+    fn: () => request('GET', '/api/purchase-orders?open=true'),
+    check: (res) => res.data.data.purchase_orders.some((po) => po.po_number === createdPoNumber),
+  },
+  {
+    name: 'A purchase order for a SKU that is not on the product list', expect: 404,
+    fn: () => request('POST', '/api/purchase-orders', { body: { data: { sku: 'SKU09XX', quantity: 5 } } }),
+    check: (res) => res.data.error.code === 'NOT_FOUND',
+  },
+  {
+    name: 'A purchase order needs a quantity of 1 or more', expect: 400,
+    fn: () => request('POST', '/api/purchase-orders', { body: { data: { sku: 'SKU03MP', quantity: 0 } } }),
+    check: (res) => res.data.error.code === 'VALIDATION_ERROR',
+  },
+  {
     name: 'Reserve stock for an order to send to print', expect: 201,
     fn: () => request('POST', '/api/reservations', { body: reservationBody(ORDER_C, PICK_QUANTITY) }),
   },
@@ -470,55 +504,6 @@ const tests = [
     name: 'Sent to print twice', expect: 409,
     fn: () => request('POST', `/api/orders/${ORDER_C}/sent-to-print`),
     check: (res) => res.data.error.code === 'DUPLICATE',
-  },
-  {
-    // US-WH-11: the shipped (picked) line can come back
-    name: 'Shipped order lines can be returned', expect: 200,
-    fn: () => request('GET', `/api/orders/${ORDER_C}/returns`),
-    check: (res) => res.data.data.lines.length === 1
-      && res.data.data.lines[0].quantity_shipped === PICK_QUANTITY
-      && res.data.data.lines[0].returnable_quantity === PICK_QUANTITY,
-  },
-  {
-    // US-WH-11: "Sellable products are added back to the available stock"
-    name: 'A sellable return goes back into the available stock', expect: 200,
-    fn: async () => {
-      mugBeforeReturn = await mugStock();
-      const res = await request('POST', `/api/orders/${ORDER_C}/returns`, {
-        body: { data: { lines: [{ line_number: 1, quantity: 1, condition: 'SELLABLE' }], operator_id: 'Smoke test' } },
-      });
-      return { status: res.status, data: { before: mugBeforeReturn, after: await mugStock() } };
-    },
-    check: (res) => res.data.after.quantity_on_hand === res.data.before.quantity_on_hand + 1
-      && res.data.after.available_quantity === res.data.before.available_quantity + 1,
-  },
-  {
-    // A written-off product is recorded, but the stock does not change
-    name: 'A written-off return leaves the stock unchanged', expect: 200,
-    fn: async () => {
-      const before = await mugStock();
-      const res = await request('POST', `/api/orders/${ORDER_C}/returns`, {
-        body: { data: { lines: [{ line_number: 1, quantity: 1, condition: 'WRITTEN_OFF' }] } },
-      });
-      return { status: res.status, data: { before, after: await mugStock(), lines: res.data.data?.lines } };
-    },
-    check: (res) => res.data.after.quantity_on_hand === res.data.before.quantity_on_hand
-      && res.data.lines[0].quantity_returned === PICK_QUANTITY && res.data.lines[0].returnable_quantity === 0,
-  },
-  {
-    name: 'Nothing more comes back than was shipped', expect: 400,
-    fn: () => request('POST', `/api/orders/${ORDER_C}/returns`, {
-      body: { data: { lines: [{ line_number: 1, quantity: 1, condition: 'SELLABLE' }] } },
-    }),
-    check: (res) => res.data.error.code === 'VALIDATION_ERROR',
-  },
-  {
-    // A reserved line never left the warehouse, so it cannot come back
-    name: 'A line that was never shipped cannot be returned', expect: 409,
-    fn: () => request('POST', '/api/orders/ORD-2026-000101/returns', {
-      body: { data: { lines: [{ line_number: 1, quantity: 1, condition: 'SELLABLE' }] } },
-    }),
-    check: (res) => res.data.error.code === 'INVALID_STATUS',
   },
 ];
 

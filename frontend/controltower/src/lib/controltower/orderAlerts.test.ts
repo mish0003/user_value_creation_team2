@@ -8,12 +8,24 @@ describe('stakeholder delivery urgency', () => {
   it('does not invent urgency for invalid dates', () => expect(deliveryUrgency('2026-02-30', '2026-03-01')).toBe('Urgency not set'));
 });
 describe('US-CT-09 alert information', () => {
-  const types = ['out_of_stock', 'in_customs', 'print_breakdown', 'carrier_capacity_shortage', 'failed_delivery', 'return', 'missed_status_update', 'late_delivery', 'new_partner_problem'];
+  const types = ['out_of_stock', 'in_customs', 'print_breakdown', 'carrier_capacity_shortage', 'shipment_unknown', 'failed_delivery', 'missed_status_update', 'late_delivery', 'new_partner_problem'];
   it.each(types)('fills all four fields and the affected order for %s', (type) => {
     const [alert] = buildOrderAlerts([{ ...order, open_exceptions: [type] }], [], new Date('2026-12-06T10:00:00Z'));
     expect(alert.order_number).toBe(order.order_number);
     for (const field of ['issue', 'urgency', 'responsible_party', 'next_action'] as const) expect(alert[field].trim().length).toBeGreaterThan(0);
-    expect(alert.urgency).toBe('Medium');
+    const expectedUrgency = type === 'carrier_capacity_shortage' || type === 'shipment_unknown' ? 'High' : 'Medium';
+    expect(alert.urgency).toBe(expectedUrgency);
+  });
+  it('marks capacity shortage, unknown package, and incorrect address as High urgency even when on time', () => {
+    const onTime = new Date('2026-12-01T10:00:00Z');
+    expect(buildOrderAlerts([{ ...order, open_exceptions: ['carrier_capacity_shortage'] }], [], onTime)[0].urgency).toBe('High');
+    expect(buildOrderAlerts([{ ...order, open_exceptions: ['shipment_unknown'] }], [], onTime)[0].urgency).toBe('High');
+
+    const wrongAddress = { meta: { message_type: 'delivery_failed', source: 'dhl', sent_at: '2026-12-01T09:00:00Z' }, data: { order_number: order.order_number, reason: 'incorrect_address' } };
+    expect(buildOrderAlerts([{ ...order, open_exceptions: ['failed_delivery'] }], [wrongAddress], onTime)[0].urgency).toBe('High');
+
+    const notHome = { meta: { message_type: 'delivery_failed', source: 'dhl', sent_at: '2026-12-01T09:00:00Z' }, data: { order_number: order.order_number, reason: 'customer_not_home' } };
+    expect(buildOrderAlerts([{ ...order, open_exceptions: ['failed_delivery'] }], [notHome], onTime)[0].urgency).toBe('Low');
   });
   it('suggests contacting the supplier for customs and printing for a breakdown', () => {
     const alerts = buildOrderAlerts([{ ...order, open_exceptions: ['in_customs', 'print_breakdown'] }], []);
@@ -50,4 +62,10 @@ describe('US-CT-11 print breakdown shows the expected repair time', () => {
     const otherOrder = breakdown('2026-12-04T08:00:00Z', '2026-12-04T13:00:00Z', ['ORD-2026-999999']);
     expect(buildOrderAlerts([brokenOrder], [otherOrder])[0].issue).toBe('Printing machine breakdown');
   });
+});
+
+// Sprint 3 explicitly removes return handling, including legacy stored exceptions.
+it('does not turn a legacy return into an alert but retains unrelated exceptions',()=>{
+ const result=buildOrderAlerts([{...order,open_exceptions:['return','new_partner_problem']}],[]);
+ expect(result.map(item=>item.exception_type)).toEqual(['new_partner_problem']);
 });

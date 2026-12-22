@@ -12,7 +12,7 @@ export type PurchaseOrderLine = {
 // One purchase order to Hong Kong (GET /api/purchase-orders)
 export type PurchaseOrder = {
 	po_number: string; // e.g. PO-2026-000045
-	status: string; // PENDING, SENT_TO_SUPPLIER, IN_TRANSIT or RECEIVED
+	status: string; // PENDING (Hong Kong not reached yet), SENT_TO_SUPPLIER, IN_TRANSIT, ARRIVED or RECEIVED
 	trigger_type: string;
 	expected_delivery: string | null;
 	created_at: string;
@@ -55,13 +55,18 @@ export async function loadOpenPurchaseOrders(): Promise<PurchaseOrder[]> {
 	return body.data.purchase_orders;
 }
 
-// The text in the purchase order dropdown, e.g. "PO-2026-000045 – 200 × SKU02LW, 100 × SKU01SB (in transit)".
-// "(arrived)" when DHL delivered it at the warehouse and it waits for the goods receipt.
+// The text in the purchase order dropdown, e.g. "PO-2026-000045: 200 × SKU02LW, 100 × SKU01SB (in transit)".
+// "(arrived)" when DHL delivered it at the warehouse and it waits for the goods receipt;
+// "(waiting for Hong Kong)" while Hong Kong has not received a purchase order made by hand yet (S3-12).
 export function purchaseOrderLabel(order: PurchaseOrder): string {
 	const lines = order.lines.map((line) => `${line.requested_quantity} × ${line.sku}`).join(', ');
-	const labels: Record<string, string> = { IN_TRANSIT: ' (in transit)', ARRIVED: ' (arrived)' };
+	const labels: Record<string, string> = {
+		PENDING: ' (waiting for Hong Kong)',
+		IN_TRANSIT: ' (in transit)',
+		ARRIVED: ' (arrived)'
+	};
 	const status = labels[order.status] ?? '';
-	return `${order.po_number} – ${lines}${status}`;
+	return `${order.po_number}: ${lines}${status}`;
 }
 
 // The form lines for a chosen purchase order, filled in with the ordered quantity, so a full delivery is one click
@@ -121,4 +126,45 @@ export async function receiveGoods(poNumber: string, lines: ReceiptLine[], opera
 		return { kind: 'error', message };
 	}
 	return receiptOutcome(body.data);
+}
+
+// The answer of POST /api/purchase-orders: a purchase order made by hand (S3-12)
+export type PurchaseOrderCreatedAnswer = {
+	purchase_order: PurchaseOrder;
+	hong_kong_notified: boolean;
+	warning: string | null; // set while Hong Kong has not received it; the warehouse keeps sending it
+};
+
+// Checks the quantity of a new purchase order before sending. Returns the error to show, or null when it is fine.
+export function orderQuantityError(quantity: number | null): string | null {
+	if (quantity === null || !Number.isInteger(quantity) || quantity < 1) {
+		return 'The quantity to order must be a whole number of 1 or more.';
+	}
+	return null;
+}
+
+// The text shown after making a purchase order (S3-12)
+export function purchaseOrderCreatedOutcome(answer: PurchaseOrderCreatedAnswer): GoodsReceiptOutcome {
+	const order = answer.purchase_order;
+	const lines = order.lines.map((line) => `${line.requested_quantity} × ${line.sku}`).join(', ');
+	if (answer.warning) return { kind: 'warning', message: `${order.po_number} for ${lines} is saved. ${answer.warning}.` };
+	return { kind: 'success', message: `${order.po_number} for ${lines} is sent to Hong Kong. It shows under Goods receipt.` };
+}
+
+// "Send to Hong Kong" in the Order form of a stock row (S3-12): one SKU and a quantity.
+// We use fetch here instead of api(), because we need the error message from the answer body.
+export async function createPurchaseOrder(sku: string, quantity: number): Promise<GoodsReceiptOutcome> {
+	const response = await fetch(`${GATEWAY_URL}/warehouse/api/purchase-orders`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ data: { sku, quantity } })
+	});
+	const body = await response.json().catch(() => null);
+
+	if (!response.ok) {
+		// e.g. 404 NOT_FOUND (not on the product list) or 400 VALIDATION_ERROR
+		const message = body?.error?.message ?? `${response.status} ${response.statusText}`;
+		return { kind: 'error', message };
+	}
+	return purchaseOrderCreatedOutcome(body.data);
 }

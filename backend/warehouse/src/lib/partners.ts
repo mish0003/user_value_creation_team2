@@ -8,3 +8,7 @@ export function getControlTowerUrl(): string {
 export function getDhlUrl(): string {
   return process.env.DHL_URL || 'http://localhost:3005/api';
 }
+
+export function getHongKongUrl(): string {
+  return process.env.HONGKONG_URL || 'http://localhost:3003/api';
+}

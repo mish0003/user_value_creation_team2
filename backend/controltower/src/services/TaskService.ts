@@ -58,7 +58,7 @@ export class TaskService {
         const tasks = stockTasks(events);
         const opening: Record<string, string> = { failed_delivery: 'delivery_failed', print_breakdown: 'print_breakdown', carrier_capacity_shortage: 'capacity_shortage' };
         for (const order of orders)
-            for (const type of JSON.parse(order.openExceptions) as string[]) {
+            for (const type of (JSON.parse(order.openExceptions) as string[]).filter(type => type !== 'return')) {
                 const event = events.find(e => e.messageType === (opening[type] ?? type) && e.orderNumbers.includes(`"${order.orderNumber}"`));
                 const label = type.replaceAll('_', ' ');
                 const transit = events.find(e => e.messageType === 'in_transit' && e.orderNumbers.includes(`"${order.orderNumber}"`));

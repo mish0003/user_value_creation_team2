@@ -32,7 +32,7 @@ npm run test:api       # smoke test against the running server (npm run dev firs
 | `POST` | `/api/purchase-orders` | A new purchase order from the warehouse; answers with the planned dispatch date | HK-01, HK-02 (US-HK-02) |
 | `GET` | `/api/purchase-orders/{po_number}` | Status of one purchase order: `status`, `eta`, `planned_dispatch_date`, `lines`, plus `shipments[]` for our detail page (`asn_number`, `status` `in_transit`/`in_customs`, `dispatched_at`, `eta`, `dispatch_notice_sent`, `customs_location`, `expected_release_date`, `lines`) | HK-08, US-HK-04 |
 | `POST` | `/api/purchase-orders/{po_number}/dispatch` | The *Dispatch* button: ships every line in full and sends `po_dispatched` to the control tower | HK-03 |
-| `POST` | `/api/purchase-orders/{po_number}/dispatch-notice` | The *Resend* button: sends `po_dispatched` again when the control tower was down | HK-03 |
+| `POST` | `/api/purchase-orders/{po_number}/dispatch-notice` | The *Resend* button: sends the waiting outbox messages now instead of in 10 seconds (see *Outbox*) | HK-03, S3-17 |
 | `POST` | `/api/purchase-orders/{po_number}/customs-hold` | The *Place on customs hold* button: holds the shipment at `customs_location` until `expected_release_date` and sends `customs_hold` to the control tower | HK-04 (US-HK-09) |
 | `POST` | `/api/purchase-orders/{po_number}/customs-release` | The *Release from customs* button: puts the shipment back in transit and sends `customs_released` to the control tower | HK-04 (US-HK-10) |
 
@@ -122,7 +122,7 @@ Pressing *Dispatch* on the Hong Kong page:
 1. creates one shipment (`ASN-000045` for `PO-2026-000045`) with **every line in full**; to ship fewer units, see *Dispatch fewer units (US-HK-11)* below,
 2. sets the ETA at the warehouse to the dispatch date + the lead time from the settings page (US-HK-07, default 21 days),
 3. marks the purchase order as `dispatched`,
-4. sends `po_dispatched` to the control tower (contracts.md, section 6), where it shows in the message feed:
+4. saves `po_dispatched` for the control tower (contracts.md, section 6) in the outbox and sends it; it shows in the message feed:
 
 ```json
 {
@@ -138,9 +138,9 @@ Pressing *Dispatch* on the Hong Kong page:
 
 The ETA is a date, but the control tower expects timestamps in events, so it is sent as midnight UTC of that day.
 
-Steps 1–3 happen in one transaction. If the control tower cannot be reached, the purchase order **stays dispatched** and the page shows a warning and a *Resend* button. *Resend* sends the same notice with the **same `message_id`**, which the shipment stores, so the control tower recognises a repeat (contracts.md, section 2).
+Steps 1–4 and the DHL booking below are saved in **one transaction**, then both messages are sent right away. If the control tower cannot be reached, the purchase order **stays dispatched**, the page shows a warning, and the outbox sends the notice again every 10 seconds (see *Outbox*). *Resend* does not wait for that. The notice always has the **same `message_id`**, which the shipment stores, so the control tower recognises a repeat (contracts.md, section 2).
 
-After the dispatch, Hong Kong books the transport with DHL: `POST {DHL_URL}/api/bookings` (`create_booking`, as Printing sends it) with `order_number` = the PO number, `leg: "hk_to_warehouse"`, `product_type` (e.g. `Blanks: SKU02LW × 200, SKU01SB × 100`), `size: "L"`, `weight_kg` (an estimate of 0.5 kg per unit, because the Hong Kong data has no weights) and the pickup (Hong Kong supplier) and delivery (warehouse) addresses. The shipment then shows up in DHL under the PO number. If DHL cannot be reached or refuses, the purchase order stays dispatched and the page shows a warning. Without `DHL_URL` nothing is booked. DHL accepts PO numbers and the leg from Mees's DHL multi-leg PR on.
+With the dispatch, Hong Kong books the transport with DHL through the outbox: `POST {DHL_URL}/api/bookings` (`create_booking`, as Printing sends it) with `order_number` = the PO number, `leg: "hk_to_warehouse"`, `product_type` (e.g. `Blanks: SKU02LW × 200, SKU01SB × 100`), `size: "L"`, `weight_kg` (an estimate of 0.5 kg per unit, because the Hong Kong data has no weights) and the pickup (Hong Kong supplier) and delivery (warehouse) addresses. The shipment then shows up in DHL under the PO number. If DHL cannot be reached or refuses, the purchase order stays dispatched, the page shows a warning and the outbox sends the booking again. Without `DHL_URL` nothing is booked. DHL accepts PO numbers and the leg from Mees's DHL multi-leg PR on.
 
 Environment variables for dispatching (see `.env.example`):
 
@@ -148,6 +148,16 @@ Environment variables for dispatching (see `.env.example`):
 CONTROLTOWER_URL=http://localhost:3006/api   # in Docker Compose: http://controltower:3006/api
 DHL_URL=http://localhost:3005                 # in Docker Compose: http://dhl:3005; with or without /api
 ```
+
+## Outbox (S3-17)
+
+Every message Hong Kong sends is **saved first** in the table `outbox_messages`, in the same transaction as the change it is about, and then sent: `po_dispatched`, `customs_hold` and `customs_released` to the control tower, and `create_booking` to DHL. It is the same outbox as the web shop and DHL have (`src/services/OutboxService.ts` is a copy of DHL's).
+
+- A message that could not be delivered keeps `sent_at` empty and is **sent again every 10 seconds**, and straight away when the service starts, until the partner has it. `attempts` and `last_error` show what happened.
+- The saved message is sent unchanged, so a retry has the **same `meta.message_id`**. The control tower recognises a `message_id` it has seen and changes nothing (`202` with `duplicate: true`); a `409` also counts as delivered (contracts.md, section 2).
+- DHL does not check `message_id` and would book the transport twice. So before a `create_booking` goes out, Hong Kong asks DHL `GET /api/shipments?order_number={po_number}&leg=hk_to_warehouse`; when DHL already has the booking, the message counts as delivered.
+- A sender **claims** a message (`claimed_until`) before it sends it, in one SQL update that only succeeds when the message is unsent and nobody holds it. So the retry timer and a *Resend* click never send the same message at the same moment. A claim lasts 30 seconds, longer than the 5 second timeout, so it only runs out when the service stopped while sending.
+- When `po_dispatched` arrives (right away or on a retry), the shipment is marked: `dispatch_notice_sent` becomes `true` on the page.
 
 ## Customs hold and release (US-HK-09, US-HK-10)
 
@@ -160,7 +170,7 @@ On the detail page of a dispatched purchase order (`/purchase-orders/PO-2026-000
 
 The prototype ships a purchase order in one shipment, also after a partial dispatch (US-HK-11), so both act on its newest shipment and send the quantities that were actually shipped. A purchase order that is not dispatched yet, a hold on a shipment that is already held, or a release of one that is not held gives `409 INVALID_STATUS`. A missing location or a wrong or past date gives `400 VALIDATION_ERROR`.
 
-Like a print breakdown, the change is **saved first** and then sent to the control tower (`POST {CONTROLTOWER_URL}/events`), which shows an alert for the held shipment and tells the low-stock alert of its SKUs that the replenishment is held (US-CT-05, see the control tower README). If the control tower cannot be reached, the change stays saved and the page shows a warning. There is no Resend for customs messages.
+Like a print breakdown, the change is **saved first** and then sent to the control tower (`POST {CONTROLTOWER_URL}/events`), which shows an alert for the held shipment and tells the low-stock alert of its SKUs that the replenishment is held (US-CT-05, see the control tower README). The message is saved in the outbox in the same transaction as the change. If the control tower cannot be reached, the change stays saved, the page shows a warning, and the outbox sends the message again every 10 seconds (see *Outbox*).
 
 Request for a hold:
 

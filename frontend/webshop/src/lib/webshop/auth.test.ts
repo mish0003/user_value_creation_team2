@@ -108,7 +108,7 @@ describe('login (US-WS-02)', () => {
 		const request = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
 		const outcome = await login('x@example.com', 'y', request);
 		expect(outcome.ok).toBe(false);
-		expect(!outcome.ok && outcome.message).toContain('could not be reached');
+		expect(!outcome.ok && outcome.message).toBe('Something went wrong. Please try again in a few minutes.');
 	});
 });
 

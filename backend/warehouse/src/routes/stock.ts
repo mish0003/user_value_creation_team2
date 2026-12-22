@@ -127,12 +127,12 @@ stockRouter.post('/corrections', asyncHandler(async (req, res) => {
     if (check?.action === 'open_alert' || check?.action === 'update_alert') {
       lowStockMessageSent = check.controlTowerNotified === true;
       if (!lowStockMessageSent) {
-        warning = `Stock corrected, but the control tower was not told about the low stock (${check.controlTowerError})`;
+        warning = `Stock corrected, but the control tower has not been told about the low stock yet (${check.controlTowerError}); the warehouse keeps trying`;
       }
     } else if (check?.action === 'resolve_alert') {
       lowStockResolvedSent = check.controlTowerNotified === true;
       if (!lowStockResolvedSent) {
-        warning = `Stock corrected, but the control tower was not told that the stock is back (${check.controlTowerError})`;
+        warning = `Stock corrected, but the control tower has not been told yet that the stock is back (${check.controlTowerError}); the warehouse keeps trying`;
       }
     }
   } catch (error) {
@@ -183,12 +183,12 @@ stockRouter.put('/:sku/reorder-settings', asyncHandler(async (req, res) => {
     if (check?.action === 'open_alert' || check?.action === 'update_alert') {
       lowStockMessageSent = check.controlTowerNotified === true;
       if (!lowStockMessageSent) {
-        warning = `Reorder settings saved, but the control tower was not told about the low stock (${check.controlTowerError})`;
+        warning = `Reorder settings saved, but the control tower has not been told about the low stock yet (${check.controlTowerError}); the warehouse keeps trying`;
       }
     } else if (check?.action === 'resolve_alert') {
       lowStockResolvedSent = check.controlTowerNotified === true;
       if (!lowStockResolvedSent) {
-        warning = `Reorder settings saved, but the control tower was not told that the stock is back (${check.controlTowerError})`;
+        warning = `Reorder settings saved, but the control tower has not been told yet that the stock is back (${check.controlTowerError}); the warehouse keeps trying`;
       }
     }
   } catch (error) {

@@ -13,7 +13,7 @@
   let role = $state<Role>('operator');
   let rows = $state<ReorderSettingsRow[]>([]);
   // The values typed per SKU, filled in with the current ones
-  let drafts = $state<Record<string, { point: number | null; quantity: number | null }>>({});
+  const drafts = $state<Record<string, { point: number | null; quantity: number | null }>>({});
   let isLoading = $state(true);
   let unavailable = $state(false);
   let busySku = $state<string | null>(null);
@@ -64,7 +64,7 @@
   });
 </script>
 
-<svelte:head><title>Control Tower — reorder settings</title></svelte:head>
+<svelte:head><title>Control Tower - reorder settings</title></svelte:head>
 <section>
   <header>
     <h1>Reorder settings</h1>

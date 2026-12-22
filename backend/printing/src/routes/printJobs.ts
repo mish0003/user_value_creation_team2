@@ -214,6 +214,15 @@ printJobsRouter.post('/:id/start', asyncHandler(async (req, res) => {
   });
 }));
 
+// The warning for "Printed / ready to ship": only when the order is complete and a partner could not be reached.
+// Nothing is lost in both cases: the outbox sends it automatically later (E2 DHL, E3 control tower; S3-19).
+function printedWarning(orderReady: boolean, dhlBooked: boolean, controlTowerNotified: boolean): string | null {
+  if (!orderReady) return null;
+  if (!dhlBooked) return 'Printed. DHL is not reachable now; the shipment will be booked automatically.';
+  if (!controlTowerNotified) return 'Shipment booked. The control tower is not reachable now; it will be told automatically.';
+  return null;
+}
+
 // POST /api/print-jobs/{id}/printed – the "Printed / ready to ship" button (T18, US-PR-06).
 // Our own endpoint for our own page (contracts.md, section 5: services add their own frontend endpoints).
 printJobsRouter.post('/:id/printed', asyncHandler(async (req, res) => {
@@ -222,19 +231,17 @@ printJobsRouter.post('/:id/printed', asyncHandler(async (req, res) => {
   const result = await printJobService.markPrinted(id);
   const statusLabels = await printJobService.getStatusLabels();
 
-  // US-PR-09: when other jobs of the order still have to be printed, nothing was booked yet
-  const orderBooked = result.jobsStillToPrint === 0;
+  // US-PR-09: when other jobs of the order still have to be printed, nothing goes to DHL yet
+  const orderReady = result.jobsStillToPrint === 0;
 
   res.json({
     meta: createMeta('print_job_printed'),
     data: {
       print_job: toPrintJobSummary(statusLabels, result.printJob),
       jobs_still_to_print: result.jobsStillToPrint,
+      dhl_booked: result.dhlBooked,
       control_tower_notified: result.controlTowerNotified,
-      // Only filled when the order was booked but the control tower could not be reached (E3)
-      warning: orderBooked && !result.controlTowerNotified
-        ? 'Shipment booked. The control tower is not reachable now; it will be told automatically.'
-        : null,
+      warning: printedWarning(orderReady, result.dhlBooked, result.controlTowerNotified),
     },
   });
 }));

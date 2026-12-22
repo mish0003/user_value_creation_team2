@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { changedStockCells, loadOperatorName, saveOperatorName } from './ui.js';
+import { changedStockCells, loadOperatorName, matchesStockSearch, saveOperatorName } from './ui.js';
 import type { StockRow } from './stock.js';
 
 const row: StockRow = {
@@ -42,5 +42,26 @@ describe('changedStockCells', () => {
 	it('finds nothing when nothing changed, or for a new SKU', () => {
 		expect(changedStockCells([row], [{ ...row }])).toEqual([]);
 		expect(changedStockCells([], [row])).toEqual([]);
+	});
+});
+
+describe('matchesStockSearch', () => {
+	it('finds a product by part of its SKU or name, ignoring capitals', () => {
+		expect(matchesStockSearch(row, '02lw')).toBe(true);
+		expect(matchesStockSearch(row, 'MU')).toBe(true);
+	});
+
+	it('needs every typed word, also size and colour', () => {
+		expect(matchesStockSearch(row, 'mug white')).toBe(true);
+		expect(matchesStockSearch(row, 'mug pink')).toBe(false);
+	});
+
+	it('matches every row when the search is empty', () => {
+		expect(matchesStockSearch(row, '')).toBe(true);
+		expect(matchesStockSearch(row, '   ')).toBe(true);
+	});
+
+	it('finds nothing for text that is not in the product', () => {
+		expect(matchesStockSearch(row, 't-shirt')).toBe(false);
 	});
 });
