@@ -1,0 +1,137 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net">
+  <diagram name="Whole project components" id="components">
+    <mxGraphModel dx="1800" dy="1100" grid="1" gridSize="10" page="1" pageWidth="1800" pageHeight="1100">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="GIFTS-4-U whole project component diagram" vertex="1" parent="1" style="text;html=0;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=30;fontStyle=1;">
+          <mxGeometry x="50" y="25" width="1700" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="scope" value="Target structure from dev 5724bf2  |  Contract responsibilities from supplied v1.1  |  26 November 2026" vertex="1" parent="1" style="text;html=0;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=19;fontStyle=0;">
+          <mxGeometry x="50" y="75" width="1700" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="frontend" value="Shared SvelteKit frontend&#10;Webshop and partner pages&#10;Control Tower dashboard  |  5173" vertex="1" parent="1" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="640" y="140" width="520" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="gateway" value="API gateway  |  3000&#10;Routes /&lt;service&gt;/...&#10;Removes service prefix" vertex="1" parent="1" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="640" y="320" width="520" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="ui-gateway" source="frontend" target="gateway" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="webshop" value="Webshop  |  3001&#10;Orders and customers&#10;Reservations via warehouse" vertex="1" parent="1" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="35" y="550" width="254" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="gateway-webshop" source="gateway" target="webshop" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="495" />
+              <mxPoint x="162" y="495" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="webshop-db" value="Orders and customers&#10;Owned SQLite database" vertex="1" parent="1" style="shape=cylinder3;boundedLbl=1;size=15;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="35" y="760" width="254" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="webshop-storage" source="webshop" target="webshop-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="warehouse" value="Warehouse  |  3002&#10;Stock and reservations&#10;Purchase orders" vertex="1" parent="1" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="330" y="550" width="254" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="gateway-warehouse" source="gateway" target="warehouse" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="495" />
+              <mxPoint x="457" y="495" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="warehouse-db" value="Stock and reservations&#10;Owned SQLite database" vertex="1" parent="1" style="shape=cylinder3;boundedLbl=1;size=15;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="330" y="760" width="254" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="warehouse-storage" source="warehouse" target="warehouse-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="hongkong" value="Hong Kong  |  3003&#10;Purchase orders&#10;Dispatch status" vertex="1" parent="1" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="625" y="550" width="254" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="gateway-hongkong" source="gateway" target="hongkong" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="495" />
+              <mxPoint x="752" y="495" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="hongkong-db" value="Purchase orders&#10;Owned SQLite database" vertex="1" parent="1" style="shape=cylinder3;boundedLbl=1;size=15;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="625" y="760" width="254" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="hongkong-storage" source="hongkong" target="hongkong-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="printing" value="Printing  |  3004&#10;Print jobs&#10;Production status" vertex="1" parent="1" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="920" y="550" width="254" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="gateway-printing" source="gateway" target="printing" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="495" />
+              <mxPoint x="1047" y="495" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="printing-db" value="Print jobs&#10;Owned SQLite database" vertex="1" parent="1" style="shape=cylinder3;boundedLbl=1;size=15;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="920" y="760" width="254" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="printing-storage" source="printing" target="printing-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="dhl" value="DHL  |  3005&#10;Bookings and shipments&#10;Delivery status and ETA" vertex="1" parent="1" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="1215" y="550" width="254" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="gateway-dhl" source="gateway" target="dhl" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="495" />
+              <mxPoint x="1342" y="495" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="dhl-db" value="Shipments&#10;Owned SQLite database" vertex="1" parent="1" style="shape=cylinder3;boundedLbl=1;size=15;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="1215" y="760" width="254" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="dhl-storage" source="dhl" target="dhl-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="tower" value="Control Tower  |  3006&#10;Order projections&#10;Events and exceptions" vertex="1" parent="1" style="shape=component;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="1510" y="550" width="254" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="gateway-tower" source="gateway" target="tower" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="495" />
+              <mxPoint x="1637" y="495" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tower-db" value="Orders and events&#10;Owned SQLite database" vertex="1" parent="1" style="shape=cylinder3;boundedLbl=1;size=15;whiteSpace=wrap;html=0;align=center;verticalAlign=middle;spacing=16;fontSize=18;fillColor=#ffffff;strokeColor=#35445a;">
+          <mxGeometry x="1510" y="760" width="254" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="tower-storage" source="tower" target="tower-db" edge="1" parent="1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;strokeColor=#35445a;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="routing" value="Connectors show frontend routing and database access. Business service interactions are listed in component-diagram.md." vertex="1" parent="1" style="text;html=0;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=19;fontStyle=0;">
+          <mxGeometry x="50" y="895" width="1700" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="contract" value="v1.1 specifies direct partner REST calls and events to POST /api/events. Internal gateway routing needs team confirmation." vertex="1" parent="1" style="text;html=0;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=19;fontStyle=0;">
+          <mxGeometry x="50" y="945" width="1700" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="future" value="Future scope pending approval: shortage tasks, split fulfilment, Accept / Defer actions and KPIs." vertex="1" parent="1" style="text;html=0;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=19;fontStyle=0;">
+          <mxGeometry x="50" y="995" width="1700" height="40" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
