@@ -1,0 +1,101 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" pages="3">
+  <diagram id="9ZT4LrT6ixTTxasIvjR3" name="Control Tower use cases">
+    <mxGraphModel dx="1439" dy="1352" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="tower" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#000000;verticalAlign=top;align=center;fontSize=20;fontStyle=1;spacingTop=16;connectable=0;" value="GIFTS-4-U Control Tower" vertex="1">
+          <mxGeometry height="790" width="850" x="220" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="coordinator" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=14;" value="Operations coordinator" vertex="1">
+          <mxGeometry height="80" width="40" x="70" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="manager" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=14;" value="Management user" vertex="1">
+          <mxGeometry height="80" width="40" x="70" y="690" as="geometry" />
+        </mxCell>
+        <mxCell id="webshop" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=14;" value="«actor»&#10;Webshop system" vertex="1">
+          <mxGeometry height="60" width="180" x="1150" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="warehouse" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=14;" value="«actor»&#10;Warehouse system" vertex="1">
+          <mxGeometry height="60" width="180" x="1150" y="340" as="geometry" />
+        </mxCell>
+        <mxCell id="supplier" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=14;" value="«actor»&#10;HK supplier system" vertex="1">
+          <mxGeometry height="60" width="180" x="1150" y="460" as="geometry" />
+        </mxCell>
+        <mxCell id="printer" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=14;" value="«actor»&#10;PRINTZ system" vertex="1">
+          <mxGeometry height="60" width="180" x="1150" y="580" as="geometry" />
+        </mxCell>
+        <mxCell id="lsp" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=14;" value="«actor»&#10;LSP system" vertex="1">
+          <mxGeometry height="60" width="180" x="1150" y="700" as="geometry" />
+        </mxCell>
+        <mxCell id="overview" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=15;" value="View operational overview" vertex="1">
+          <mxGeometry height="80" width="280" x="280" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="progress" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=15;" value="Inspect order progress" vertex="1">
+          <mxGeometry height="80" width="280" x="280" y="260" as="geometry" />
+        </mxCell>
+        <mxCell id="alerts" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=15;" value="Inspect alerts" vertex="1">
+          <mxGeometry height="80" width="280" x="280" y="380" as="geometry" />
+        </mxCell>
+        <mxCell id="tasks" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=15;" value="Handle exception task" vertex="1">
+          <mxGeometry height="80" width="280" x="280" y="500" as="geometry" />
+        </mxCell>
+        <mxCell id="kpis" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=15;" value="View KPIs and trends" vertex="1">
+          <mxGeometry height="80" width="280" x="280" y="690" as="geometry" />
+        </mxCell>
+        <mxCell id="intake" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=15;" value="Register confirmed order" vertex="1">
+          <mxGeometry height="70" width="300" x="700" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="tracking" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=15;" value="Provide order tracking status" vertex="1">
+          <mxGeometry height="70" width="300" x="700" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="stock" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=15;" value="Obtain stock availability&#10;and inventory updates" vertex="1">
+          <mxGeometry height="80" width="300" x="700" y="330" as="geometry" />
+        </mxCell>
+        <mxCell id="inbound" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=15;" value="Record replenishment&#10;and inbound shipment updates" vertex="1">
+          <mxGeometry height="80" width="300" x="700" y="450" as="geometry" />
+        </mxCell>
+        <mxCell id="printing" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=15;" value="Record printing progress&#10;and breakdown updates" vertex="1">
+          <mxGeometry height="80" width="300" x="700" y="570" as="geometry" />
+        </mxCell>
+        <mxCell id="shipping" parent="1" style="ellipse;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;fontSize=15;" value="Record shipment progress&#10;and delivery exceptions" vertex="1">
+          <mxGeometry height="80" width="300" x="700" y="690" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" edge="1" parent="1" source="coordinator" style="endArrow=none;startArrow=none;html=1;strokeColor=#000000;" target="overview">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" edge="1" parent="1" source="coordinator" style="endArrow=none;startArrow=none;html=1;strokeColor=#000000;" target="progress">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" edge="1" parent="1" source="coordinator" style="endArrow=none;startArrow=none;html=1;strokeColor=#000000;" target="alerts">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" edge="1" parent="1" source="coordinator" style="endArrow=none;startArrow=none;html=1;strokeColor=#000000;" target="tasks">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a5" edge="1" parent="1" source="manager" style="endArrow=none;startArrow=none;html=1;strokeColor=#000000;" target="kpis">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a6" edge="1" parent="1" source="webshop" style="endArrow=none;startArrow=none;html=1;strokeColor=#000000;" target="intake">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a7" edge="1" parent="1" source="webshop" style="endArrow=none;startArrow=none;html=1;strokeColor=#000000;" target="tracking">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a8" edge="1" parent="1" source="warehouse" style="endArrow=none;startArrow=none;html=1;strokeColor=#000000;" target="stock">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a9" edge="1" parent="1" source="supplier" style="endArrow=none;startArrow=none;html=1;strokeColor=#000000;" target="inbound">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a10" edge="1" parent="1" source="printer" style="endArrow=none;startArrow=none;html=1;strokeColor=#000000;" target="printing">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a11" edge="1" parent="1" source="lsp" style="endArrow=none;startArrow=none;html=1;strokeColor=#000000;" target="shipping">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

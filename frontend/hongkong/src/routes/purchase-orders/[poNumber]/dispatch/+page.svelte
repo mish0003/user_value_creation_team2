@@ -45,12 +45,12 @@
 </script>
 
 <svelte:head>
-	<title>Dispatch {poNumber} – Hong Kong supplier</title>
+	<title>Dispatch {poNumber} | Hong Kong supplier</title>
 </svelte:head>
 
 <div class="page">
 	<p><a href="/">← All purchase orders</a></p>
-	<h1>Dispatch fewer units – {poNumber}</h1>
+	<h1>Dispatch fewer units of {poNumber}</h1>
 	<p>
 		Demo: ship fewer units than ordered. The purchase order is dispatched in one shipment; the missing units do not
 		follow. The control tower sees which lines were shipped short.

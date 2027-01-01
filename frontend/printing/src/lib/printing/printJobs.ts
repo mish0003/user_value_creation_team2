@@ -36,12 +36,18 @@ export async function loadPrintJobs(): Promise<PrintJob[]> {
 // Shown when printing (or the gateway) cannot be reached at all
 export const NOT_REACHABLE_MESSAGE = 'Printing could not be reached. Nothing was changed. Please try again.';
 
-type PostResult = { ok: true; data: any } | { ok: false; message: string };
+type PostResult<T> = { ok: true; data: T } | { ok: false; message: string };
+
+// What every button action returns: whether the control tower was told, and the warning when that failed
+type ActionAnswer = { control_tower_notified: boolean; warning: string };
+
+// "Printed / ready to ship" also returns whether DHL is booked, and how many jobs of the order are still open
+type PrintedAnswer = ActionAnswer & { jobs_still_to_print: number; dhl_booked: boolean; print_job: PrintJob };
 
 // Sends one button action to the printing API. It never throws: a failed network call or an error answer
 // becomes { ok: false, message }, so the page can always show a message and free the button again.
 // We use fetch here instead of api(), because we need the error message from the answer body.
-export async function postToPrinting(path: string, data?: object): Promise<PostResult> {
+export async function postToPrinting<T = ActionAnswer>(path: string, data?: object): Promise<PostResult<T>> {
 	let response: Response;
 	try {
 		response = await fetch(`${GATEWAY_URL}/printing/api/print-jobs${path}`, {
@@ -63,7 +69,7 @@ export async function postToPrinting(path: string, data?: object): Promise<PostR
 
 // The "Printed / ready to ship" button (T18): books DHL and tells the control tower
 export async function markPrinted(printJob: PrintJob): Promise<MarkPrintedOutcome> {
-	const result = await postToPrinting(`/${printJob.print_job_id}/printed`);
+	const result = await postToPrinting<PrintedAnswer>(`/${printJob.print_job_id}/printed`);
 	if (!result.ok) {
 		return { kind: 'error', message: result.message };
 	}

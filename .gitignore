@@ -40,3 +40,6 @@ Temporary Items
 */database.sqlite
 
 # End of https://www.toptal.com/developers/gitignore/api/macos
+
+# Linter dependencies in the root folder
+/node_modules/

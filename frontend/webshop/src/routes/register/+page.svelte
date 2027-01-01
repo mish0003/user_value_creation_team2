@@ -5,7 +5,7 @@
 	import { session } from '#lib/webshop/session.svelte.js';
 
 	// US-WS-01: a personal account orders as B2C, a business account as B2B
-	let form = $state<RegisterForm>({
+	const form = $state<RegisterForm>({
 		first_name: '',
 		last_name: '',
 		email: '',

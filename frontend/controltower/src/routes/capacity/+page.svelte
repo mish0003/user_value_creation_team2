@@ -35,7 +35,7 @@
  <label>Orders per day <input type="number" min="0" max="1000000" step="1" bind:value={limit} required/></label>
  <label>Your name <input bind:value={operator} maxlength="100" required/></label>
  <button disabled={busy}>Save limit</button><button type="button" disabled={busy||!date} onclick={remove}>Remove limit</button></form>
- <details><summary>Who supplied these limits?</summary><ul>{#each days as day}{#each ['printing','dhl'] as p}{@const plan=p==='printing'?day.printing:day.dhl}{#if plan.updated_by}<li>{formatPlanningDate(day.date)} - {p}: {plan.planned_orders} orders, entered by {plan.updated_by} at {formatPlanningTimestamp(plan.updated_at!)} (Amsterdam)</li>{/if}{/each}{/each}</ul></details>
+ <details><summary>Who supplied these limits?</summary><ul>{#each days as day (day.date)}{#each ['printing','dhl'] as p (p)}{@const plan=p==='printing'?day.printing:day.dhl}{#if plan.updated_by}<li>{formatPlanningDate(day.date)} - {p}: {plan.planned_orders} orders, entered by {plan.updated_by} at {formatPlanningTimestamp(plan.updated_at!)} (Amsterdam)</li>{/if}{/each}{/each}</ul></details>
  </section>
 {/if}
 <style>

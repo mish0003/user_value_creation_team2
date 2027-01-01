@@ -29,11 +29,6 @@ function fakeFetch(status: number, answer: object) {
   return fetchMock;
 }
 
-// What our code sent in the last fetch call, as an object
-function sentBody(fetchMock: ReturnType<typeof vi.fn>) {
-  return JSON.parse(fetchMock.mock.calls[0][1].body);
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });

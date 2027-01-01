@@ -1,3 +1,4 @@
+import { customerContact } from '../lib/customerContact.js';
 import { deliveryEvidence } from '../lib/deliveryEvidence.js';
 import type { Order } from '../generated/prisma/client.js';
 import { prisma } from '../lib/prisma.js';
@@ -33,7 +34,7 @@ export class OrderService {
     const related = { orderNumbers: { contains: `"${orderNumber}"` } };
     const [lastEvent, deliveryEvents] = await Promise.all([
       prisma.event.findFirst({ where: related, orderBy: [{ sentAt: 'desc' }, { id: 'desc' }] }),
-      prisma.event.findMany({ where: { ...related, source: 'dhl', messageType: { in: ['in_transit','delivered'] } } }),
+      prisma.event.findMany({ where: { ...related, OR: [{source:'dhl',messageType:{in:['in_transit','delivered']}},{source:'webshop',messageType:'order_created'}] } }),
     ]);
     const evidence = deliveryEvidence(orderNumber, deliveryEvents);
     return {
@@ -41,7 +42,7 @@ export class OrderService {
       lastEvent: lastEvent ? {
         message_type: lastEvent.messageType, source: lastEvent.source, sent_at: lastEvent.sentAt.toISOString(),
       } : null,
-      eta: evidence.eta, deliveredAt: evidence.deliveredAt,
+      eta: evidence.eta, deliveredAt: evidence.deliveredAt, contact:customerContact(orderNumber,deliveryEvents),
     };
   }
 }

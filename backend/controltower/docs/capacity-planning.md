@@ -8,4 +8,4 @@ GET `/api/management/capacity?role=supervisor&from=YYYY-MM-DD&to=YYYY-MM-DD` acc
 
 PUT `/api/management/capacity/{printing|dhl}/{date}?role=supervisor` accepts `{ "planned_orders": 25, "updated_by": "Operator name" }`. DELETE removes an entry. Inputs are validated and saved in SQLite. Role selection follows the existing demo-role convention, not a login/authentication mechanism.
 
-Automatic partner capacity feeds and return-case metrics remain unavailable until their owners provide contracts.
+Automatic partner capacity feeds remain unavailable until their owners provide contracts. Return handling and the return-rate metric were removed from the Control Tower scope in Sprint 3 (S3-31).
