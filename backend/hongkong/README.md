@@ -2,7 +2,7 @@
 
 REST API for the Hong Kong supplier (Novelty Goods Inc.). Port `3003`, with its own SQLite database. Reached through the gateway at `/hongkong/...` (the gateway strips the prefix).
 
-Design: use case diagram, use case specifications and ERD in `products/` (Hong Kong). Message format and endpoints: `contracts.md`, section 5.4.
+Design in `products/`: use case diagram, use case specifications (*Receive Purchase Order*, *Dispatch Shipment*), activity diagram, DFD level 0, ERD and the API specification (`products/API_specifications/api-specification-hongkong.md`). Message format: `contracts.md`, section 5.4.
 
 ## Run locally
 
